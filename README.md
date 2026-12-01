@@ -91,7 +91,7 @@ Project context is opt-in and remembered per project; the composer captures the 
 
 Startup does no network discovery. SQLite uses WAL, FTS5, and indexed timestamps. The UI batches streamed text per animation frame and bounds rendered history. HTTP connection setup and reads are cancellable; an interrupted stream is never recorded as completed. Token renewal already started is allowed to save its rotated result even when the chat is stopped.
 
-## For future agents
+## For Contributors & Agents
 
 - [Architecture](docs/architecture.md), [shared IPC/types](docs/contracts.md), [data/tool schemas](docs/data-and-tools.md)
 - [Provider endpoints and protocols](docs/providers.md), [authentication and credentials](docs/auth.md)
