@@ -83,18 +83,19 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onClose }:
 }
 
 export function StudyBacklinks({ projectId, source, onOpenNote }: { projectId: string; source: StudySource; onOpenNote: (id: string) => void }) {
-  const [notes, setNotes] = useState<NoteSummary[]>([]);
+  const [notes, setNotes] = useState<NoteSummary[] | null>(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
   const { kind, id, locator, quote } = source;
   useEffect(() => onStudyChanged(projectId, () => setRevision(i => i + 1)), [projectId]);
   useEffect(() => {
-    let alive = true; setNotes([]); setError('');
+    let alive = true; setNotes(null); setError('');
     study.backlinks(projectId,{kind,id,locator,title:'',quote}).then(rows => { if (alive) setNotes(rows); }).catch(reason => { if (alive) setError(String(reason)); });
     return () => { alive = false; };
   }, [projectId, kind, id, locator, quote, revision]);
   if (error) return <p role="alert" className="dialog-error">{error}</p>;
-  if (!notes.length) return null;
+  if (!notes) return <p className="study-muted" role="status">Finding linked notes…</p>;
+  if (!notes.length) return <p className="study-muted">No notes linked to this passage yet.</p>;
   return <section className="study-backlinks"><h3>Notes linked here</h3>
     {notes.map(n => <button className="study-list-row" key={n.id} onClick={() => onOpenNote(n.id)}>
       <span>{n.body || n.question}</span><small>{n.title}</small></button>)}</section>;

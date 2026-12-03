@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { study, studyChanged } from './study-api';
 import { describeLocation, scheduleLabel, type Review, type StudyNote, type StudySource } from './study-types';
 import { StudyCapture } from './StudyCapture';
+import { StudyConnections } from './StudyConnections';
 
 export function PassageLink({ source, onOpen }: { source: StudySource; onOpen: (s: StudySource) => void }) {
   return <button className="study-source-link" onClick={() => onOpen(source)}>
@@ -59,15 +60,7 @@ export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice 
     {error && <p className="dialog-error" role="alert">{error}</p>}
     {!note ? !error && <p role="status">Opening note…</p> : <>
       <h2>{note.body ? 'Your note' : 'Your question'}</h2><p className="study-lead">{note.body || note.question}</p>
-      <div className="study-branches">
-        <section className="study-branch"><h3>Written on</h3><PassageLink source={note.source} onOpen={onOpen} />
-          <blockquote className="study-quotation">{note.source.quote}</blockquote></section>
-        {note.links.map((link, i) => <section className="study-branch" key={JSON.stringify([link.id,link.locator,link.quote])}>
-          <h3>Connected passage</h3><PassageLink source={link} onOpen={onOpen} />
-          <blockquote className="study-quotation">{link.quote}</blockquote>
-          <button className="text-action" disabled={busy} aria-label={'Remove connection ' + (i + 1)} onClick={() => { void mutate(() => study.unlink(projectId,noteId,link)); }}>Remove connection</button>
-        </section>)}
-      </div>
+      <StudyConnections note={note} busy={busy} onOpen={onOpen} onRemove={source => { void mutate(() => study.unlink(projectId,noteId,source)); }} />
       {note.question && <section className="study-block"><h3>Recall question</h3><p>{note.question}</p>
         <div className="study-inline"><button className="button" onClick={onPractice}>Practice now</button>
           {note.dueAt && <small>{scheduleLabel(note.dueAt)}</small>}</div></section>}
