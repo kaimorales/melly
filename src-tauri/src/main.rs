@@ -669,6 +669,8 @@ fn main() {
             wiki::wiki_index,
             wiki::wiki_discard_download,
             study::study_notes,
+            study::study_annotations,
+            study::study_export_markdown,
             study::study_note,
             study::study_save_note,
             study::study_delete_note,
