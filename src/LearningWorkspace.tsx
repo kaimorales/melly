@@ -44,7 +44,7 @@ export default function LearningWorkspace({current, folders, revision, onVisit, 
     <button className="button" onClick={onCreate}>Create project</button>
   </div></div>;
   return <div className="library-scroll"><div className="library-study">
-    {page.screen === 'notes' && <StudyPanel onAsk={onAsk} projectId={project.id} initialNoteId={page.noteId} initialView={page.tab} onClose={onBack} onOpenSource={read} />}
+    {page.screen === 'notes' && <StudyPanel onOpenNote={noteId => onVisit({screen:'notes', noteId})} onAsk={onAsk} projectId={project.id} initialNoteId={page.noteId} initialView={page.tab} onClose={onBack} onOpenSource={read} />}
     {page.screen === 'capture' && <StudyCapture projectId={project.id} source={page.source} initialMode={page.mode} onClose={onBack} onSaved={note => onReplace({screen:'notes',noteId:note.id})} />}
     {page.screen === 'connections' && <section className="study-surface">{back}<h2>Connections</h2><p>{page.source.title}</p><blockquote className="study-quotation">{page.source.quote}</blockquote>
       <StudyBacklinks projectId={project.id} source={page.source} onOpenNote={noteId => onVisit({screen:'notes', noteId})} />
