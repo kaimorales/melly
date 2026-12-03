@@ -19,6 +19,8 @@ mod project_files;
 mod reader;
 mod secure_input;
 mod usage;
+mod wiki;
+mod study;
 use melly_core::{
     auth,
     auth_namespace::AuthNamespaces,
@@ -613,6 +615,7 @@ fn main() {
                 std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
             }
             let store = Arc::new(Mutex::new(Store::open(&dir.join("melly.sqlite3"))?));
+            app.manage(wiki::WikiState::new(dir.join("wikipedia")));
             let vault: Arc<dyn SecretStore> = Arc::new(KeychainStore::new());
             let engine = Arc::new(Engine::new(store, vault.clone()));
             let namespaces = AuthNamespaces::open(vault, dir.join("chatgpt-namespaces.json"))?;
@@ -644,6 +647,29 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            wiki::wiki_packs,
+            wiki::wiki_catalog,
+            wiki::wiki_download,
+            wiki::wiki_cancel,
+            wiki::wiki_import,
+            wiki::wiki_remove,
+            wiki::wiki_search,
+            wiki::wiki_article,
+            wiki::wiki_image,
+            wiki::wiki_progress,
+            study::study_notes,
+            study::study_note,
+            study::study_save_note,
+            study::study_delete_note,
+            study::study_suggestions,
+            study::study_link,
+            study::study_unlink,
+            study::study_backlinks,
+            study::study_due,
+            study::study_review,
+            study::study_history,
+            study::study_attempt_draft,
+            study::study_save_draft,
             library::library_find_files,
             library::library_recent,
             library::library_remember,
