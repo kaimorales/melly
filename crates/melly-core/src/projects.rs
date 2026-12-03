@@ -60,12 +60,9 @@ pub fn project_directory(root: &Path, folder_id: &str) -> Result<PathBuf> {
 
 impl Store {
     pub(crate) fn initialize_projects(&self) -> Result<()> {
+        self.initialize_reader_positions()?;
         self.conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS reader_positions(
-                project_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
-                kind TEXT NOT NULL, source_id TEXT NOT NULL, page INTEGER NOT NULL, locator TEXT NOT NULL, viewed INTEGER NOT NULL,
-                PRIMARY KEY(project_id,kind,source_id));
-             CREATE TABLE IF NOT EXISTS project_links(folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,path TEXT NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,status TEXT NOT NULL);
+            "CREATE TABLE IF NOT EXISTS project_links(folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,path TEXT NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,status TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS file_edit_scopes(message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,device INTEGER NOT NULL,inode INTEGER NOT NULL,applied INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS file_edit_diffs(message_id TEXT PRIMARY KEY REFERENCES file_edit_scopes(message_id) ON DELETE CASCADE, diff TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS coding_activity(id INTEGER PRIMARY KEY,message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,result TEXT NOT NULL);
