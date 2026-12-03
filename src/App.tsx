@@ -679,7 +679,12 @@ export default function App() {
     {archivedOpen && <ArchivedProjects onClose={() => setArchivedOpen(false)} onChanged={refresh} onDelete={setDeleteProject} />}
     {deleteProject && <DeleteProject project={deleteProject} onClose={() => setDeleteProject(null)} onChanged={() => projectChanged(deleteProject.id)} />}
     {fileCitation && <FileCitation onRead={(source:LearningTarget) => { setFileCitation(null); openLibrary(selectedFolder?.id || null, {screen:'reader',source}); }} source={fileCitation} onClose={() => setFileCitation(null)} />}
-    {projectFiles && <ProjectFiles project={projectFiles} onClose={() => { setProjectFiles(null); setLibraryRevision(n => n + 1); }} onRead={file => { openLibrary(projectFiles.id, {screen:'reader',source:{kind:'file',id:file.id,title:file.name}}); setProjectFiles(null); }} />}
+    {projectFiles && <ProjectFiles project={projectFiles} onClose={() => { setProjectFiles(null); setLibraryRevision(n => n + 1); }} onRead={file => {
+      const page = {screen:'reader',source:{kind:'file',id:file.id,title:file.name}} as const;
+      if (view === 'library' && library.current.projectId === projectFiles.id) library.visit(page);
+      else openLibrary(projectFiles.id, page);
+      setProjectFiles(null);
+    }} />}
     {searchOpen && <SearchDialog folders={data.folders} onClose={() => setSearchOpen(false)} onSelect={selectChat} />}
     {nameAction && <NameDialog title={nameAction.kind === 'new-folder' ? 'New project' : nameAction.kind === 'rename-folder' ? 'Rename project' : 'Rename chat'} initial={nameAction.title} action={nameAction.kind === 'new-folder' ? 'Create' : 'Save'} onClose={() => setNameAction(null)} onSave={nameSave} />}
     {deleteTarget && <DeleteChatDialog chat={deleteTarget} busy={running.has(deleteTarget.id) || moving.has(deleteTarget.id)} onClose={() => setDeleteTarget(null)} onDelete={deleteChat} />}
