@@ -10,6 +10,7 @@ pub mod drafts;
 pub mod engine;
 pub mod file_edits;
 pub mod file_history;
+pub mod learning;
 pub mod linked;
 pub mod models;
 pub mod projects;
