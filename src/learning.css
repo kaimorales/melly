@@ -1,3 +1,5 @@
+.learning-workspace { display:flex; flex:1 1 0; flex-direction:column; min-width:0; min-height:0; }
+.learning-workspace:focus { outline:none; }
 .library-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
 .library-page,.library-study { width:min(100%,740px); margin-inline:auto; padding:clamp(24px,5vw,68px) clamp(20px,4vw,52px) 60px; }
 .library-title,.library-section-heading,.library-project-choice,.library-row,.library-search,.library-back { display:flex; align-items:center; }

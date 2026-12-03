@@ -1,5 +1,5 @@
 // In-memory records for the explicitly synthetic browser preview. Native always invokes Rust.
-import type { AttemptDraft, NoteCursor, NoteInput, NoteSummary, Review, ReviewInput, StudyNote, StudySource } from './study-types';
+import type { AnnotationRegion, AttemptDraft, NoteCursor, NoteInput, NoteSummary, Review, ReviewInput, StudyNote, StudySource } from './study-types';
 
 interface FixtureNote extends StudyNote { interval: number; history: Review[]; draft: AttemptDraft | null }
 const projects = new Map<string,Map<string,FixtureNote>>();
@@ -29,6 +29,7 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
   const list=()=>[...notes.values()].sort((a,b)=>b.updatedAt-a.updatedAt || b.id.localeCompare(a.id));
   const run = (): unknown => {
     switch (command) {
+      case 'study_export_markdown': throw new Error('Open the desktop app to export notes to a Markdown file.');
       case 'study_notes': {
         const query=String(args.queryText??'').trim().toLocaleLowerCase();
         const before=args.before as NoteCursor | null;
@@ -75,6 +76,20 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
         const n=get(args.noteId),target=args.target as StudySource;
         if(command==='study_unlink')n.links=n.links.filter(l=>!samePassage(l,target));
         else if(!n.links.some(l=>samePassage(l,target)))n.links.push(structuredClone(target));return;
+      }
+      case 'study_annotations': {
+        const region=args.region as AnnotationRegion;
+        const offset=Number(args.offset);
+        const items=list().flatMap(n => [n.source,...n.links].flatMap(s => {
+          if (!s || s.kind!==args.kind || s.id!==args.sourceId) return [];
+          if (region.kind==='page' && s.locator!=='page:'+region.page) return [];
+          if (region.kind==='lines') {
+            const match=/^lines:(\d+)-(\d+)$/.exec(s.locator);
+            if (!match || Number(match[1])>region.last || Number(match[2])<region.first) return [];
+          }
+          return [{noteId:n.id,label:(n.body || n.question).slice(0,160),locator:s.locator,quote:s.quote}];
+        }));
+        return {items:items.slice(offset,offset+20),next:items.length>offset+20 ? offset+20 : null};
       }
       case 'study_backlinks':{
         const src=args.source as StudySource;

@@ -6,7 +6,7 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::RwLock,
+    sync::{Mutex, RwLock},
 };
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -16,13 +16,24 @@ use zim::Zim;
 pub struct WikiLibrary {
     root: PathBuf,
     installed: RwLock<()>,
+    recovered: Mutex<bool>,
 }
 
+pub(super) struct Stage {
+    temp: TempDir,
+    _lease: File,
+}
+impl Stage {
+    pub fn path(&self) -> &Path {
+        self.temp.path()
+    }
+}
 impl WikiLibrary {
     pub fn new(root: PathBuf) -> Self {
         Self {
             root,
             installed: RwLock::new(()),
+            recovered: Mutex::new(false),
         }
     }
     pub(super) fn transfers_dir(&self) -> PathBuf {
@@ -33,13 +44,55 @@ impl WikiLibrary {
         ensure!(uuid.to_string() == id, "Invalid pack identity");
         Ok(self.root.join(id))
     }
-    pub fn stage(&self) -> Result<TempDir> {
+    fn recover_stages(&self) -> Result<()> {
+        let mut recovered = self
+            .recovered
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Pack library unavailable"))?;
+        if *recovered || !self.root.try_exists()? {
+            return Ok(());
+        }
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir()
+                || !entry.file_name().to_string_lossy().starts_with(".staging-")
+            {
+                continue;
+            }
+            let path = entry.path();
+            let lease = match File::open(path.join("stage.lock")) {
+                Ok(lease) => lease,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+            };
+            // A crashed process releases its file lock. Ongoing imports in other windows keep theirs.
+            if lease.try_lock().is_ok()
+                && let Err(e) = fs::remove_dir_all(path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(e.into());
+            }
+        }
+        *recovered = true;
+        Ok(())
+    }
+    pub(super) fn stage(&self) -> Result<Stage> {
         fs::create_dir_all(&self.root)?;
-        Ok(tempfile::Builder::new()
+        self.recover_stages()?;
+        let temp = tempfile::Builder::new()
             .prefix(".staging-")
-            .tempdir_in(&self.root)?)
+            .tempdir_in(&self.root)?;
+        let guard = tempfile::NamedTempFile::new_in(&self.root)?;
+        guard.as_file().lock()?;
+        // Publish the marker after locking it, so a concurrent startup cannot collect this stage.
+        let lease = guard.persist(temp.path().join("stage.lock"))?;
+        Ok(Stage {
+            temp,
+            _lease: lease,
+        })
     }
     pub fn packs(&self) -> Result<Vec<WikiPack>> {
+        self.recover_stages()?;
         let _guard = self
             .installed
             .read()
@@ -106,9 +159,9 @@ impl WikiLibrary {
         drop(output);
         self.install(stage, token, progress)
     }
-    pub fn install(
+    fn install(
         &self,
-        stage: TempDir,
+        stage: Stage,
         token: &CancellationToken,
         progress: Progress<'_>,
     ) -> Result<WikiPack> {
@@ -117,7 +170,7 @@ impl WikiLibrary {
     }
     pub(super) fn publish(
         &self,
-        stage: TempDir,
+        stage: Stage,
         token: &CancellationToken,
         progress: Progress<'_>,
     ) -> Result<String> {
@@ -244,7 +297,7 @@ impl WikiLibrary {
             fs::rename(folder, quarantine.path().join("removed"))
                 .context("Pack is no longer installed")?;
         }
-        quarantine.close()?;
+        quarantine.temp.close()?;
         Ok(())
     }
     pub fn article(&self, pack_id: &str, path: &str) -> Result<WikiArticle> {

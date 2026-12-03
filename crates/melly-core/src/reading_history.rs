@@ -13,6 +13,7 @@ pub struct RecentReading {
     #[serde(flatten)]
     location: ReadingLocation,
     title: String,
+    page: Option<u32>,
 }
 
 impl Store {
@@ -66,7 +67,10 @@ impl Store {
         if let Some(project) = project {
             self.ensure_active_project(project)?;
         }
-        let mut q=self.conn.prepare("SELECT kind,doc,locator,title FROM reading_history WHERE scope=?1 AND (kind!='file' OR EXISTS(SELECT 1 FROM project_files WHERE id=reading_history.doc AND folder_id=reading_history.project)) ORDER BY sequence DESC LIMIT 12")?;
+        let mut q=self.conn.prepare("SELECT h.kind,h.doc,coalesce(p.locator,h.locator),h.title,p.page
+            FROM reading_history h LEFT JOIN reader_positions p ON p.scope=h.scope AND p.kind=h.kind AND p.source_id=h.doc
+            WHERE h.scope=?1 AND (h.kind!='file' OR EXISTS(SELECT 1 FROM project_files WHERE id=h.doc AND folder_id=h.project))
+            ORDER BY h.sequence DESC LIMIT 12")?;
         Ok(q.query_map([project.unwrap_or("")], |r| {
             let kind: String = r.get(0)?;
             Ok(RecentReading {
@@ -80,6 +84,7 @@ impl Store {
                     locator: r.get(2)?,
                 },
                 title: r.get(3)?,
+                page: r.get(4)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?)

@@ -1,5 +1,5 @@
 import './learning-controls.css';
-import { lazy, Suspense } from 'react';
+import { LibraryEntry, prepareLibrary } from './LibraryEntry';
 import { useLibraryNavigation } from './useLibraryNavigation';
 import { LearningSourceButton, LearningScopeSummary, SelectedPassage } from './LearningSources';
 import type { LibraryPage } from './learning-navigation';
@@ -25,8 +25,6 @@ import { modelLabel, providerName, routeLabel, SettingsView } from './SettingsVi
 import { CompatibleModelPicker, ModelPicker, ProviderPicker } from './ModelPickers';
 import { discoverModels, invalidateModelCatalog } from './model-catalog';
 import type { AttachmentInfo, Bootstrap, Chat, ChatModel, ContextLimit, Folder, Message, ProviderView, Settings, Source, StreamUpdate } from './types';
-
-const LearningWorkspace = lazy(() => import('./LearningWorkspace'));
 
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 function requestsFolderContext(value: string) {
@@ -348,6 +346,7 @@ export default function App() {
   const selectedChat = data?.chats.find((chat) => chat.id === selectedId);
   const selectedFolder = data?.folders.find((folder) => folder.id === selectedChat?.folderId);
   const openLibrary = (projectId: string | null = selectedFolder?.id || null, page: LibraryPage = {screen:'home'}) => {
+    prepareLibrary();
     library.open(projectId, page, view === 'settings' ? 'settings' : 'chat');
     setView('library'); setPicker(null); setChatMenu(false); setNotice('');
     if (window.innerWidth <= 600) setSidebar(false);
@@ -607,7 +606,7 @@ export default function App() {
   return <div className={`app ${nativeApp ? 'native' : 'browser-preview'} ${sidebar ? '' : 'sidebar-hidden'}`} style={{ '--message-font': `${data.settings.fontSize}px` } as CSSProperties}>
     {sidebar && <aside className="sidebar" aria-label="Chats">
       <div className="chrome" data-tauri-drag-region><span className="preview-brand" data-tauri-drag-region>Melly</span><button className="icon-button" aria-label="Hide sidebar" onClick={() => setSidebar(false)}><Icon name="sidebar" /></button></div>
-      <nav className="nav" aria-label="Main"><button className="nav-row" onClick={() => { void createChat().catch((reason) => setNotice(errorText(reason))); }}><Icon name="edit" />New Chat</button><button className={`nav-row ${view === 'library' ? 'selected' : ''}`} onClick={() => openLibrary(view === 'library' ? library.current.projectId : selectedFolder?.id || null)}><Icon name="book" />Library</button><button className={`nav-row ${view === 'settings' ? 'selected' : ''}`} onClick={() => { setView('settings'); setNotice(''); }}><Icon name="settings" />Settings</button>{view !== 'settings' && <button className="nav-row chat-search" onClick={() => setSearchOpen(true)}><Icon name="search" />Search chats</button>}</nav>
+      <nav className="nav" aria-label="Main"><button className="nav-row" onClick={() => { void createChat().catch((reason) => setNotice(errorText(reason))); }}><Icon name="edit" />New Chat</button><button className={`nav-row ${view === 'library' ? 'selected' : ''}`} onPointerEnter={prepareLibrary} onFocus={prepareLibrary} onClick={() => openLibrary(view === 'library' ? library.current.projectId : selectedFolder?.id || null)}><Icon name="book" />Library</button><button className={`nav-row ${view === 'settings' ? 'selected' : ''}`} onClick={() => { setView('settings'); setNotice(''); }}><Icon name="settings" />Settings</button>{view !== 'settings' && <button className="nav-row chat-search" onClick={() => setSearchOpen(true)}><Icon name="search" />Search chats</button>}</nav>
       {view !== 'settings' && <ChatList onLibrary={folder => openLibrary(folder.id)} onExport={exportChat} onArchive={archiveProject} onDeleteProject={setDeleteProject} onArchived={() => setArchivedOpen(true)} onFiles={setProjectFiles} chats={data.chats} folders={data.folders} selectedId={view === 'chat' ? selectedId : null} busy={new Set([...running, ...moving])}
         onSelect={selectChat} onMove={moveChat} onDelete={setDeleteTarget} onRename={(chat) => setNameAction({ kind: 'rename-chat', id: chat.id, title: chat.title })}
         onNewChat={(folderId) => { void createChat(folderId).catch((reason) => setNotice(errorText(reason))); }} onNewFolder={() => setNameAction({ kind: 'new-folder' })}
@@ -624,11 +623,9 @@ export default function App() {
         {view === 'chat' && selectedChat && <div className="chat-menu-button" data-menu-root><button className="icon-button" aria-label="Chat options" aria-expanded={chatMenu} onClick={() => setChatMenu(!chatMenu)}><Icon name="more" /></button>{chatMenu && <div className="menu chat-menu" role="menu"><ChatActions onExport={exportChat} chat={selectedChat} folders={data.folders} busy={activeRun || moving.has(selectedChat.id)} onRename={(chat) => setNameAction({ kind: 'rename-chat', id: chat.id, title: chat.title })} onDelete={setDeleteTarget} onMove={moveChat} onClose={() => setChatMenu(false)} /></div>}</div>}
       </header>
       {notice && <div className="notice" role="alert"><span>{notice}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice('')}><Icon name="close" className="small" /></button></div>}
-      {view === 'library' ? <Suspense fallback={<div className="loading-state">Opening library…</div>}>
-        <LearningWorkspace current={library.current} folders={data.folders} revision={libraryRevision} onBack={() => library.back(setView)} onVisit={library.visit} onReplace={library.replace}
+      {view === 'library' ? <LibraryEntry current={library.current} folders={data.folders} revision={libraryRevision} onBack={() => library.back(setView)} onVisit={library.visit} onReplace={library.replace}
           onProject={library.project} onFiles={setProjectFiles} onCreate={() => setNameAction({kind:'new-folder'})}
-          onChat={(scope,question) => { void askAbout(scope,question).catch(reason => setNotice(errorText(reason))); }} />
-      </Suspense> : view === 'settings' ? <SettingsView onPacks={() => openLibrary(selectedFolder?.id || null, {screen:'packs'})} data={data} theme={theme} onSettings={saveSettings} refresh={refresh} onSeed={seed} report={setNotice} /> : <>
+          onChat={(scope,question) => { void askAbout(scope,question).catch(reason => setNotice(errorText(reason))); }} /> : view === 'settings' ? <SettingsView onPacks={() => openLibrary(selectedFolder?.id || null, {screen:'packs'})} data={data} theme={theme} onSettings={saveSettings} refresh={refresh} onSeed={seed} report={setNotice} /> : <>
         <div className="conversation-scroll" ref={scroll} onScroll={conversation.onScroll} onWheel={event => { if (event.deltaY < 0) conversation.pause(); }} onClickCapture={conversation.onInteract} onKeyDown={event => { if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) conversation.pause(); }}>
           <div ref={conversation.content} className={`conversation-content ${!items.length && !loading ? 'is-empty' : ''}`}>
           {!items.length && !loading ? <div className="empty-state"><h1>{selectedFolder ? `A new thought in ${selectedFolder.title}` : 'What’s on your mind?'}</h1>{!nativeApp && provider?.id === 'mock' && <><p>Try a synthetic conversation, or connect a provider in Settings.</p><button className="text-action" onClick={() => { void seed().catch((reason) => setNotice(errorText(reason))); }}>Try an example</button></>}</div> : <div className={`transcript ${hasOlder || viewingOlder ? 'has-older' : ''}`} aria-label="Conversation">

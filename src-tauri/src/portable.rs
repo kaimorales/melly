@@ -12,7 +12,7 @@ pub struct PreparedRestore {
     #[serde(flatten)]
     summary: BackupSummary,
 }
-fn write_atomic(path: &Path, bytes: &[u8]) -> Reply<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Reply<()> {
     let parent = path.parent().ok_or("Choose a destination folder")?;
     let temporary = parent.join(format!(".melly-export-{}", uuid::Uuid::new_v4()));
     let result = (|| {

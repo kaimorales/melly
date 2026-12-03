@@ -1,82 +1,12 @@
 //! A tiny standards-format ZIM with a compressed cluster. Every byte of its content is synthetic.
 use super::*;
-use md5::{Digest, Md5};
 use std::{fs, path::Path};
 use tempfile::tempdir;
 use tokio_util::sync::CancellationToken;
 
-fn fixture(path: &Path) {
-    let articles = [
-        (
-            b'C',
-            0,
-            "Libration",
-            "Libration",
-            "<h2 id='Geometry'>Geometry</h2><p>The angle of view shifts slightly.</p>",
-        ),
-        (
-            b'C',
-            0,
-            "Moon",
-            "Moon",
-            "<p>Earth has a natural satellite.</p><h2 id='Motion'>Motion</h2><p>Tycho stays visible because the same lunar face points toward Earth.</p><p>See <a href='./Libration#Geometry'>libration</a>.</p>",
-        ),
-        (b'M', 1, "Language", "Language", "eng"),
-        (b'M', 1, "Title", "Title", "Night sky"),
-    ];
-    let mut data = vec![0u8; 80];
-    data.extend_from_slice(b"text/html\0text/plain\0\0");
-    let mut offsets = Vec::new();
-    let mut blobs = Vec::new();
-    for (i, (ns, mime, url, title, content)) in articles.iter().enumerate() {
-        offsets.push(data.len() as u64);
-        data.extend_from_slice(&(*mime as u16).to_le_bytes());
-        data.push(0);
-        data.push(*ns);
-        data.extend_from_slice(&0u32.to_le_bytes());
-        data.extend_from_slice(&0u32.to_le_bytes());
-        data.extend_from_slice(&(i as u32).to_le_bytes());
-        data.extend_from_slice(url.as_bytes());
-        data.push(0);
-        data.extend_from_slice(title.as_bytes());
-        data.push(0);
-        blobs.push(content.as_bytes());
-    }
-    let dir = data.len() as u64;
-    for off in &offsets {
-        data.extend_from_slice(&off.to_le_bytes());
-    }
-    let cluster_ptr = data.len() as u64;
-    data.extend_from_slice(&(cluster_ptr + 8).to_le_bytes());
-    let mut cluster = Vec::new();
-    let mut at = ((blobs.len() + 1) * 4) as u32;
-    cluster.extend_from_slice(&at.to_le_bytes());
-    for b in &blobs {
-        at += b.len() as u32;
-        cluster.extend_from_slice(&at.to_le_bytes());
-    }
-    for b in blobs {
-        cluster.extend_from_slice(b);
-    }
-    data.push(5);
-    data.extend(zstd::encode_all(cluster.as_slice(), 1).unwrap());
-    let end = data.len() as u64;
-    data[..4].copy_from_slice(&72173914u32.to_le_bytes());
-    data[4..6].copy_from_slice(&6u16.to_le_bytes());
-    data[6..8].copy_from_slice(&3u16.to_le_bytes());
-    data[8..24].copy_from_slice(&[0x41; 16]);
-    data[24..28].copy_from_slice(&(articles.len() as u32).to_le_bytes());
-    data[28..32].copy_from_slice(&1u32.to_le_bytes());
-    data[32..40].copy_from_slice(&dir.to_le_bytes());
-    data[40..48].copy_from_slice(&u64::MAX.to_le_bytes());
-    data[48..56].copy_from_slice(&cluster_ptr.to_le_bytes());
-    data[56..64].copy_from_slice(&80u64.to_le_bytes());
-    data[64..72].fill(0xff);
-    data[72..80].copy_from_slice(&end.to_le_bytes());
-    let checksum = Md5::digest(&data);
-    data.extend_from_slice(&checksum);
-    fs::write(path, data).unwrap();
-}
+#[path = "../../tests/fixtures/night_sky.rs"]
+mod night_sky;
+use night_sky::fixture;
 
 #[test]
 fn installed_archive_can_answer_a_question_without_the_title() {
@@ -221,7 +151,7 @@ async fn real_catalog_download_index_and_search() {
         CancellationToken::new(),
         Arc::new(move |phase, done, total| {
             let mut prev = previous.lock().unwrap();
-            if &*prev != phase {
+            if *prev != phase {
                 eprintln!("{phase} at {:?} ({done}/{total})", started.elapsed());
                 *prev = phase.into();
             }
@@ -310,4 +240,20 @@ fn titles_open_and_indexing_resumes_after_restart() {
         reopened.references("Tycho", None, 1).unwrap()[0].section_id,
         "Motion"
     );
+}
+
+#[test]
+fn startup_reclaims_abandoned_imports_but_preserves_active_stages() {
+    let temp = tempdir().unwrap();
+    let base = temp.path().to_owned();
+    let library = WikiLibrary::new(base.clone());
+    let stage = library.stage().unwrap();
+    let orphan = base.join(".staging-crashed");
+    fs::create_dir(&orphan).unwrap();
+    fs::write(orphan.join("stage.lock"), []).unwrap();
+    fs::write(orphan.join("archive.zim"), [0; 32]).unwrap();
+    let reopened = WikiLibrary::new(base);
+    assert!(reopened.packs().unwrap().is_empty());
+    assert!(stage.path().exists());
+    assert!(!orphan.exists());
 }

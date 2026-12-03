@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { LibraryHome, ProjectChoice } from './LibraryHome';
 import { Icon } from './icons';
 import { SourceReader } from './SourceReader';
@@ -23,18 +24,45 @@ interface Props {
   onChat: (scope: LearningScope, question?: string) => void;
 }
 
-export default function LearningWorkspace({current, folders, revision, onVisit, onReplace, onBack, onProject, onCreate, onFiles, onChat}: Props) {
+export default function LearningWorkspace(props: Props) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const previousProject = useRef(props.current.projectId);
+  const {projectId, page} = props.current;
+  const location = page.screen === 'reader' ? page.source.id + '/' + (page.source.locator || '')
+    : page.screen === 'notes' ? page.noteId || page.tab : undefined;
+  useLayoutEffect(() => {
+    const region = viewport.current;
+    const switchedProject = previousProject.current !== projectId;
+    previousProject.current = projectId;
+    // Capture and practice move focus into their authoring fields themselves.
+    if (!region || region.contains(document.activeElement)) return;
+    const selector = page.screen === 'home' && switchedProject ? 'select'
+      : page.screen === 'home' ? 'input[type="search"]' : '[data-library-entry]';
+    (region.querySelector<HTMLElement>(selector) || region).focus({preventScroll:true});
+  }, [projectId, page.screen, location]);
+
+  const label = page.screen === 'reader' ? page.source.title || 'Source reader' : 'Learning library';
+  return <div ref={viewport} className="learning-workspace" role="region" aria-label={label} tabIndex={-1}>
+    <WorkspacePage {...props} />
+  </div>;
+}
+
+function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, onProject, onCreate, onFiles, onChat}: Props) {
   const {projectId, page} = current;
   const project = folders.find(folder => folder.id === projectId);
   const read = (source: LearningTarget) => onVisit({screen:'reader',source});
   const onAsk = (source: LearningSource, question?: string) => onChat({passage:source}, question);
   const article = (hit: WikiHit) => read(wikiTarget(hit.packId, hit.path, hit.title));
-  const back = <button className="library-back text-action" onClick={onBack}><Icon name="chevron" />Back</button>;
+  const back = <button data-library-entry className="library-back text-action" onClick={onBack}><Icon name="chevron" />Back</button>;
   if (page.screen === 'reader') return <SourceReader projectId={projectId || ''} source={page.source} onBack={onBack} onNavigate={read} onAsk={onAsk}
+    onOpenNote={(noteId, source) => {
+      onReplace({screen:'reader', source});
+      onVisit({screen:'notes', noteId});
+    }}
     onNote={source => onVisit({screen:'capture', mode:'note', source})}
     onPractice={source => onVisit({screen:'capture', mode:'practice', source})}
     onConnections={source => onVisit({screen:'connections', source})} />;
-  if (page.screen === 'home') return <div className="library-scroll"><LibraryHome project={project} folders={folders} query={page.query || ''}
+  if (page.screen === 'home') return <div className="library-scroll"><LibraryHome key={projectId || ''} project={project} folders={folders} query={page.query || ''}
     onAsk={question => onChat({wiki:true,files:!!project,notes:!!project,passage:null}, question)} onQuery={query => onReplace({...page,query})} onVisit={onVisit} onProject={onProject} onCreate={onCreate} revision={revision} onFiles={() => project && onFiles(project)} /></div>;
   if (page.screen === 'packs' || page.screen === 'wiki') return <div className="library-scroll"><div className="library-page">
     {back}{page.screen === 'packs' ? <WikiPacks onOpen={article} /> : <WikiBrowser onOpen={article} onManage={() => onVisit({screen:'packs'})} />}

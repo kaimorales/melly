@@ -393,3 +393,284 @@ fn backup_restores_original_passages_reviews_and_drafts_under_fresh_scoped_ids()
         0
     );
 }
+
+#[test]
+fn a_standalone_question_can_be_found_linked_reviewed_and_restored_without_an_origin()
+-> anyhow::Result<()> {
+    use crate::portable::Backup;
+    let root = tempfile::tempdir()?;
+    let db = Store::open(&root.path().join("source.sqlite"))?;
+    let project = db.create_project("Spring ideas")?;
+    let chat = db.create_chat(Some(&project.id))?;
+    let mut note = input();
+    note.source = None;
+    note.body = "The spring oscillates about equilibrium.".into();
+    note.question = "What is the equilibrium point?".into();
+    assert!(db.study_save_note(&project.id, &note)?.source.is_none());
+    let references = db.study_references(&chat.id, "oscillates")?;
+    assert_eq!(references[0].title, "Project note");
+    assert_eq!(references[0].id, note.id);
+    let quote = wiki();
+    db.study_link(&project.id, &note.id, &quote)?;
+    assert_eq!(db.study_backlinks(&project.id, &quote)?[0].id, note.id);
+    let attempt = ReviewInput {
+        id: Uuid::new_v4().to_string(),
+        expected_version: 1,
+        answer: "Where net restoring force is zero.".into(),
+        rating: Rating::Good,
+        used_hint: false,
+    };
+    db.study_review(&project.id, &note.id, &attempt)?;
+    note.expected_version = Some(2);
+    note.body.push_str(" I used a diagram.");
+    db.study_save_note(&project.id, &note)?;
+    let bytes = db
+        .backup(Some(&project.id), |p| Ok(std::fs::read(p)?))?
+        .bytes()?;
+    let imported = db.restore_backup(Backup::from_bytes(&bytes)?)?;
+    assert_eq!(imported.study_notes, 1);
+    let restored_project = db
+        .folders()?
+        .into_iter()
+        .find(|p| p.id != project.id)
+        .unwrap()
+        .id;
+    let result = db
+        .study_notes(&restored_project, "diagram", None)?
+        .items
+        .remove(0);
+    let restored = db.study_note(&restored_project, &result.id)?;
+    assert!(restored.source.is_none());
+    assert_eq!(restored.links, vec![quote]);
+    assert_eq!(restored.summary.body, note.body);
+    assert_eq!(
+        db.study_history(&restored_project, &result.id)?[0].answer,
+        attempt.answer
+    );
+    Ok(())
+}
+
+#[test]
+fn migrating_passage_only_profiles_preserves_questions_links_history_and_fts() -> anyhow::Result<()>
+{
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("older.sqlite");
+    let db = Store::open(&path)?;
+    let p = db.create_project("Migrated")?;
+    // Install the prior table layout. Its mandatory source kind triggers the actual upgrade on reopen.
+    db.conn.execute_batch(
+        "DROP TABLE study_links; DROP TABLE study_attempts; DROP TABLE study_attempt_drafts;
+        DROP TRIGGER study_notes_ai; DROP TRIGGER study_notes_au; DROP TRIGGER study_notes_ad;
+        DROP TABLE study_notes_fts; DROP TABLE study_notes;",
+    )?;
+    let prior = include_str!("schema.sql")
+        .replace("source_kind TEXT CHECK", "source_kind TEXT NOT NULL CHECK");
+    db.conn.execute_batch(&prior)?;
+    let n = input();
+    db.study_save_note(&p.id, &n)?;
+    let link = indexed(&db, &p.id, "moon.pdf", "Tidal locking is discussed here.");
+    db.study_link(&p.id, &n.id, &link)?;
+    let review = ReviewInput {
+        id: Uuid::new_v4().to_string(),
+        expected_version: 1,
+        answer: "It rotated once per revolution.".into(),
+        rating: Rating::Hard,
+        used_hint: true,
+    };
+    db.study_review(&p.id, &n.id, &review)?;
+    db.study_save_draft(
+        &p.id,
+        &n.id,
+        2,
+        &AttemptDraft {
+            answer: "My next attempt".into(),
+            used_hint: false,
+        },
+    )?;
+    drop(db);
+    let db = Store::open(&path)?;
+    assert_eq!(db.study_notes(&p.id, "Tycho", None)?.items[0].id, n.id);
+    let note = db.study_note(&p.id, &n.id)?;
+    assert_eq!(note.source, n.source);
+    assert_eq!(note.links, vec![link]);
+    assert_eq!(db.study_history(&p.id, &n.id)?[0].id, review.id);
+    assert_eq!(
+        db.study_attempt_draft(&p.id, &n.id)?.unwrap().answer,
+        "My next attempt"
+    );
+    let mut fresh = input();
+    fresh.source = None;
+    db.study_save_note(&p.id, &fresh)?;
+    assert_eq!(
+        db.conn
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
+                .get::<_, i64>(
+                0
+            ))?,
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn markdown_export_keeps_unicode_provenance_and_excludes_machine_paths_and_other_projects()
+-> anyhow::Result<()> {
+    let db = Store::memory()?;
+    let p = db.create_folder("学習 — Lune")?;
+    let other = db.create_folder("Private")?;
+    assert_eq!(
+        db.study_markdown(&p.id)?,
+        "# 学習 — Lune — Notes\n\nNo notes in this project.\n"
+    );
+    let mut hidden = input();
+    hidden.body = "OTHER_PROJECT_MARKER".into();
+    db.study_save_note(&other.id, &hidden)?;
+    let mut n = input();
+    n.body = "La Lune paraît immobile. 🌙".into();
+    n.question = "Pourquoi revient-elle ici ?".into();
+    let mut source = wiki();
+    source.quote = "Première ligne.\n月光".into();
+    n.source = Some(source.clone());
+    db.study_save_note(&p.id, &n)?;
+    let mut local = indexed(&db, &p.id, "sketches.md", "Two sketches agree.");
+    local.title = "/private/synthetic-owner/papers/sketches.md".into();
+    local.locator = "lines:5-7".into();
+    db.study_link(&p.id, &n.id, &local)?;
+    let markdown = db.study_markdown(&p.id)?;
+    for text in [
+        "La Lune paraît immobile. 🌙",
+        "Pourquoi revient-elle ici ?",
+        "**Original passage** · Moon · Orbit",
+        "> Première ligne.\n> 月光",
+        "**Connected passage** · sketches.md · Lines 5–7",
+        "> Two sketches agree.",
+    ] {
+        assert!(markdown.contains(text), "Missing {text}");
+    }
+    for hidden in [
+        &local.id,
+        &source.id,
+        &n.id,
+        "private/synthetic-owner",
+        "OTHER_PROJECT_MARKER",
+    ] {
+        assert!(!markdown.contains(hidden));
+    }
+    Ok(())
+}
+
+#[test]
+fn reader_annotations_match_pdf_pages_overlapping_lines_and_wiki_articles_only_in_the_project()
+-> anyhow::Result<()> {
+    let db = Store::memory()?;
+    let p = db.create_folder("Local")?.id;
+    let other = db.create_folder("Other")?.id;
+    let pdf = indexed(&db, &p, "Sketch.pdf", "Tycho crater with shadows");
+    let text = indexed(&db, &p, "Log.md", "A long night of observing");
+    let mut n = input();
+    n.source = Some(pdf.clone());
+    db.study_save_note(&p, &n)?;
+    let mut related = text.clone();
+    related.locator = "lines:18-21".into();
+    db.study_link(&p, &n.id, &related)?;
+    let mut on_wiki = input();
+    db.study_save_note(&p, &on_wiki)?;
+    let article = wiki();
+    on_wiki.id = Uuid::new_v4().to_string();
+    on_wiki.source.as_mut().unwrap().quote = "From another paragraph.".into();
+    db.study_save_note(&p, &on_wiki)?;
+    let second = on_wiki.id.clone();
+    on_wiki.id = Uuid::new_v4().to_string();
+    db.study_save_note(&other, &on_wiki)?;
+    let marks = db.study_annotations(
+        &p,
+        SourceKind::File,
+        &pdf.id,
+        AnnotationRegion::Page { page: 2 },
+        0,
+    )?;
+    assert_eq!(marks.items.len(), 1);
+    assert_eq!(marks.items[0].note_id, n.id);
+    assert_eq!(marks.items[0].quote, pdf.quote);
+    assert!(
+        db.study_annotations(
+            &p,
+            SourceKind::File,
+            &pdf.id,
+            AnnotationRegion::Page { page: 1 },
+            0
+        )?
+        .items
+        .is_empty()
+    );
+    let marks = db.study_annotations(
+        &p,
+        SourceKind::File,
+        &text.id,
+        AnnotationRegion::Lines {
+            first: 20,
+            last: 25,
+        },
+        0,
+    )?;
+    assert_eq!(
+        (marks.items[0].locator.as_str(), &marks.items[0].note_id),
+        ("lines:18-21", &n.id)
+    );
+    assert!(
+        db.study_annotations(
+            &other,
+            SourceKind::File,
+            &text.id,
+            AnnotationRegion::Lines {
+                first: 20,
+                last: 25
+            },
+            0
+        )
+        .is_err()
+    );
+    let wiki_marks = db.study_annotations(
+        &p,
+        SourceKind::Wiki,
+        &article.id,
+        AnnotationRegion::Article,
+        0,
+    )?;
+    assert_eq!(wiki_marks.items.len(), 2);
+    assert!(
+        wiki_marks
+            .items
+            .iter()
+            .any(|m| m.note_id == second && m.quote == "From another paragraph.")
+    );
+    assert!(wiki_marks.items.iter().all(|m| m.note_id != on_wiki.id));
+    for _ in 0..20 {
+        let n = input();
+        db.study_save_note(&p, &n)?;
+    }
+    let first = db.study_annotations(
+        &p,
+        SourceKind::Wiki,
+        &article.id,
+        AnnotationRegion::Article,
+        0,
+    )?;
+    let next = db.study_annotations(
+        &p,
+        SourceKind::Wiki,
+        &article.id,
+        AnnotationRegion::Article,
+        first.next.unwrap(),
+    )?;
+    assert_eq!(
+        (first.items.len(), next.items.len(), next.next),
+        (20, 2, None)
+    );
+    assert!(
+        next.items
+            .iter()
+            .all(|m| !first.items.iter().any(|f| f.note_id == m.note_id))
+    );
+    Ok(())
+}

@@ -28,16 +28,27 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote
   const [screen, setScreen] = useState<Screen>(() => initialNoteId ? {view:'detail',id:initialNoteId} : {view:initialView ?? 'notes'});
   const [search, setSearch] = useState('');
   const [page, setPage] = useState<NotePage | null>(null);
-  const [due, setDue] = useState<DueQuestion[]>([]);
+  const [due, setDue] = useState<DueQuestion[] | null>(null);
   const [error, setError] = useState('');
+  const [dueError,setDueError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const generation = useRef(0);
   const paging = useRef(false);
+  const [exporting, setExporting] = useState(false);
+  const [exported, setExported] = useState(false);
+  const exportPending = useRef(false);
+  const exportNotes = async () => {
+    if (exportPending.current) return;
+    exportPending.current = true; setExporting(true); setExported(false); setError('');
+    try { setExported(await study.exportMarkdown(projectId)); }
+    catch (reason) { setError(String(reason)); }
+    finally { exportPending.current = false; setExporting(false); }
+  };
   useEffect(() => onStudyChanged(projectId, () => setRefresh(n => n + 1)), [projectId]);
   useEffect(() => {
-    let live = true;
-    study.due(projectId).then(rows => { if (live) setDue(rows); }).catch(reason => { if (live) setError(String(reason)); });
+    let live = true; setDue(null); setDueError('');
+    study.due(projectId).then(rows => { if (live) setDue(rows); }).catch(reason => { if (live) setDueError(String(reason)); });
     return () => { live = false; };
   }, [projectId, refresh, screen.view]);
   useEffect(() => {
@@ -67,21 +78,23 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote
     onBack={() => setScreen({view:'notes'})} onNext={() => setScreen({view:'review'})} />;
   return <section className="study-surface" aria-label="Project study notes">
     {onClose && <div className="study-toolbar"><button className="text-action" onClick={onClose}>Back</button></div>}
-    <div className="study-heading-row"><h2>Notes and practice</h2><button className="button" onClick={() => setScreen({view:'new'})}>New note</button></div>
+    <div className="study-heading-row"><h2>Notes and practice</h2><div className="study-inline"><button className="text-action" disabled={exporting} onClick={() => { void exportNotes(); }}>{exporting ? 'Exporting…' : 'Export notes…'}</button><button className="button" onClick={() => setScreen({view:'new'})}>New note</button></div></div>
+    {exported && <p role="status" className="study-muted">Notes exported to Markdown.</p>}
     <div className="study-tabs" role="group" aria-label="Study views">
       <button aria-pressed={screen.view==='notes'} onClick={() => setScreen({view:'notes'})}>Notes</button>
-      <button aria-pressed={screen.view==='review'} onClick={() => setScreen({view:'review'})}>Review{due.length ? ' · '+due.length : ''}</button>
+      <button aria-pressed={screen.view==='review'} onClick={() => setScreen({view:'review'})}>Review{due?.length ? ' · '+due.length : ''}</button>
     </div>
-    {error && <p className="dialog-error" role="alert">{error}</p>}
+    {(error || dueError) && <p className="dialog-error" role="alert">{error || dueError}</p>}
     {screen.view==='notes' ? <>
       <input type="search" className="study-search" aria-label="Find a note" value={search} maxLength={128} placeholder="Find a note or passage…" onChange={e => setSearch(e.target.value)} />
+      {!page && !error && <p className="study-muted" role="status">Finding notes…</p>}
       {page && page.items.map(n => <button className="study-list-row" key={n.id} onClick={() => openNote(n.id)}>
         <span>{n.body || n.question}</span><small>{n.title}</small></button>)}
       {page && !page.items.length && <p className="study-muted">{search ? 'No matching notes.' : 'Write your first note here or save one from a passage.'}</p>}
       {page?.next && <button className="text-action" disabled={loadingMore} onClick={() => { void more(); }}>{loadingMore ? 'Loading…' : 'Show more notes'}</button>}
     </> : <>
       <h3>Ready to practice</h3>
-      {due.length ? due.map(q => <button className="study-list-row" key={q.id} onClick={() => setScreen({view:'practice',id:q.id})}>
+      {due === null ? !dueError && <p className="study-muted" role="status">Finding due questions…</p> : due.length ? due.map(q => <button className="study-list-row" key={q.id} onClick={() => setScreen({view:'practice',id:q.id})}>
         <span>{q.question}</span><small>Try it yourself</small></button>) : <p className="study-muted">You’re caught up. Add a question to a note to practice it here.</p>}
     </>}
   </section>;

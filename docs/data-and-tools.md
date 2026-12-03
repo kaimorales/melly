@@ -50,3 +50,13 @@ Every provider connection binds credential identity to both provider ID and norm
 The six coding functions are defined in `coding.rs`: project search, read, create, edit, delete and discovered checks. Rust derives the root from the current chat, validates path components and revisions, and handles Ask/Auto-apply. Reads and writes support UTF-8 files up to 1 MiB; search is paged. Check commands run in a bounded isolated project copy with no network. Coding allows up to 16 operations/rounds; provider and output bounds still apply.
 
 The local file journal stores before/after snapshots for conflict-aware Undo. Durable operation receipts support safe Continue without blind replay. Composer drafts retain text and attachment ownership until Send or discard. Explicit compaction stores bounded notes and a prefix boundary while retaining original history. Neither undo snapshots nor draft/compaction state is included in portable exports or silently sent to a model. See [contracts](contracts.md) for the complete interfaces and limits.
+
+## Offline Wikipedia
+
+Settings → Offline Wikipedia can find subject or language editions in the Kiwix catalog or import a local .zim archive. Choosing Find packs contacts Kiwix. Browsing, article search, images, and source retrieval use only installed archives.
+
+Downloads use the exact size and SHA-256 digest from the Kiwix metalink. Partial bytes stay in the app profile until resumed or discarded. After restart, Melly retrieves the same catalog edition, checks the retained prefix, and requests the remaining bytes from a listed HTTPS mirror. An import copies the selected archive. Removing a pack deletes its private archive and index while existing notes keep their references.
+
+After verifying the ZIM checksum, Melly publishes its article titles. SQLite FTS5 then indexes headings and paragraphs in cluster order with durable checkpoints, so full-text search can be paused and resumed. The reader renders structured text, archive-local links and supported raster images. Every AI reference includes the edition's archive UUID, its internal article path, a section anchor, and a quote from an actual paragraph.
+
+Run the deterministic archive tests with `cargo test -p melly-core --lib wiki`. The opt-in `real_catalog_download_index_and_search` test installs a real Wikipedia mini edition under a temporary profile, interrupts its download, restarts, verifies the resumed byte offset, and reopens a search citation. It selects a catalog edition under 35 MiB. Run it with `cargo test -p melly-core --lib real_catalog_download_index_and_search -- --ignored --nocapture`.
