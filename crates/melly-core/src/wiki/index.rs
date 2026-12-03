@@ -178,6 +178,19 @@ pub(super) fn matches(db: &Path, query: &str, limit: usize) -> Result<Vec<Match>
         })?;
         return Ok(rows.collect::<rusqlite::Result<_>>()?);
     }
+    let exact = query.trim().replace('_', " ");
+    let mut by_title =
+        conn.prepare("SELECT path,title FROM pages WHERE title=? COLLATE NOCASE LIMIT 1")?;
+    let mut exact_match = by_title
+        .query_map([&exact], |row| {
+            Ok(Match {
+                path: row.get(0)?,
+                title: row.get(1)?,
+                anchor: "lead".into(),
+                score: f64::NEG_INFINITY,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     let words = tokens(query);
     if words.is_empty() {
         return Ok(Vec::new());
@@ -196,5 +209,22 @@ pub(super) fn matches(db: &Path, query: &str, limit: usize) -> Result<Vec<Match>
             score: row.get(3)?,
         })
     })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    for hit in rows {
+        let mut hit = hit?;
+        if [
+            "Category:",
+            "Template:",
+            "File:",
+            "Portal:",
+            "Wikipedia:",
+            "Help:",
+        ]
+        .iter()
+        .any(|prefix| hit.title.starts_with(prefix))
+        {
+            hit.score *= 0.35;
+        }
+        exact_match.push(hit);
+    }
+    Ok(exact_match)
 }
