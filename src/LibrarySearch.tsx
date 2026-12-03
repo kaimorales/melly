@@ -37,7 +37,7 @@ export function LibrarySearch({projectId, query, documents, onRead, onNote}: Pro
         load('files', backend.invoke<LearningSource[]>('library_find_files', {projectId, query}));
         load('notes', study.notes(projectId, query).then(page => page.items.slice(0, 8)));
       }
-    }, 140);
+    }, 70);
     return () => { active = false; window.clearTimeout(timer); };
   }, [projectId, query]);
 
