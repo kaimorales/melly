@@ -653,6 +653,9 @@ impl Engine {
             TOOL_POLICY,
             store.summary_reference(&input.chat_id)?
         );
+        if !scope.is_empty() {
+            prompt.push_str("\nFor questions about the selected learning materials, support claims with passage citations. Identify missing or conflicting evidence. Distinguish your own explanation from the user's notes.");
+        }
         let edit_link = chat
             .folder_id
             .as_deref()
@@ -964,11 +967,22 @@ impl Engine {
         // Optional references must fit alongside the user's message.
         while !turn.project_sources.is_empty() {
             let mut messages = turn.request.messages.clone();
-            add_reference(
-                &mut messages,
-                "Project files and past chats selected by Melly",
-                json!(turn.project_sources),
-            )?;
+            if turn.learning_scope.is_empty() {
+                add_reference(
+                    &mut messages,
+                    "Project files and past chats selected by Melly",
+                    json!(turn.project_sources),
+                )?;
+            } else {
+                let evidence: Vec<_> = turn.project_sources.iter().map(|source| json!({
+                    "id": source.id, "kind": source.kind, "title": source.title, "snippet": source.snippet
+                })).collect();
+                add_reference(
+                    &mut messages,
+                    "Passages from the selected learning sources",
+                    json!(evidence),
+                )?;
+            }
             if bound_history(
                 &mut messages,
                 &turn.request.system_prompt,
@@ -986,7 +1000,19 @@ impl Engine {
                 emit(turn, "sources", "", turn.project_sources.clone());
                 break;
             }
+            if turn.project_sources.len() == 1 && turn.learning_scope.passage.is_some() {
+                bail!(
+                    "The selected passage does not fit in this model's remaining context. Shorten the question or select a smaller passage."
+                );
+            }
             turn.project_sources.pop();
+        }
+        if !turn.learning_scope.is_empty() && turn.project_sources.is_empty() {
+            add_reference(
+                &mut turn.request.messages,
+                "No matching learning sources available for this question",
+                json!([]),
+            )?;
         }
         Ok(())
     }
