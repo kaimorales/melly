@@ -24,6 +24,8 @@ pub struct Chat {
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Source {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reading: Option<crate::learning::ReadingLocation>,
     pub id: String,
     pub kind: String,
     pub title: String,
