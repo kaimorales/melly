@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
+import { ReaderAnnotations } from './ReaderAnnotations';
 import { FilePageBody, WikiPageBody } from './SourceReaderPage';
 import { ArticleContents, ReaderPagination } from './SourceReaderNavigation';
 import {
@@ -19,12 +20,13 @@ export interface SourceReaderProps {
   onBack(): void;
   onAsk(source: ReaderReference): void;
   onNote(source: ReaderReference): void;
+  onOpenNote?(id: string, source: ReaderReference): void;
   onNavigate?(source: ReaderTarget): void;
   onPractice?(source: ReaderReference): void;
   onConnections?(source: ReaderReference): void;
 }
 
-function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPractice, onConnections }: SourceReaderProps & {onNavigate(source: ReaderTarget): void}) {
+function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPractice, onConnections, onOpenNote }: SourceReaderProps & {onNavigate(source: ReaderTarget): void}) {
   const [place, setPlace] = useState<{page?: number; locator?: string; quote?: string}>({ locator: source.locator, quote: source.quote });
   const [file, setFile] = useState<FileReaderPage | null>(null);
   const [wiki, setWiki] = useState<ReaderWiki | null>(null);
@@ -241,6 +243,8 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         <button type="button" className="icon-button" aria-label="Find in source" title="Find in source" onClick={() => finding ? closeFind() : setFinding(true)}><Icon name="search" /></button>
       </div>
     </header>
+    {projectId && onOpenNote && !loading && !error && <ReaderAnnotations projectId={projectId} kind={source.kind} sourceId={source.id}
+      title={title} file={file} article={wiki} onOpen={onOpenNote} />}
     {finding && <div className="reader-finder" role="search">
       <form onSubmit={e => { e.preventDefault(); if (hits.length) showHit(activeHit + 1); else void find(); }}>
         <input aria-label="Find text in this source" placeholder="Find in this source…" ref={searchField} maxLength={150} value={query}

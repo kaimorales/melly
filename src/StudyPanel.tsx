@@ -35,6 +35,16 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote
   const [loadingMore, setLoadingMore] = useState(false);
   const generation = useRef(0);
   const paging = useRef(false);
+  const [exporting, setExporting] = useState(false);
+  const [exported, setExported] = useState(false);
+  const exportPending = useRef(false);
+  const exportNotes = async () => {
+    if (exportPending.current) return;
+    exportPending.current = true; setExporting(true); setExported(false); setError('');
+    try { setExported(await study.exportMarkdown(projectId)); }
+    catch (reason) { setError(String(reason)); }
+    finally { exportPending.current = false; setExporting(false); }
+  };
   useEffect(() => onStudyChanged(projectId, () => setRefresh(n => n + 1)), [projectId]);
   useEffect(() => {
     let live = true; setDue(null); setDueError('');
@@ -68,7 +78,8 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote
     onBack={() => setScreen({view:'notes'})} onNext={() => setScreen({view:'review'})} />;
   return <section className="study-surface" aria-label="Project study notes">
     {onClose && <div className="study-toolbar"><button className="text-action" onClick={onClose}>Back</button></div>}
-    <div className="study-heading-row"><h2>Notes and practice</h2><button className="button" onClick={() => setScreen({view:'new'})}>New note</button></div>
+    <div className="study-heading-row"><h2>Notes and practice</h2><div className="study-inline"><button className="text-action" disabled={exporting} onClick={() => { void exportNotes(); }}>{exporting ? 'Exporting…' : 'Export notes…'}</button><button className="button" onClick={() => setScreen({view:'new'})}>New note</button></div></div>
+    {exported && <p role="status" className="study-muted">Notes exported to Markdown.</p>}
     <div className="study-tabs" role="group" aria-label="Study views">
       <button aria-pressed={screen.view==='notes'} onClick={() => setScreen({view:'notes'})}>Notes</button>
       <button aria-pressed={screen.view==='review'} onClick={() => setScreen({view:'review'})}>Review{due?.length ? ' · '+due.length : ''}</button>

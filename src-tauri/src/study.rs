@@ -138,3 +138,65 @@ pub async fn study_save_draft(
     })
     .await
 }
+
+fn write_selected_export(
+    path: Option<std::path::PathBuf>,
+    render: impl FnOnce() -> Reply<String>,
+) -> Reply<bool> {
+    let Some(path) = path else {
+        return Ok(false);
+    };
+    crate::portable::write_atomic(&path, render()?.as_bytes())?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn study_export_markdown(
+    app: tauri::AppHandle,
+    s: State<'_, AppState>,
+    project_id: String,
+) -> Reply<bool> {
+    let path = crate::attachments::save_path(&app, "Melly study notes.md").await?;
+    let store = s.engine.store.clone();
+    tokio::task::spawn_blocking(move || {
+        write_selected_export(path, || {
+            let db = store
+                .lock()
+                .map_err(|_| "Study store unavailable".to_owned())?;
+            db.study_markdown(&project_id).map_err(error)
+        })
+    })
+    .await
+    .map_err(|_| "Export interrupted".to_owned())?
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::*;
+    #[test]
+    fn cancellation_skips_render_and_selected_saves_are_atomic() {
+        assert!(!write_selected_export(None, || panic!("Canceled save loaded notes")).unwrap());
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("学習.md");
+        std::fs::write(&path, "Previous notes").unwrap();
+        assert!(write_selected_export(Some(path.clone()), || Err("Render failed".into())).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "Previous notes");
+        assert!(write_selected_export(Some(path.clone()), || Ok("星と月".into())).unwrap());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "星と月");
+    }
+}
+
+#[tauri::command]
+pub async fn study_annotations(
+    s: State<'_, AppState>,
+    project_id: String,
+    kind: SourceKind,
+    source_id: String,
+    region: AnnotationRegion,
+    offset: u32,
+) -> Reply<NoteMarks> {
+    query(s, move |store| {
+        store.study_annotations(&project_id, kind, &source_id, region, offset)
+    })
+    .await
+}

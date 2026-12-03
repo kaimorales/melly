@@ -147,7 +147,10 @@ fn bounded(value: &str, limit: usize, label: &str) -> anyhow::Result<()> {
     );
     Ok(())
 }
+mod annotations;
+pub use annotations::{AnnotationRegion, NoteMark, NoteMarks};
 mod links;
+mod markdown;
 mod practice;
 mod search;
 

@@ -54,3 +54,7 @@ export function scheduleLabel(due: number): string {
   if (minutes < 60) return 'In ' + minutes + (minutes === 1 ? ' minute' : ' minutes');
   return new Intl.DateTimeFormat(undefined, { month:'short', day:'numeric', year: new Date(due).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined }).format(due);
 }
+
+export type AnnotationRegion = { kind:'article' } | {kind:'page';page:number} | {kind:'lines';first:number;last:number};
+export interface NoteMark { noteId:string;label:string;locator:string;quote:string }
+export interface NoteMarks { items:NoteMark[];next:number|null }
