@@ -23,8 +23,8 @@ export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice 
   const mounted = useRef(true);
   const locked = useRef(false);
   useEffect(() => {
-    let alive = true; mounted.current = true;
-    return () => { alive = false; mounted.current = alive; };
+    mounted.current = true;
+    return () => { mounted.current = false; };
   }, []);
   useEffect(() => {
     let current = true;
