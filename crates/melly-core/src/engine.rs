@@ -624,12 +624,10 @@ impl Engine {
                 ),
             ));
         }
-        let mut project_sources = if input.folder_context || scope.files {
-            let mut sources = store.project_references(&input.chat_id, &content)?;
-            if !input.folder_context {
-                sources.retain(|source| source.kind == "file");
-            }
-            sources
+        let mut project_sources = if input.folder_context {
+            store.project_references(&input.chat_id, &content)?
+        } else if scope.files {
+            store.hybrid_file_references(&input.chat_id, &content)?
         } else {
             vec![]
         };
@@ -916,14 +914,12 @@ impl Engine {
             .await??;
             ensure!(!turn.cancel.is_cancelled(), "Request cancelled");
             if refreshed {
-                let mut fresh = self
-                    .store
-                    .lock()
-                    .unwrap()
-                    .project_references(&turn.input.chat_id, &turn.project_query)?;
-                if !turn.input.folder_context {
-                    fresh.retain(|source| source.kind == "file");
-                }
+                let store = self.store.lock().unwrap();
+                let fresh = if turn.input.folder_context {
+                    store.project_references(&turn.input.chat_id, &turn.project_query)?
+                } else {
+                    store.hybrid_file_references(&turn.input.chat_id, &turn.project_query)?
+                };
                 turn.project_sources.retain(|source| source.kind != "file");
                 append_sources(&mut turn.project_sources, &fresh);
                 if turn.connection.provider_id == "ollama-local" {
