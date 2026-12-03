@@ -1,26 +1,42 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
-import { collapseWhitespace, containsLocation, wikiTarget, type FileReaderPage, type ReaderBlock, type ReaderReference, type ReaderTarget, type ReaderWiki } from './reader-types';
+import { findWords } from './reader-search';
+import { collapseWhitespace, containsLocation, wikiTarget, type FileReaderPage, type ReaderBlock, type ReaderHit, type ReaderReference, type ReaderTarget, type ReaderWiki } from './reader-types';
 
 interface PassageProps {
   block: ReaderBlock;
   selected?: ReaderReference | null;
+  query?: string;
+  activeMatch?: number;
+  matchCount?: number;
   onSelect(block: ReaderBlock): void;
 }
 
-function Highlight({ text, quote }: { text: string; quote: string }) {
+function Highlight({ text, quote, query, activeMatch, matchCount = 0 }: { text: string; quote: string; query?: string; activeMatch?: number; matchCount?: number }) {
+  const pattern = query && findWords(query);
+  if (pattern) {
+    const parts = [];
+    let end = 0;
+    for (const match of text.matchAll(pattern)) {
+      parts.push(text.slice(end, match.index), <mark key={match.index} className="reader-word-match"
+        data-reader-match-active={activeMatch === match.index || undefined}>{match[0]}</mark>);
+      end = match.index + match[0].length;
+      if (parts.length >= 2 * matchCount) break;
+    }
+    if (parts.length) return <>{parts}{text.slice(end)}</>;
+  }
   const at = quote ? text.indexOf(quote) : -1;
   if (at < 0) return <>{text}</>;
   return <>{text.slice(0, at)}<mark>{text.slice(at, at + quote.length)}</mark>{text.slice(at + quote.length)}</>;
 }
 
-function Passage({ block, selected, onSelect }: PassageProps) {
+function Passage({ block, selected, onSelect, query, activeMatch, matchCount }: PassageProps) {
   const active = !!selected && containsLocation(block.locator, selected.locator) && !!selected.quote && collapseWhitespace(block.text).includes(collapseWhitespace(selected.quote));
   return <div className={'reader-passage' + (active ? ' selected' : '')}>
     <p data-reader-locator={block.locator} data-passage-text="" onClick={() => {
       if (window.getSelection()?.isCollapsed !== false) onSelect(block);
-    }}><Highlight text={block.text} quote={active ? selected.quote : ''} /></p>
+    }}><Highlight text={block.text} quote={active ? selected.quote : ''} query={query} activeMatch={activeMatch} matchCount={matchCount} /></p>
     <button type="button" className="reader-pick icon-button" aria-label={'Select passage in ' + block.label}
       title="Select passage" onClick={() => onSelect(block)}><Icon name="more" /></button>
   </div>;
@@ -103,14 +119,24 @@ function OfflineImage({ packId, path, alt }: { packId: string; path: string; alt
   </figure>;
 }
 
-export function WikiPageBody({ article, selection, onSelect, onNavigate }: {
+export function WikiPageBody({ article, selection, onSelect, onNavigate, query, hit, hits }: {
+  query?: string; hit?: ReaderHit; hits: ReaderHit[];
   article: ReaderWiki; selection: ReaderReference | null; onSelect(block: ReaderBlock): void; onNavigate(source: ReaderTarget): void;
 }) {
+  const matchCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of hits) {
+      const key = JSON.stringify([item.locator, item.paragraph]);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [hits]);
   return <article className="reader-prose reader-wiki">
     {article.sections.map((section, sectionIndex) => <section key={section.id} data-reader-section={section.id}>
       {section.heading && section.heading !== article.title && <h2>{section.heading}</h2>}
       {section.paragraphs.map((text, i) => <Passage key={i} block={{ locator: section.id, label: section.heading || 'Introduction', text }}
-        selected={selection} onSelect={onSelect} />)}
+        selected={selection} onSelect={onSelect} query={query && matchCounts.has(JSON.stringify([section.id, i])) ? query : undefined}
+        matchCount={matchCounts.get(JSON.stringify([section.id, i]))} activeMatch={hit?.locator === section.id && hit.paragraph === i ? hit.matchStart : undefined} />)}
       {section.images?.slice(0, 12).map((img, i) => <OfflineImage key={i} packId={article.packId} path={img.path} alt={img.alt} />)}
       {section.links.length > 0 && <details className="reader-wiki-links">
         <summary>Links in this section <span>{section.links.length}</span></summary>

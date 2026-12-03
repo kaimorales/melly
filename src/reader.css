@@ -81,3 +81,9 @@
 .reader-contents summary { width:fit-content; cursor:pointer; }
 .reader-contents ol { margin:8px 0; padding-left:20px; }
 .reader-contents button { text-align:left; padding:4px 0; color:var(--ink); text-decoration:underline; text-decoration-color:var(--rule); text-underline-offset:3px; }
+.reader-find-navigation { display:flex; align-items:center; gap:2px; flex:none; }
+.reader-find-navigation span { color:var(--secondary); font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.reader-find-navigation button[aria-label="Previous match"] .icon { transform:rotate(180deg); }
+.reader-finder li button[aria-current] { background:var(--hover); }
+.reader-passage mark.reader-word-match { background:#e4b53f6b; }
+.reader-passage mark[data-reader-match-active] { outline:1px solid var(--ink); outline-offset:1px; }

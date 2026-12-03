@@ -40,7 +40,7 @@ export interface WikiSection {
   images?: {path: string; alt: string}[];
 }
 export interface ReaderWiki { packId: string; path: string; title: string; sections: WikiSection[]; truncated?: boolean }
-export interface ReaderHit { page: number; locator: string; label: string; quote: string; snippet: string }
+export interface ReaderHit { page: number; locator: string; label: string; quote: string; snippet: string; paragraph?: number; matchStart?: number }
 export interface ReaderPosition { page: number; locator: string }
 export const collapseWhitespace = (text: string) => text.trim().replace(/\s+/gu, ' ');
 export function containsLocation(outer: string, inner: string): boolean {
