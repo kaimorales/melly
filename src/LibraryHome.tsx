@@ -59,7 +59,7 @@ export function LibraryHome({project, folders, query, onQuery, onAsk, onProject,
     <label className="library-search"><Icon name="search" /><input value={query} type="search" maxLength={250} aria-label="Search library" placeholder={projectId ? 'Search articles, files, and notes' : 'Search offline articles'} onChange={e => onQuery(e.target.value)} /></label>
     <div className="library-ask"><button className="text-action" onClick={() => onAsk(term || undefined)}><Icon name="message" />{term ? 'Ask about “' + term + '”' : 'Ask the library'}</button></div>
     {error && <p role="alert" className="dialog-error">{error}</p>}
-    {term ? <LibrarySearch key={JSON.stringify([projectId,term])} query={term} projectId={projectId} onRead={read} onNote={id => onVisit({screen:'notes', noteId:id})} /> :
+    {term ? <LibrarySearch key={JSON.stringify([projectId,term])} query={term} documents={files} projectId={projectId} onRead={read} onNote={id => onVisit({screen:'notes', noteId:id})} /> :
       <>
         {!!recent.length && <section className="library-section"><h3>Continue reading</h3>
           {recent.slice(0,4).map(source => <ResultRow key={source.kind + source.id} icon={source.kind === 'wiki' ? 'book' : 'folder'} title={source.title || 'Untitled source'}
