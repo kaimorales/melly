@@ -55,8 +55,12 @@ export function StudyPractice({ projectId, noteId, onBack, onNext, onAsk }: Prac
     } catch (reason) { if (mounted.current) setError(String(reason)); }
     finally { locked.current = false; if (mounted.current) setBusy(false); }
   };
+  const reference = note?.source ?? note?.links[0] ?? null;
+  const clueText = reference?.quote ?? note?.body ?? '';
+  const clueWords = clueText.trim().split(/\s+/);
+  const clue = clueWords.length > 12 ? clueWords.slice(0, 8).join(' ') + '…' : reference ? describeLocation(reference) : '';
   const discuss = async () => {
-    if (!note || !onAsk || locked.current || !answer.trim()) return;
+    if (!note || !reference || !onAsk || locked.current || !answer.trim()) return;
     locked.current = true; setBusy(true); setError('');
     try {
       await saveDraft(note.version, { answer, usedHint: hint });
@@ -66,7 +70,7 @@ export function StudyPractice({ projectId, noteId, onBack, onNext, onAsk }: Prac
         'My answer: ' + answer.trim(),
         'Which parts are supported by the passage? Cite the relevant text, then ask one follow-up I can try.',
       ].join('\n\n');
-      if (mounted.current) onAsk(note.source, prompt);
+      if (mounted.current) onAsk(reference, prompt);
     } catch (reason) { if (mounted.current) setError(String(reason)); }
     finally { locked.current = false; if (mounted.current) setBusy(false); }
   };
@@ -94,21 +98,22 @@ export function StudyPractice({ projectId, noteId, onBack, onNext, onAsk }: Prac
       <p className="study-prompt">{note.question}</p>
       <label className="study-field">Your answer<textarea rows={5} value={answer} autoFocus maxLength={4096} readOnly={compare} onChange={e => { setAnswer(e.target.value); setChanged(true); }} placeholder="Explain it, make a prediction, or write what’s unclear…" /></label>
       {compare ? <>
-        <h3>Compare with the passage</h3>
-        <div className="study-provenance"><strong>{note.source.title}</strong><span>{describeLocation(note.source)}</span></div>
-        <blockquote className="study-quotation">{note.source.quote}</blockquote>
+        {reference && <><h3>{note.source ? 'Compare with the passage' : 'Compare with a connected passage'}</h3>
+          <div className="study-provenance"><strong>{reference.title}</strong><span>{describeLocation(reference)}</span></div>
+          <blockquote className="study-quotation">{reference.quote}</blockquote></>}
+        {!reference && !note.body && <p className="study-muted">Which part could you explain confidently? Which part would you like to revisit?</p>}
         {note.body && <><h3>Your saved explanation</h3><p className="study-text">{note.body}</p></>}
         <h3>How did recall feel?</h3>
         <div className="study-ratings" aria-label="Rate this attempt">
           {(['again', 'hard', 'good', 'easy'] as const).map(rating => <button className="button" disabled={busy} key={rating} onClick={() => { void rate(rating); }}>{rating[0].toUpperCase() + rating.slice(1)}</button>)}
         </div>
         <button className="text-action" disabled={busy} onClick={() => setCompare(false)}>Revise answer</button>
-        {onAsk && <div className="study-hint"><button className="text-action" disabled={busy} onClick={() => { void discuss(); }}>Discuss my reasoning</button>
+        {onAsk && reference && <div className="study-hint"><button className="text-action" disabled={busy} onClick={() => { void discuss(); }}>Discuss my reasoning</button>
           <span>Opens a chat draft with your answer and the passage for you to review.</span></div>}
       </> : <>
-        {hint ? <div className="study-hint"><strong>Source clue · {note.source.title}</strong><span>{note.source.quote.trim().split(/\s+/).length > 12 ? note.source.quote.trim().split(/\s+/).slice(0, 8).join(' ') + '…' : describeLocation(note.source)}</span></div> :
-          <button className="text-action" onClick={() => { setHint(true); setChanged(true); }}>Give me a hint</button>}
-        <div className="study-actions"><button className="button" onClick={() => { if (!answer.trim()) { setAnswer('I’m not sure yet.'); setChanged(true); } setCompare(true); }}>{answer.trim() ? 'Compare with source' : 'I’m not sure yet'}</button></div>
+        {clue && (hint ? <div className="study-hint"><strong>{reference ? 'Source clue · ' + reference.title : 'From your explanation'}</strong><span>{clue}</span></div> :
+          <button className="text-action" onClick={() => { setHint(true); setChanged(true); }}>Give me a hint</button>)}
+        <div className="study-actions"><button className="button" onClick={() => { if (!answer.trim()) { setAnswer('I’m not sure yet.'); setChanged(true); } setCompare(true); }}>{answer.trim() ? (reference ? 'Compare with source' : note.body ? 'Compare with my explanation' : 'Reflect on my answer') : 'I’m not sure yet'}</button></div>
       </>}
     </>)}
   </section>;

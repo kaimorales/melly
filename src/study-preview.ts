@@ -33,7 +33,7 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
         const query=String(args.queryText??'').trim().toLocaleLowerCase();
         const before=args.before as NoteCursor | null;
         const rows=list().filter(n => (!before || n.updatedAt<before.updatedAt || (n.updatedAt===before.updatedAt && n.id<before.id))
-            && (!query || [n.body,n.question,n.title,n.source.quote].join(' ').toLocaleLowerCase().includes(query)));
+            && (!query || [n.body,n.question,n.title,n.source?.quote].join(' ').toLocaleLowerCase().includes(query)));
         const items=rows.slice(0,40).map(summarize), last=items.at(-1);
         return {items,next:rows.length>40 && last ? {id:last.id,updatedAt:last.updatedAt} : null};
       }
@@ -52,7 +52,7 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
         }
         if(input.expectedVersion!==null || removed.get(projectId)?.has(input.id))throw new Error('The note has been removed.');
         const now=Date.now();
-        const newNote:FixtureNote={id:input.id,body,question,title:input.source.title,source:structuredClone(input.source),links:[],
+        const newNote:FixtureNote={id:input.id,body,question,title:input.source?.title ?? 'Project note',source:structuredClone(input.source),links:[],
           updatedAt:now,version:1,dueAt:question?now:null,interval:0,history:[],draft:null};
         notes.set(input.id,newNote); return detail(newNote);
       }
@@ -63,10 +63,10 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
       }
       case 'study_suggestions':{
         const n=get(args.noteId);
-        const terms=String(args.queryText||[n.body,n.question,n.source.quote].join(' ')).toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>2).slice(0,16);
-        const pool=[...filePassages,...list().flatMap(i=>[i.source,...i.links])].filter(s=>s.kind==='file');
+        const terms=String(args.queryText||[n.body,n.question,n.source?.quote].join(' ')).toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>2).slice(0,16);
+        const pool=[...filePassages,...list().flatMap(i=>[i.source,...i.links])].filter((s): s is StudySource => s?.kind==='file');
         const scored=pool.map(s=>({s,score:terms.reduce((acc,w)=>acc+Number((s.title+' '+s.quote).toLocaleLowerCase().includes(w)),0)}))
-          .filter(x=>x.score>0 && !samePlace(n.source,x.s) && !n.links.some(l=>samePassage(x.s,l))).sort((a,b)=>b.score-a.score);
+          .filter(x=>x.score>0 && (!n.source || !samePlace(n.source,x.s)) && !n.links.some(l=>samePassage(x.s,l))).sort((a,b)=>b.score-a.score);
         const result:StudySource[]=[];
         for(const {s} of scored)if(!result.some(l=>samePassage(l,s)))result.push(s);
         return structuredClone(result.slice(0,5));
@@ -78,7 +78,7 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
       }
       case 'study_backlinks':{
         const src=args.source as StudySource;
-        return list().filter(n=>[n.source,...n.links].some(s=>samePlace(s,src) && (!src.quote || s.quote.includes(src.quote) || src.quote.includes(s.quote)))).slice(0,40).map(summarize);
+        return list().filter(n=>[n.source,...n.links].some(s=>s && samePlace(s,src) && (!src.quote || s.quote.includes(src.quote) || src.quote.includes(s.quote)))).slice(0,40).map(summarize);
       }
       case 'study_due':return list().filter(n=>n.dueAt!==null && n.dueAt<=Date.now()).sort((a,b)=>Number(a.dueAt)-Number(b.dueAt)).slice(0,100)
         .map(({id,question,version,dueAt})=>({id,question,version,dueAt}));

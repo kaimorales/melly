@@ -72,3 +72,6 @@
   .study-map-branch::after { width: 12px; }
   .study-map-node { padding: 6px 8px; }
 }
+
+.study-heading-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
+.study-heading-row h2 { margin: 0; }

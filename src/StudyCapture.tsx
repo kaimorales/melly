@@ -5,7 +5,7 @@ import './study.css';
 
 interface CaptureProps {
   projectId: string;
-  source: StudySource;
+  source: StudySource | null;
   onSaved: (note: StudyNote) => void;
   onClose: () => void;
   initialMode?: 'practice' | 'note';
@@ -13,7 +13,7 @@ interface CaptureProps {
 }
 
 export function StudyCapture(props: CaptureProps) {
-  const key = [props.projectId, props.source.kind, props.source.id, props.source.locator, props.source.quote, props.existing?.id].join('\0');
+  const key = [props.projectId, props.source?.kind, props.source?.id, props.source?.locator, props.source?.quote, props.existing?.id].join('\0');
   return <CaptureForm key={key} {...props} />;
 }
 
@@ -40,9 +40,9 @@ function CaptureForm({ projectId, source, existing, onSaved, onClose, initialMod
   };
   return <section className="study-surface" aria-label={existing ? 'Edit note' : 'Save a passage'}>
     <div className="study-toolbar"><button className="text-action" disabled={busy} onClick={onClose}>Back</button></div>
-    <h2>{existing ? 'Edit note' : withQuestion ? 'Practice this passage' : 'Write a note'}</h2>
-    <div className="study-provenance"><strong>{source.title}</strong><span>{describeLocation(source)}</span></div>
-    <blockquote className="study-quotation">{source.quote}</blockquote>
+    <h2>{existing ? 'Edit note' : withQuestion ? (source ? 'Practice this passage' : 'Write a question') : 'Write a note'}</h2>
+    {source && <><div className="study-provenance"><strong>{source.title}</strong><span>{describeLocation(source)}</span></div>
+    <blockquote className="study-quotation">{source.quote}</blockquote></>}
     <form onSubmit={event => { void submit(event); }}>
       <label className="study-field">{withQuestion ? 'Your explanation (optional)' : 'Your note'}
         <textarea value={body} onChange={e => setBody(e.target.value)} autoFocus={!withQuestion} rows={4} maxLength={4096} placeholder="In your own words…" />
