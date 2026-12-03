@@ -185,3 +185,18 @@ mod export_tests {
         assert_eq!(std::fs::read_to_string(path).unwrap(), "星と月");
     }
 }
+
+#[tauri::command]
+pub async fn study_annotations(
+    s: State<'_, AppState>,
+    project_id: String,
+    kind: SourceKind,
+    source_id: String,
+    region: AnnotationRegion,
+    offset: u32,
+) -> Reply<NoteMarks> {
+    query(s, move |store| {
+        store.study_annotations(&project_id, kind, &source_id, region, offset)
+    })
+    .await
+}
