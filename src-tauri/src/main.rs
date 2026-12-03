@@ -9,6 +9,7 @@ mod drafts;
 mod file_edits;
 mod file_history;
 mod inline_secret;
+mod library;
 mod linked_projects;
 mod login_state;
 mod ocr;
@@ -642,6 +643,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            library::library_find_files,
             portable::export_data,
             portable::prepare_restore,
             portable::finish_restore,
