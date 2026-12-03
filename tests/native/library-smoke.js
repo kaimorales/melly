@@ -53,8 +53,19 @@
     await click('New note');
     const phrase = 'The synthetic heliometer has twin lenses.';
     type(await element('section[aria-label="Save a passage"] textarea'), phrase);
+    (await element('.study-check input')).click();
+    type(await element('.study-field input'), 'How many lenses does the exercise instrument have?');
     await click('Save note');
     await waitFor('saved note', () => document.querySelector('.study-lead')?.textContent === phrase);
+    const corpusSize = 256;
+    for (let i = 1; i < corpusSize; i++) {
+      await invoke('study_save_note', {
+        projectId, input: {
+          id: crypto.randomUUID(), expectedVersion: null, source: null,
+          body: 'Synthetic observation ' + i + ': the telescope recorded a green star.', question: '',
+        },
+      });
+    }
     await click('Library');
     const search = await element('input[aria-label="Search library"]');
     const searchStart = performance.now();
@@ -69,8 +80,17 @@
       samples.push(performance.now() - begin);
       if (result.items.length !== 1 || result.items[0].body !== phrase) throw new Error('Native index returned unexpected results');
     }
+    const result = await element('.library-results .library-row');
+    result.click();
+    await click('Practice now');
+    type(await element('textarea[placeholder^="Explain it"]'), 'Two lenses.');
+    await click('Compare with my explanation');
+    await click('Good');
+    await waitFor('saved review', () => [...document.querySelectorAll('h2')].find(e => e.textContent === 'Practice saved'));
+    const remaining = await invoke('study_due', {projectId});
+    if (remaining.length) throw new Error('Graded question remained in the due queue');
     samples.sort((a, b) => a - b);
-    await finish({ ok: true, firstLibraryMs, searchDisplayMs, lookupMedianMs: samples[12], lookupP95Ms: samples[23], samples: samples.length });
+    await finish({ ok: true, firstLibraryMs, searchDisplayMs, lookupMedianMs: samples[12], lookupP95Ms: samples[23], samples: samples.length, corpusSize });
   } catch (error) {
     await finish({ ok: false, error: String(error) });
   }
