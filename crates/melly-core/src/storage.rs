@@ -315,6 +315,7 @@ impl Store {
             let next_id = Uuid::new_v4().to_string();
             tx.execute("INSERT INTO messages(id,chat_id,role,content,status,sources,created_at,provider_id,model_id,billing_route,reasoning,attachments) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)", params![next_id,branch.id,message.role,message.content,if message.status == "streaming" {"interrupted"} else {&message.status},serde_json::to_string(&message.sources)?,start+index as i64,message.provider_id,message.model_id,message.billing_route,message.reasoning,serde_json::to_string(&message.attachments)?])?;
             tx.execute("INSERT INTO attachment_messages SELECT attachment_id,?1 FROM attachment_messages WHERE message_id=?2", params![next_id,message.id])?;
+            tx.execute("INSERT INTO learning_turns(message_id,project_id,scope) SELECT ?1,project_id,scope FROM learning_turns WHERE message_id=?2", params![next_id,message.id])?;
         }
         tx.execute(
             "UPDATE chats SET updated_at=?1 WHERE id=?2",
