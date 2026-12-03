@@ -75,3 +75,50 @@ fn wiki_is_available_outside_projects_while_files_and_notes_require_one() {
             .is_empty()
     );
 }
+
+#[test]
+fn retry_cannot_transfer_the_original_project_permission() -> anyhow::Result<()> {
+    use melly_core::storage::Store;
+    let store = Store::memory()?;
+    let a = store.create_folder("First project")?;
+    let b = store.create_folder("Other project")?;
+    let chat = store.create_chat(Some(&a.id))?;
+    let scope = LearningScope {
+        notes: true,
+        ..Default::default()
+    };
+    let user = store.insert_learning_question(&chat.id, "Compare my field observations", &scope)?;
+    assert_eq!(store.last_learning_scope(&chat.id)?, scope);
+    let branch = store.branch_chat(&chat.id, &user.id, true)?;
+    assert_eq!(store.last_learning_scope(&branch.id)?, scope);
+    store.move_chat(&chat.id, Some(&b.id))?;
+    assert!(store.last_learning_scope(&chat.id).is_err());
+    store.insert_message(
+        &chat.id,
+        "user",
+        "A fresh subject",
+        "complete",
+        None,
+        None,
+        None,
+    )?;
+    assert!(store.last_learning_scope(&chat.id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn rejected_learning_scope_rolls_back_the_question() -> anyhow::Result<()> {
+    let store = melly_core::storage::Store::memory()?;
+    let chat = store.create_chat(None)?;
+    let scope = LearningScope {
+        files: true,
+        ..Default::default()
+    };
+    assert!(
+        store
+            .insert_learning_question(&chat.id, "Project question", &scope)
+            .is_err()
+    );
+    assert!(store.messages(&chat.id, None)?.is_empty());
+    Ok(())
+}
