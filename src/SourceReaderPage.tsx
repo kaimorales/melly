@@ -1,26 +1,68 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
-import { collapseWhitespace, containsLocation, wikiTarget, type FileReaderPage, type ReaderBlock, type ReaderReference, type ReaderTarget, type ReaderWiki } from './reader-types';
+import { findWords } from './reader-search';
+import { collapseWhitespace, containsLocation, wikiTarget, type FileReaderPage, type ReaderBlock, type ReaderHit, type ReaderReference, type ReaderTarget, type ReaderWiki, type WikiInlineLink } from './reader-types';
 
 interface PassageProps {
   block: ReaderBlock;
   selected?: ReaderReference | null;
+  query?: string;
+  activeMatch?: number;
+  matchCount?: number;
+  links?: WikiInlineLink[];
+  openLink?(link: WikiInlineLink, label: string): void;
   onSelect(block: ReaderBlock): void;
 }
 
-function Highlight({ text, quote }: { text: string; quote: string }) {
-  const at = quote ? text.indexOf(quote) : -1;
-  if (at < 0) return <>{text}</>;
-  return <>{text.slice(0, at)}<mark>{text.slice(at, at + quote.length)}</mark>{text.slice(at + quote.length)}</>;
+function InlineText({ text, quote, query, activeMatch, matchCount = 0, links, openLink }: {
+  text: string; quote: string;
+} & Pick<PassageProps, 'query' | 'activeMatch' | 'matchCount' | 'links' | 'openLink'>) {
+  const marks: {start: number; end: number; active: boolean}[] = [];
+  const pattern = query && findWords(query);
+  if (pattern) {
+    for (const match of text.matchAll(pattern)) {
+      marks.push({start: match.index, end: match.index + match[0].length, active: match.index === activeMatch});
+      if (marks.length >= matchCount) break;
+    }
+  } else if (quote) {
+    const at = text.indexOf(quote);
+    if (at >= 0) marks.push({start: at, end: at + quote.length, active: false});
+  }
+  function paint(start: number, end: number): ReactNode {
+    if (!marks.length) return text.slice(start, end);
+    const content: ReactNode[] = [];
+    let cursor = start;
+    for (const mark of marks) {
+      if (mark.end <= start || mark.start >= end) continue;
+      const left = Math.max(start, mark.start), right = Math.min(end, mark.end);
+      content.push(text.slice(cursor, left), <mark key={left} className={query ? 'reader-word-match' : undefined}
+        data-reader-match-active={mark.active || undefined}>{text.slice(left, right)}</mark>);
+      cursor = right;
+    }
+    content.push(text.slice(cursor, end));
+    return content;
+  }
+  if (!links?.length || !openLink) return <>{paint(0, text.length)}</>;
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const link of links) {
+    if (!Number.isInteger(link.start) || !Number.isInteger(link.end) || link.start < cursor || link.start >= link.end || link.end > text.length) continue;
+    parts.push(paint(cursor, link.start), <button key={link.start} className="reader-inline-link" type="button" role="link" onClick={event => {
+      event.stopPropagation();
+      if (window.getSelection()?.isCollapsed !== false) openLink(link, text.slice(link.start, link.end));
+    }}>{paint(link.start, link.end)}</button>);
+    cursor = link.end;
+  }
+  return <>{parts}{paint(cursor, text.length)}</>;
 }
 
-function Passage({ block, selected, onSelect }: PassageProps) {
+function Passage({ block, selected, onSelect, query, activeMatch, matchCount, links, openLink }: PassageProps) {
   const active = !!selected && containsLocation(block.locator, selected.locator) && !!selected.quote && collapseWhitespace(block.text).includes(collapseWhitespace(selected.quote));
   return <div className={'reader-passage' + (active ? ' selected' : '')}>
     <p data-reader-locator={block.locator} data-passage-text="" onClick={() => {
       if (window.getSelection()?.isCollapsed !== false) onSelect(block);
-    }}><Highlight text={block.text} quote={active ? selected.quote : ''} /></p>
+    }}><InlineText text={block.text} quote={active ? selected.quote : ''} query={query} activeMatch={activeMatch} matchCount={matchCount} links={links} openLink={openLink} /></p>
     <button type="button" className="reader-pick icon-button" aria-label={'Select passage in ' + block.label}
       title="Select passage" onClick={() => onSelect(block)}><Icon name="more" /></button>
   </div>;
@@ -103,22 +145,49 @@ function OfflineImage({ packId, path, alt }: { packId: string; path: string; alt
   </figure>;
 }
 
-export function WikiPageBody({ article, selection, onSelect, onNavigate }: {
+export function WikiPageBody({ article, selection, onSelect, onNavigate, query, hit, hits }: {
+  query?: string; hit?: ReaderHit; hits: ReaderHit[];
   article: ReaderWiki; selection: ReaderReference | null; onSelect(block: ReaderBlock): void; onNavigate(source: ReaderTarget): void;
 }) {
+  const matchCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of hits) {
+      const key = JSON.stringify([item.locator, item.paragraph]);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [hits]);
+  const inlineSections = useMemo(() => article.sections.map(section => {
+    const paragraphs = new Map<number, WikiInlineLink[]>();
+    const linked = new Set<string>();
+    for (const link of section.inlineLinks || []) {
+      const links = paragraphs.get(link.paragraph) || [];
+      links.push(link); paragraphs.set(link.paragraph, links);
+      linked.add(JSON.stringify([link.path, link.fragment || '']));
+    }
+    const remaining = section.links.filter(link => !linked.has(JSON.stringify([link.path, link.fragment || ''])));
+    return {paragraphs, remaining};
+  }), [article]);
   return <article className="reader-prose reader-wiki">
-    {article.sections.map((section, sectionIndex) => <section key={section.id} data-reader-section={section.id}>
+    {article.sections.map((section, sectionIndex) => {
+      const { paragraphs, remaining } = inlineSections[sectionIndex];
+      return <section key={section.id} data-reader-section={section.id}>
       {section.heading && section.heading !== article.title && <h2>{section.heading}</h2>}
-      {section.paragraphs.map((text, i) => <Passage key={i} block={{ locator: section.id, label: section.heading || 'Introduction', text }}
-        selected={selection} onSelect={onSelect} />)}
+      {section.paragraphs.map((text, i) => {
+        const count = matchCounts.get(JSON.stringify([section.id, i]));
+        return <Passage key={i} block={{ locator: section.id, label: section.heading || 'Introduction', text }}
+          selected={selection} onSelect={onSelect} query={count ? query : undefined} matchCount={count}
+          activeMatch={hit?.locator === section.id && hit.paragraph === i ? hit.matchStart : undefined}
+          links={paragraphs.get(i)} openLink={(link, label) => onNavigate(wikiTarget(article.packId, link.path, label, link.fragment || ''))} />;
+      })}
       {section.images?.slice(0, 12).map((img, i) => <OfflineImage key={i} packId={article.packId} path={img.path} alt={img.alt} />)}
-      {section.links.length > 0 && <details className="reader-wiki-links">
-        <summary>Links in this section <span>{section.links.length}</span></summary>
-        <ul>{section.links.map((link, i) => <li key={i}><button type="button" onClick={() =>
+      {remaining.length > 0 && <details className="reader-wiki-links">
+        <summary>Links in this section <span>{remaining.length}</span></summary>
+        <ul>{remaining.map((link, i) => <li key={i}><button type="button" onClick={() =>
           onNavigate(wikiTarget(article.packId, link.path, link.label, link.fragment || ''))}>{link.label || link.path}</button></li>)}</ul>
       </details>}
       {!section.heading && !section.paragraphs.length && !section.links.length && sectionIndex === 0 && <p className="reader-caption">No readable text in this section.</p>}
-    </section>)}
+    </section>;})}
     {article.truncated && <p className="reader-caption">This long article has been shortened for the reader.</p>}
   </article>;
 }
