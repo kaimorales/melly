@@ -61,7 +61,11 @@ pub fn project_directory(root: &Path, folder_id: &str) -> Result<PathBuf> {
 impl Store {
     pub(crate) fn initialize_projects(&self) -> Result<()> {
         self.conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS project_links(folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,path TEXT NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,status TEXT NOT NULL);
+            "CREATE TABLE IF NOT EXISTS reader_positions(
+                project_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL, source_id TEXT NOT NULL, page INTEGER NOT NULL, locator TEXT NOT NULL, viewed INTEGER NOT NULL,
+                PRIMARY KEY(project_id,kind,source_id));
+             CREATE TABLE IF NOT EXISTS project_links(folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,path TEXT NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,status TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS file_edit_scopes(message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,device INTEGER NOT NULL,inode INTEGER NOT NULL,applied INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS file_edit_diffs(message_id TEXT PRIMARY KEY REFERENCES file_edit_scopes(message_id) ON DELETE CASCADE, diff TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS coding_activity(id INTEGER PRIMARY KEY,message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,result TEXT NOT NULL);
@@ -204,6 +208,8 @@ pub struct FilePassage {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileSource {
+    pub first_line: u32,
+    pub last_line: u32,
     pub file_id: String,
     pub title: String,
     pub page: Option<u32>,
@@ -280,7 +286,12 @@ impl Store {
             .chat(chat_id)?
             .folder_id
             .context("This chat has no project")?;
-        self.ensure_active_project(&folder)?;
+        self.search_library_files(&folder, query)
+    }
+
+    /// Interactive project-library search. Model-facing callers still derive the folder from their chat.
+    pub fn search_library_files(&self, folder: &str, query: &str) -> Result<Vec<Source>> {
+        self.ensure_active_project(folder)?;
         let query = crate::storage::fts_query(query);
         if query.is_empty() {
             return Ok(vec![]);
@@ -312,7 +323,7 @@ impl Store {
         self.conn.query_row("SELECT f.id,f.name,c.page,c.first_line,c.last_line,c.content FROM project_chunks c JOIN project_files f ON f.id=c.file_id WHERE c.id=?1", [id], |r| {
             let name:String = r.get(1)?;
             let page = r.get(2)?;
-            Ok(FileSource {file_id:r.get(0)?,title:passage_title(&name,page,r.get(3)?,r.get(4)?),page,text:r.get(5)?})
+            Ok(FileSource {first_line:r.get(3)?,last_line:r.get(4)?,file_id:r.get(0)?,title:passage_title(&name,page,r.get(3)?,r.get(4)?),page,text:r.get(5)?})
         }).optional()?.context("This file citation is no longer available")
     }
 }
@@ -471,30 +482,48 @@ impl Store {
         );
         let tx = self.conn.unchecked_transaction()?;
         let existing = self.project_files(&link.folder_id)?;
-        let mut retained = std::collections::HashSet::new();
-        for old in existing.iter().filter(|file| file.linked_path.is_some()) {
-            if files.iter().any(|(file, _)| {
-                file.linked_path == old.linked_path && file.revision == old.revision
-            }) {
-                retained.insert(old.linked_path.clone());
-            } else {
+        let incoming: std::collections::HashSet<_> = files
+            .iter()
+            .filter_map(|(file, _)| file.linked_path.as_deref())
+            .collect();
+        let existing: std::collections::HashMap<_, _> = existing
+            .iter()
+            .filter_map(|file| Some((file.linked_path.as_deref()?, file)))
+            .collect();
+        for (path, old) in &existing {
+            if !incoming.contains(path) {
                 tx.execute("DELETE FROM project_files WHERE id=?1", [&old.id])?;
             }
         }
         for (file, passages) in files {
-            if retained.contains(&file.linked_path) {
-                continue;
-            }
-            self.add_project_file(file)?;
-            tx.execute(
-                "INSERT INTO project_file_locations(file_id,relative_path) VALUES(?1,?2)",
-                params![
-                    file.id,
-                    file.linked_path.as_ref().context("Missing relative path")?
-                ],
-            )?;
+            ensure!(
+                file.folder_id == link.folder_id,
+                "File belongs to another project"
+            );
+            let path = file
+                .linked_path
+                .as_deref()
+                .context("Missing relative path")?;
+            let file_id = if let Some(old) = existing.get(path) {
+                if old.revision == file.revision {
+                    continue;
+                }
+                tx.execute(
+                    "UPDATE project_files SET bytes=?2,revision=?3 WHERE id=?1",
+                    params![old.id, file.bytes, file.revision],
+                )?;
+                tx.execute("DELETE FROM project_chunks WHERE file_id=?1", [&old.id])?;
+                &old.id
+            } else {
+                self.add_project_file(file)?;
+                tx.execute(
+                    "INSERT INTO project_file_locations(file_id,relative_path) VALUES(?1,?2)",
+                    params![file.id, path],
+                )?;
+                &file.id
+            };
             for passage in passages {
-                tx.execute("INSERT INTO project_chunks(id,file_id,page,first_line,last_line,content) VALUES(?1,?2,?3,?4,?5,?6)",params![Uuid::new_v4().to_string(),file.id,passage.page,passage.first_line,passage.last_line,passage.text])?;
+                tx.execute("INSERT INTO project_chunks(id,file_id,page,first_line,last_line,content) VALUES(?1,?2,?3,?4,?5,?6)",params![Uuid::new_v4().to_string(),file_id,passage.page,passage.first_line,passage.last_line,passage.text])?;
             }
         }
         tx.execute(

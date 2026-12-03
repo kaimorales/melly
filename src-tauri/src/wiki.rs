@@ -1,0 +1,238 @@
+//! Native ownership of installed Wikipedia archives, user-initiated transfers and progress events.
+use crate::Reply;
+use melly_core::wiki::{
+    self as archives, CatalogEntry, WikiArticle, WikiHit, WikiLibrary, WikiPack, WikiProgress,
+};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tauri::{Emitter, State};
+use tokio_util::sync::CancellationToken;
+
+struct Job {
+    token: CancellationToken,
+    progress: WikiProgress,
+    last_emit: Instant,
+}
+
+#[derive(Clone)]
+pub struct WikiState {
+    pub library: Arc<WikiLibrary>,
+    catalog: Arc<Mutex<HashMap<String, CatalogEntry>>>,
+    jobs: Arc<Mutex<HashMap<String, Job>>>,
+}
+
+impl WikiState {
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            library: Arc::new(WikiLibrary::new(root)),
+            catalog: Default::default(),
+            jobs: Default::default(),
+        }
+    }
+    pub fn references(
+        &self,
+        query: &str,
+        pack_id: Option<&str>,
+        limit: usize,
+    ) -> anyhow::Result<Vec<archives::WikiReference>> {
+        self.library.references(query, pack_id, limit)
+    }
+    fn start(&self, id: &str, app: &tauri::AppHandle) -> Reply<Task> {
+        let mut jobs = self
+            .jobs
+            .lock()
+            .map_err(|_| "Pack operations unavailable")?;
+        if jobs.contains_key(id) {
+            return Err("This pack operation is already running".into());
+        }
+        if jobs.len() >= 2 {
+            return Err("Wait for a pack operation to finish".into());
+        }
+        let token = CancellationToken::new();
+        let progress = WikiProgress {
+            id: id.into(),
+            phase: "starting".into(),
+            completed: 0,
+            total: 0,
+        };
+        jobs.insert(
+            id.into(),
+            Job {
+                token: token.clone(),
+                progress: progress.clone(),
+                last_emit: Instant::now(),
+            },
+        );
+        let _ = app.emit("wiki-progress", progress);
+        Ok(Task {
+            id: id.into(),
+            token,
+            jobs: self.jobs.clone(),
+            app: app.clone(),
+        })
+    }
+}
+struct Task {
+    id: String,
+    token: CancellationToken,
+    jobs: Arc<Mutex<HashMap<String, Job>>>,
+    app: tauri::AppHandle,
+}
+impl Task {
+    fn reporter(&self) -> Arc<dyn Fn(&str, u64, u64) + Send + Sync> {
+        let jobs = self.jobs.clone();
+        let id = self.id.clone();
+        let app = self.app.clone();
+        Arc::new(move |phase, completed, total| {
+            let Ok(mut jobs) = jobs.lock() else { return };
+            let Some(job) = jobs.get_mut(&id) else { return };
+            let emit = job.progress.phase != phase
+                || job.last_emit.elapsed() >= Duration::from_millis(200)
+                || completed == total;
+            job.progress = WikiProgress {
+                id: id.clone(),
+                phase: phase.into(),
+                completed,
+                total,
+            };
+            if emit {
+                job.last_emit = Instant::now();
+                let _ = app.emit("wiki-progress", &job.progress);
+            }
+        })
+    }
+}
+impl Drop for Task {
+    fn drop(&mut self) {
+        if let Ok(mut jobs) = self.jobs.lock() {
+            jobs.remove(&self.id);
+        }
+        let _ = self.app.emit(
+            "wiki-progress",
+            WikiProgress {
+                id: self.id.clone(),
+                phase: "finished".into(),
+                completed: 0,
+                total: 0,
+            },
+        );
+    }
+}
+async fn blocking<T: Send + 'static>(
+    op: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> Reply<T> {
+    tokio::task::spawn_blocking(op)
+        .await
+        .map_err(|_| "Could not complete the archive operation".to_owned())?
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub async fn wiki_packs(s: State<'_, WikiState>) -> Reply<Vec<WikiPack>> {
+    let lib = s.library.clone();
+    blocking(move || lib.packs()).await
+}
+#[tauri::command]
+pub fn wiki_progress(s: State<'_, WikiState>) -> Reply<Vec<WikiProgress>> {
+    Ok(s.jobs
+        .lock()
+        .map_err(|_| "Pack operations unavailable")?
+        .values()
+        .map(|j| j.progress.clone())
+        .collect())
+}
+#[tauri::command]
+pub async fn wiki_catalog(s: State<'_, WikiState>, query: String) -> Reply<Vec<CatalogEntry>> {
+    let entries = archives::search_catalog(&query)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut cache = s.catalog.lock().map_err(|_| "Pack catalog unavailable")?;
+    if cache.len() > 500 {
+        cache.clear();
+    }
+    for entry in &entries {
+        cache.insert(entry.id.clone(), entry.clone());
+    }
+    Ok(entries)
+}
+#[tauri::command]
+pub async fn wiki_download(
+    app: tauri::AppHandle,
+    s: State<'_, WikiState>,
+    id: String,
+) -> Reply<WikiPack> {
+    let entry = s
+        .catalog
+        .lock()
+        .map_err(|_| "Pack catalog unavailable")?
+        .get(&id)
+        .cloned()
+        .ok_or("Search the pack catalog again before downloading")?;
+    let task = s.start(&id, &app)?;
+    archives::download(
+        s.library.clone(),
+        entry,
+        task.token.clone(),
+        task.reporter(),
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub fn wiki_cancel(s: State<'_, WikiState>, id: String) -> Reply<()> {
+    if let Some(job) = s
+        .jobs
+        .lock()
+        .map_err(|_| "Pack operations unavailable")?
+        .get(&id)
+    {
+        job.token.cancel();
+    }
+    Ok(())
+}
+#[tauri::command]
+pub async fn wiki_import(
+    app: tauri::AppHandle,
+    s: State<'_, WikiState>,
+) -> Reply<Option<WikiPack>> {
+    let Some(path) = crate::attachments::pick_path(&app, false).await? else {
+        return Ok(None);
+    };
+    let task = s.start("import", &app)?;
+    let library = s.library.clone();
+    let token = task.token.clone();
+    let progress = task.reporter();
+    blocking(move || library.import(&path, &token, &*progress).map(Some)).await
+}
+#[tauri::command]
+pub async fn wiki_remove(s: State<'_, WikiState>, pack_id: String) -> Reply<()> {
+    let library = s.library.clone();
+    blocking(move || library.remove(&pack_id)).await
+}
+#[tauri::command]
+pub async fn wiki_search(
+    s: State<'_, WikiState>,
+    query: String,
+    pack_id: Option<String>,
+    limit: Option<usize>,
+) -> Reply<Vec<WikiHit>> {
+    let library = s.library.clone();
+    blocking(move || library.search(&query, pack_id.as_deref(), limit.unwrap_or(18))).await
+}
+#[tauri::command]
+pub async fn wiki_article(
+    s: State<'_, WikiState>,
+    pack_id: String,
+    path: String,
+) -> Reply<WikiArticle> {
+    let library = s.library.clone();
+    blocking(move || library.article(&pack_id, &path)).await
+}
+#[tauri::command]
+pub async fn wiki_image(s: State<'_, WikiState>, pack_id: String, path: String) -> Reply<String> {
+    let library = s.library.clone();
+    blocking(move || library.image(&pack_id, &path)).await
+}

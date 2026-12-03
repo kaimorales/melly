@@ -9,14 +9,19 @@ mod drafts;
 mod file_edits;
 mod file_history;
 mod inline_secret;
+mod learning_chat;
+mod library;
 mod linked_projects;
 mod login_state;
 mod ocr;
 mod pdf;
 mod portable;
 mod project_files;
+mod reader;
 mod secure_input;
+mod study;
 mod usage;
+mod wiki;
 use melly_core::{
     auth,
     auth_namespace::AuthNamespaces,
@@ -519,6 +524,7 @@ async fn start_chat(
     attachment_id: Option<String>,
     attachment_ids: Option<Vec<String>>,
     draft_key: Option<String>,
+    learning: Option<melly_core::learning::LearningScope>,
 ) -> Reply<Message> {
     let mut draft = s.muse_attachment.lock().unwrap();
     let attachment = attachment_id
@@ -544,7 +550,7 @@ async fn start_chat(
     let consume = !input.retry;
     let result = s
         .engine
-        .start_with_coding_tools(
+        .start_with_learning(
             input,
             attachment,
             &attachment_ids.unwrap_or_default(),
@@ -558,6 +564,7 @@ async fn start_chat(
                 }
             }),
             coding,
+            learning.unwrap_or_default(),
         )
         .map_err(error)?;
     if let Some(id) = attachment_id {
@@ -611,8 +618,15 @@ fn main() {
                 std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
             }
             let store = Arc::new(Mutex::new(Store::open(&dir.join("melly.sqlite3"))?));
+            let wiki = wiki::WikiState::new(dir.join("wikipedia"));
+            app.manage(wiki.clone());
             let vault: Arc<dyn SecretStore> = Arc::new(KeychainStore::new());
-            let engine = Arc::new(Engine::new(store, vault.clone()));
+            let lookup = learning_chat::LocalLearning {
+                store: store.clone(),
+                wiki,
+            };
+            let engine =
+                Arc::new(Engine::new(store, vault.clone()).with_learning(Arc::new(lookup)));
             let namespaces = AuthNamespaces::open(vault, dir.join("chatgpt-namespaces.json"))?;
             engine.select_plan_vault(namespaces.selected_vault());
             app.manage(AppState {
@@ -642,6 +656,32 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            wiki::wiki_packs,
+            wiki::wiki_catalog,
+            wiki::wiki_download,
+            wiki::wiki_cancel,
+            wiki::wiki_import,
+            wiki::wiki_remove,
+            wiki::wiki_search,
+            wiki::wiki_article,
+            wiki::wiki_image,
+            wiki::wiki_progress,
+            study::study_notes,
+            study::study_note,
+            study::study_save_note,
+            study::study_delete_note,
+            study::study_suggestions,
+            study::study_link,
+            study::study_unlink,
+            study::study_backlinks,
+            study::study_due,
+            study::study_review,
+            study::study_history,
+            study::study_attempt_draft,
+            study::study_save_draft,
+            library::library_find_files,
+            library::library_recent,
+            library::library_remember,
             portable::export_data,
             portable::prepare_restore,
             portable::finish_restore,
@@ -677,6 +717,10 @@ fn main() {
             project_files::archive_project,
             project_files::delete_project,
             project_files::file_source,
+            reader::reader_file_page,
+            reader::reader_find,
+            reader::reader_progress,
+            reader::set_reader_progress,
             project_files::open_pdf_source,
             project_files::project_files,
             project_files::import_project_file,
