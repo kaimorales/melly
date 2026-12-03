@@ -25,6 +25,9 @@ impl WikiLibrary {
             installed: RwLock::new(()),
         }
     }
+    pub(super) fn transfers_dir(&self) -> PathBuf {
+        self.root.join(".transfers")
+    }
     fn pack_path(&self, id: &str) -> Result<PathBuf> {
         let uuid = Uuid::parse_str(id).context("Invalid pack identity")?;
         ensure!(uuid.to_string() == id, "Invalid pack identity");
@@ -109,6 +112,15 @@ impl WikiLibrary {
         token: &CancellationToken,
         progress: Progress<'_>,
     ) -> Result<WikiPack> {
+        let id = self.publish(stage, token, progress)?;
+        self.index(&id, token, progress)
+    }
+    pub(super) fn publish(
+        &self,
+        stage: TempDir,
+        token: &CancellationToken,
+        progress: Progress<'_>,
+    ) -> Result<String> {
         let archive = Zim::new(stage.path().join("archive.zim"))
             .context("Could not open this ZIM archive")?;
         let id = archive.header.uuid.to_string();
@@ -133,7 +145,7 @@ impl WikiLibrary {
                 existing.checksum == archive.checksum,
                 "Another edition uses this pack identity"
             );
-            return self.index(&id, token, progress);
+            return Ok(id);
         }
         let title = archive::metadata(&archive, "Title")?
             .filter(|s| !s.is_empty())
@@ -176,7 +188,7 @@ impl WikiLibrary {
                 fs::rename(stage.path(), &destination)?;
             }
         }
-        self.index(&pack.id, token, progress)
+        Ok(pack.id)
     }
     pub fn index(
         &self,
