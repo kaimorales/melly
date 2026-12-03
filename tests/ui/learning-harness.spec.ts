@@ -46,7 +46,7 @@ test('connect a paper note to an exact project-file passage and practice without
   await page.getByLabel('Question to revisit').fill('What stayed in view across the sketches?');
   await page.getByRole('button', {name:'Save note',exact:true}).click();
   await page.getByRole('searchbox', {name:'Find a related passage'}).fill('shadow');
-  await page.getByRole('button', {name:'Connect passage 1'}).click();
+  await page.locator('.study-suggestion').filter({hasText:'field-notes.md'}).filter({hasText:'shadow'}).getByRole('button', {name:/Connect passage/}).click();
   await page.getByRole('button', {name:/Linked by you.*field-notes/}).click();
   await page.getByRole('button', {name:'Open passage',exact:true}).click();
   await expect(page.getByLabel('Selected passage actions')).toContainText('shadow');
