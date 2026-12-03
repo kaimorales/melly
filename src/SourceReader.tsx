@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
 import { FilePageBody, WikiPageBody } from './SourceReaderPage';
+import { ArticleContents, ReaderPagination } from './SourceReaderNavigation';
 import {
-  collapseWhitespace, locationLabel, selectedPassage, wikiAddress,
+  collapseWhitespace, containsLocation, locationLabel, selectedPassage, wikiAddress,
   type FileReaderPage, type ReaderBlock, type ReaderHit, type ReaderPosition, type ReaderReference, type ReaderTarget, type ReaderWiki,
 } from './reader-types';
 import './reader.css';
@@ -41,6 +42,7 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
   const viewport = useRef<HTMLDivElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const initial = useRef(true);
+  const remembered = useRef(false);
   const jump = useRef<{ locator: string; quote: string } | null>(null);
   const [articleVersion, setArticleVersion] = useState(0);
   const wikiCache = useRef<ReaderWiki | null>(null);
@@ -76,10 +78,8 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         if (!current) return;
         targetTitle = data.title; found = !data.anchorMissing;
         if (quote && found) {
-          const matching = data.blocks.find(b => b.locator === locator && collapseWhitespace(b.text).includes(collapseWhitespace(quote)))
-            || data.blocks.find(b => collapseWhitespace(b.text).includes(collapseWhitespace(quote)));
-          if (matching) locator = matching.locator;
-          else if (!locator && data.format === 'pdf') locator = 'page:' + data.page;
+          const matching = data.blocks.find(b => collapseWhitespace(b.text).includes(collapseWhitespace(quote)));
+          locator = data.resolvedLocator || locator || matching?.locator || (data.format === 'pdf' ? 'page:' + data.page : '');
         }
         setFile(data); setWiki(null);
         updatePosition(data.page, locator);
@@ -89,7 +89,8 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         wikiCache.current = data;
         targetTitle = data.title;
         if (quote) {
-          const matches = data.sections.filter(sec => sec.paragraphs.some(p => collapseWhitespace(p).includes(collapseWhitespace(quote))));
+          const needle = collapseWhitespace(quote);
+          const matches = data.sections.filter(sec => collapseWhitespace(sec.paragraphs.join(' ')).includes(needle));
           const match = matches.find(sec => sec.id === locator) || (matches.length === 1 ? matches[0] : undefined);
           found = !!match;
           if (match) locator = match.id;
@@ -98,6 +99,14 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         }
         setWiki(data); setFile(null);
         if (locator && found) updatePosition(1, locator);
+      }
+      if (!remembered.current) {
+        remembered.current = true;
+        void backend.invoke('library_remember', {
+          projectId: projectId || null,
+          location: { kind: source.kind, id: source.id, locator },
+          title: targetTitle,
+        }).catch(() => {});
       }
       if (found && quote && locator) setSelected({ kind: source.kind, id: source.id, title: targetTitle, locator, quote });
       if (!found && (quote || locator)) setMissing(true);
@@ -113,7 +122,7 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
     if (!pane || loading) return;
     const target = jump.current;
     if (!target) { pane.scrollTop = 0; return; }
-    const matching = [...pane.querySelectorAll<HTMLElement>('[data-reader-locator]')].filter(n => n.dataset.readerLocator === target.locator);
+    const matching = [...pane.querySelectorAll<HTMLElement>('[data-reader-locator]')].filter(n => containsLocation(n.dataset.readerLocator || '', target.locator));
     const exact = target.quote && matching.find(n => {
       const line = collapseWhitespace(n.textContent || ''), quote = collapseWhitespace(target.quote);
       return !!line && (line.includes(quote) || quote.includes(line));
@@ -155,6 +164,7 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
 
   const pick = ({ locator, text }: ReaderBlock) => {
     if (new TextEncoder().encode(text).length > 8192) { setSearchError('Select a shorter passage (up to 8 KiB).'); return; }
+    setSearchError('');
     setSelected({ kind: source.kind, id: source.id, locator, title, quote: text });
     setMissing(false);
   };
@@ -162,6 +172,13 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
     if (!viewport.current) return;
     const chosen = selectedPassage(viewport.current);
     if (chosen) pick({ locator: chosen.locator, label: '', text: chosen.quote });
+    else {
+      const current = window.getSelection();
+      if (current && !current.isCollapsed && current.anchorNode && viewport.current.contains(current.anchorNode)) {
+        setSelected(null);
+        setSearchError('Choose a passage within one section, up to 8 KiB.');
+      }
+    }
   };
   const find = async () => {
     const term = collapseWhitespace(query);
@@ -207,11 +224,8 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
     {searchError && <p className="reader-error" role="alert">{searchError}</p>}
     <div ref={viewport} className="reader-viewport" onPointerUp={capture} onKeyUp={capture}>
       <div className="reader-page-head"><h1>{title}</h1>
-        {file && !loading && <div className="reader-pagination">
-          <button className="icon-button" aria-label="Previous page" disabled={file.page <= 1} onClick={() => setPlace({ page: file.page - 1 })}><Icon name="chevron" /></button>
-          <span>{file.format === 'pdf' ? 'Page' : 'Part'} {file.page} of {file.pageCount}</span>
-          <button className="icon-button" aria-label="Next page" disabled={file.page >= file.pageCount} onClick={() => setPlace({ page: file.page + 1 })}><Icon name="chevron" /></button>
-        </div>}
+        {file && !loading && <ReaderPagination data={file} go={page=>setPlace({page})} />}
+        {wiki && !loading && <ArticleContents article={wiki} go={locator=>setPlace({locator})} />}
       </div>
       {loading ? <p className="reader-state" role="status">Opening source…</p> : error ? <p className="reader-error" role="alert">{error}</p> : <>
         {missing && <p className="reader-state" role="status">The saved passage is no longer at this location. Select its current text to continue.</p>}

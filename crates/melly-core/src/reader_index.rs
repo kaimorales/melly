@@ -27,8 +27,35 @@ impl Store {
 }
 
 impl Store {
+    pub(crate) fn initialize_reader_positions(&self) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let old: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('reader_positions') WHERE name='project_id')
+             AND NOT EXISTS(SELECT 1 FROM pragma_table_info('reader_positions') WHERE name='scope')", [], |r| r.get(0)
+        )?;
+        if old {
+            tx.execute_batch("ALTER TABLE reader_positions RENAME TO legacy_reader_positions;")?;
+        }
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS reader_positions(
+            scope TEXT NOT NULL,project_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,source_id TEXT NOT NULL,page INTEGER NOT NULL,locator TEXT NOT NULL,viewed INTEGER NOT NULL,
+            PRIMARY KEY(scope,kind,source_id),CHECK(scope=coalesce(project_id,'')),CHECK(project_id IS NOT NULL OR kind='wiki')
+        );")?;
+        if old {
+            tx.execute_batch("INSERT INTO reader_positions SELECT project_id,project_id,kind,source_id,page,locator,viewed
+                FROM legacy_reader_positions; DROP TABLE legacy_reader_positions;")?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
     fn validate_reader_source(&self, project: &str, kind: &str, source: &str) -> Result<()> {
-        self.ensure_active_project(project)?;
+        if !project.is_empty() {
+            self.ensure_active_project(project)?;
+        }
+        ensure!(
+            !project.is_empty() || kind == "wiki",
+            "Choose a project to open a file"
+        );
         ensure!(
             matches!(kind, "file" | "wiki") && !source.is_empty() && source.len() <= 8192,
             "Unknown reader source"
@@ -49,7 +76,7 @@ impl Store {
     ) -> Result<Option<(u32, String)>> {
         use rusqlite::OptionalExtension;
         self.validate_reader_source(project, kind, source)?;
-        Ok(self.conn.query_row("SELECT page,locator FROM reader_positions WHERE project_id=?1 AND kind=?2 AND source_id=?3",
+        Ok(self.conn.query_row("SELECT page,locator FROM reader_positions WHERE scope=?1 AND kind=?2 AND source_id=?3",
           params![project,kind,source], |r|Ok((r.get(0)?,r.get(1)?))).optional()?)
     }
     pub fn save_reader_position(
@@ -66,9 +93,9 @@ impl Store {
             "Unknown reader position"
         );
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute("INSERT INTO reader_positions(project_id,kind,source_id,page,locator,viewed) VALUES(?1,?2,?3,?4,?5,unixepoch('subsec')*1000)
-            ON CONFLICT(project_id,kind,source_id) DO UPDATE SET page=excluded.page,locator=excluded.locator,viewed=excluded.viewed",params![project,kind,source,page,locator])?;
-        tx.execute("DELETE FROM reader_positions WHERE rowid IN (SELECT rowid FROM reader_positions WHERE project_id=?1 ORDER BY viewed DESC,rowid DESC LIMIT -1 OFFSET 200)",[project])?;
+        tx.execute("INSERT INTO reader_positions(scope,project_id,kind,source_id,page,locator,viewed) VALUES(?1,nullif(?1,''),?2,?3,?4,?5,unixepoch('subsec')*1000)
+            ON CONFLICT(scope,kind,source_id) DO UPDATE SET page=excluded.page,locator=excluded.locator,viewed=excluded.viewed",params![project,kind,source,page,locator])?;
+        tx.execute("DELETE FROM reader_positions WHERE rowid IN (SELECT rowid FROM reader_positions WHERE scope=?1 ORDER BY viewed DESC,rowid DESC LIMIT -1 OFFSET 200)",[project])?;
         tx.commit()?;
         Ok(())
     }

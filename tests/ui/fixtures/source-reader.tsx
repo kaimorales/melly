@@ -10,7 +10,7 @@ function Fixture() {
     setCapture({action,ref}); setSource(null);
   };
   return <main style={{display:'flex', flexDirection:'column',height:'100dvh'}}>
-    {source ? <SourceReader projectId="synthetic-project" source={source} onBack={()=>setSource(null)}
+    {source ? <SourceReader projectId={source.kind === "wiki" ? "" : "synthetic-project"} source={source} onBack={()=>setSource(null)}
       onAsk={receive('Ask')} onNote={receive('Note')} onPractice={receive('Practice')} onConnections={receive('Connections')} />
       : <div><button onClick={()=>setSource({kind:'file',id:'demo-orbit-paper'})}>Open paper</button>
         <button onClick={()=>setSource({kind:'file',id:'demo-field-notes'})}>Open field notes</button>
