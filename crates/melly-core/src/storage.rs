@@ -137,6 +137,7 @@ impl Store {
             project_root: None,
         };
         store.initialize_projects()?;
+        store.initialize_study()?;
         store.initialize_file_history()?;
         store.initialize_coding_resume()?;
         store.initialize_compaction()?;

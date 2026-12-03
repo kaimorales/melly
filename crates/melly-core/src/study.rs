@@ -101,3 +101,10 @@ pub struct Review {
     pub reviewed_at: i64,
     pub next_due_at: i64,
 }
+
+impl crate::storage::Store {
+    pub(crate) fn initialize_study(&self) -> anyhow::Result<()> {
+        self.conn.execute_batch(include_str!("study/schema.sql"))?;
+        Ok(())
+    }
+}
