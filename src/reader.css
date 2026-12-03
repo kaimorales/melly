@@ -87,3 +87,5 @@
 .reader-finder li button[aria-current] { background:var(--hover); }
 .reader-passage mark.reader-word-match { background:#e4b53f6b; }
 .reader-passage mark[data-reader-match-active] { outline:1px solid var(--ink); outline-offset:1px; }
+.reader-inline-link { display:inline; margin:0; padding:0; color:inherit; font:inherit; line-height:inherit; text-align:inherit; text-decoration:underline; text-decoration-color:var(--muted); text-underline-offset:3px; cursor:pointer; user-select:text; }
+.reader-inline-link:hover,.reader-inline-link:focus-visible { text-decoration-color:var(--ink); }

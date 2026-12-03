@@ -34,9 +34,11 @@ export interface FileReaderPage {
   resolvedLocator?: string | null;
 }
 export interface WikiLink { label: string; path: string; fragment?: string | null }
+export interface WikiInlineLink { paragraph: number; start: number; end: number; path: string; fragment?: string | null }
 export interface WikiSection {
   id: string; heading: string; paragraphs: string[];
   links: WikiLink[];
+  inlineLinks?: WikiInlineLink[];
   images?: {path: string; alt: string}[];
 }
 export interface ReaderWiki { packId: string; path: string; title: string; sections: WikiSection[]; truncated?: boolean }
