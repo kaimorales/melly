@@ -15,7 +15,9 @@ mod transport;
 pub(crate) use catalog::spec;
 pub use catalog::{catalog, credential_id, supports_native_search, validate_connection};
 pub mod compatible;
+pub(crate) use network::client_builder as public_client_builder;
 pub use network::public_url;
+
 pub async fn list_models(
     connection: &Connection,
     credential: Option<&str>,
