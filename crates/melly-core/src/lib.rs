@@ -13,8 +13,8 @@ pub mod file_history;
 pub mod linked;
 pub mod models;
 pub mod projects;
-pub mod reader_index;
 pub mod providers;
+pub mod reader_index;
 pub mod storage;
 
 pub mod usage;
