@@ -155,6 +155,7 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
 
   const pick = ({ locator, text }: ReaderBlock) => {
     if (new TextEncoder().encode(text).length > 8192) { setSearchError('Select a shorter passage (up to 8 KiB).'); return; }
+    setSearchError('');
     setSelected({ kind: source.kind, id: source.id, locator, title, quote: text });
     setMissing(false);
   };
@@ -162,6 +163,13 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
     if (!viewport.current) return;
     const chosen = selectedPassage(viewport.current);
     if (chosen) pick({ locator: chosen.locator, label: '', text: chosen.quote });
+    else {
+      const current = window.getSelection();
+      if (current && !current.isCollapsed && current.anchorNode && viewport.current.contains(current.anchorNode)) {
+        setSelected(null);
+        setSearchError('Choose a passage within one section, up to 8 KiB.');
+      }
+    }
   };
   const find = async () => {
     const term = collapseWhitespace(query);
