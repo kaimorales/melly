@@ -33,6 +33,12 @@ try {
     const result = JSON.parse(report.slice('MELLY_SMOKE '.length));
     if (!result.ok) throw new Error(result.error);
     if (result.samples !== 25) throw new Error('The native search checks did not finish.');
+    const persisted = execFileSync('/usr/bin/sqlite3', ['-readonly', join(profile, 'melly.sqlite3'), `
+      SELECT (SELECT count(*) FROM study_notes),
+             count(*) FROM study_attempts
+      WHERE rating='good' AND answer='Two lenses.' AND next_due_at > reviewed_at;`],
+    {encoding: 'utf8'}).trim();
+    if (persisted !== result.corpusSize + '|1') throw new Error('The indexed notes or review did not survive shutdown.');
     const launch = JSON.parse(await readFile(join(profile, 'startup-metric.json'), 'utf8'));
     console.log(JSON.stringify({ ...launch, ...result }, null, 2));
   } finally {
