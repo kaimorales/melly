@@ -10,3 +10,13 @@ export interface LearningSource extends LearningLocation {
 }
 export type LearningTarget = Pick<LearningLocation, 'kind' | 'id'> &
   Partial<Pick<LearningSource, 'title' | 'quote' | 'locator'>>;
+
+export interface LearningScope {
+  passage?: LearningSource | null;
+  wiki?: boolean;
+  files?: boolean;
+  notes?: boolean;
+}
+
+export const hasLearningSources = (scope?: LearningScope) =>
+  Boolean(scope?.passage || scope?.wiki || scope?.files || scope?.notes);

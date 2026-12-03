@@ -58,3 +58,36 @@ impl ReadingSelection {
         })
     }
 }
+
+/// Independently selected per-turn sources. An ordinary chat starts with all switches off.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LearningScope {
+    pub passage: Option<ReadingSelection>,
+    pub files: bool,
+    pub wiki: bool,
+    pub notes: bool,
+}
+
+impl LearningScope {
+    pub fn is_empty(&self) -> bool {
+        self.passage.is_none() && !self.files && !self.wiki && !self.notes
+    }
+
+    pub fn validate(&self, project: Option<&str>) -> Result<()> {
+        if let Some(selection) = &self.passage {
+            selection.validate()?;
+        }
+        let uses_project = self.files
+            || self.notes
+            || self
+                .passage
+                .as_ref()
+                .is_some_and(|s| s.location.kind == ReadingKind::File);
+        ensure!(
+            !uses_project || project.is_some(),
+            "Choose a project to use its files or notes"
+        );
+        Ok(())
+    }
+}
