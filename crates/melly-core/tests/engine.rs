@@ -990,3 +990,64 @@ async fn changed_text_is_refreshed_and_missing_excerpts_do_not_interrupt_a_turn(
                 || source.snippet.contains("modified on disk"))
     );
 }
+
+struct SyntheticLearningLibrary;
+impl melly_core::learning::LearningLookup for SyntheticLearningLibrary {
+    fn retrieve(
+        &self,
+        _: Option<&str>,
+        scope: &melly_core::learning::LearningScope,
+        _: &str,
+        _: &CancellationToken,
+    ) -> anyhow::Result<Vec<Source>> {
+        if !scope.wiki {
+            return Ok(Vec::new());
+        }
+        let reference = melly_core::learning::ReadingSelection {
+            location: melly_core::learning::ReadingLocation {
+                kind: melly_core::learning::ReadingKind::Wiki,
+                id: "LOCAL_ARCHIVE_HANDLE".into(),
+                locator: "rotation".into(),
+            },
+            title: "Synchronous rotation".into(),
+            quote: "Synthetic orbital evidence".into(),
+        };
+        Ok(vec![reference.into_source()?])
+    }
+}
+
+#[tokio::test]
+async fn local_learning_evidence_reaches_inference_and_persists_clickable_coordinates() {
+    let (engine, transport, chat) = fixture("learning");
+    let engine = Arc::new(
+        Arc::try_unwrap(engine)
+            .ok()
+            .unwrap()
+            .with_learning(Arc::new(SyntheticLearningLibrary)),
+    );
+    let mut i = input(&chat);
+    i.folder_context = false;
+    let start = engine
+        .start_with_learning(
+            i,
+            None,
+            &[],
+            Arc::new(|_| {}),
+            None,
+            melly_core::learning::LearningScope {
+                wiki: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    finish(&engine, &chat).await;
+    let answer = engine.store.lock().unwrap().message(&start.id).unwrap();
+    assert_eq!(answer.status, "complete");
+    let citation = answer.sources.iter().find(|s| s.kind == "reading").unwrap();
+    assert_eq!(citation.reading.as_ref().unwrap().locator, "rotation");
+    let calls = transport.calls.lock().unwrap();
+    let payload = &calls[0].messages.last().unwrap().content;
+    assert!(payload.contains("Synthetic orbital evidence") && payload.contains(&citation.id));
+    assert!(!payload.contains("LOCAL_ARCHIVE_HANDLE"));
+    assert!(calls[0].tools.is_empty());
+}
