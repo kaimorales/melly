@@ -14,8 +14,8 @@ pub mod learning;
 pub mod linked;
 pub mod models;
 pub mod projects;
-pub mod reader_index;
 pub mod providers;
+pub mod reader_index;
 pub mod reading_history;
 pub mod storage;
 
@@ -26,3 +26,4 @@ pub mod portable;
 pub mod semantic;
 
 pub mod study;
+pub mod wiki;
