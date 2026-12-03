@@ -18,6 +18,8 @@ pub struct Backup {
     messages: Vec<Message>,
     files: Vec<File>,
     attachments: Vec<Attachment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    study: Vec<crate::study::portable::BackupNote>,
 }
 #[derive(Serialize, Deserialize)]
 struct File {
@@ -51,6 +53,7 @@ pub struct BackupSummary {
     pub messages: usize,
     pub files: usize,
     pub attachments: usize,
+    pub study_notes: usize,
 }
 impl Backup {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
@@ -67,6 +70,7 @@ impl Backup {
             messages: self.messages.len(),
             files: self.files.len(),
             attachments: self.attachments.len(),
+            study_notes: self.study.len(),
         }
     }
     pub fn bytes(&self) -> Result<Vec<u8>> {
@@ -119,7 +123,12 @@ impl Backup {
                 "Invalid chat in backup"
             );
         }
-        let mut total = 0;
+        let file_owners = self
+            .files
+            .iter()
+            .map(|f| (f.id.as_str(), f.folder.as_str()))
+            .collect();
+        let mut total = crate::study::portable::validate(&self.study, &folders, &file_owners)?;
         for message in &self.messages {
             ensure!(
                 (0..=4_102_444_800_000i64).contains(&message.created_at),
@@ -342,6 +351,7 @@ impl Store {
                 data: STANDARD.encode(bytes),
             });
         }
+        let study = self.backup_study(folder, MAX_BYTES.saturating_sub(size))?;
         let backup = Backup {
             version: 1,
             folders,
@@ -349,6 +359,7 @@ impl Store {
             messages,
             files,
             attachments,
+            study,
         };
         backup.validate()?;
         Ok(backup)
@@ -372,6 +383,7 @@ impl Store {
                     .flat_map(|f| f.chunks.iter().map(|c| &c.id)),
             )
             .chain(backup.attachments.iter().map(|a| &a.id))
+            .chain(backup.study.iter().map(|n| &n.id))
         {
             ensure!(
                 map.insert(id.clone(), uuid::Uuid::new_v4().to_string())
@@ -466,6 +478,12 @@ impl Store {
                     )?;
                 }
             }
+            let file_owners = backup
+                .files
+                .iter()
+                .map(|f| (f.id.as_str(), f.folder.as_str()))
+                .collect();
+            crate::study::portable::restore_study(&tx, &backup.study, &map, &file_owners)?;
             for message in &backup.messages {
                 let mut sources = message.sources.clone();
                 let mut content = message.content.clone();

@@ -145,5 +145,6 @@ pub struct AttemptDraft {
     pub used_hint: bool,
 }
 
+pub(crate) mod portable;
 #[cfg(test)]
 mod tests;
