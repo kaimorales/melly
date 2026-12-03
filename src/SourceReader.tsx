@@ -3,7 +3,7 @@ import { backend } from './backend';
 import { Icon } from './icons';
 import { FilePageBody, WikiPageBody } from './SourceReaderPage';
 import {
-  collapseWhitespace, locationLabel, selectedPassage, wikiAddress,
+  collapseWhitespace, containsLocation, locationLabel, selectedPassage, wikiAddress,
   type FileReaderPage, type ReaderBlock, type ReaderHit, type ReaderPosition, type ReaderReference, type ReaderTarget, type ReaderWiki,
 } from './reader-types';
 import './reader.css';
@@ -76,10 +76,8 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         if (!current) return;
         targetTitle = data.title; found = !data.anchorMissing;
         if (quote && found) {
-          const matching = data.blocks.find(b => b.locator === locator && collapseWhitespace(b.text).includes(collapseWhitespace(quote)))
-            || data.blocks.find(b => collapseWhitespace(b.text).includes(collapseWhitespace(quote)));
-          if (matching) locator = matching.locator;
-          else if (!locator && data.format === 'pdf') locator = 'page:' + data.page;
+          const matching = data.blocks.find(b => collapseWhitespace(b.text).includes(collapseWhitespace(quote)));
+          locator = data.resolvedLocator || locator || matching?.locator || (data.format === 'pdf' ? 'page:' + data.page : '');
         }
         setFile(data); setWiki(null);
         updatePosition(data.page, locator);
@@ -113,7 +111,7 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
     if (!pane || loading) return;
     const target = jump.current;
     if (!target) { pane.scrollTop = 0; return; }
-    const matching = [...pane.querySelectorAll<HTMLElement>('[data-reader-locator]')].filter(n => n.dataset.readerLocator === target.locator);
+    const matching = [...pane.querySelectorAll<HTMLElement>('[data-reader-locator]')].filter(n => containsLocation(n.dataset.readerLocator || '', target.locator));
     const exact = target.quote && matching.find(n => {
       const line = collapseWhitespace(n.textContent || ''), quote = collapseWhitespace(target.quote);
       return !!line && (line.includes(quote) || quote.includes(line));

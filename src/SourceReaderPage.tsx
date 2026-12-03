@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
-import { collapseWhitespace, wikiTarget, type FileReaderPage, type ReaderBlock, type ReaderReference, type ReaderTarget, type ReaderWiki } from './reader-types';
+import { collapseWhitespace, containsLocation, wikiTarget, type FileReaderPage, type ReaderBlock, type ReaderReference, type ReaderTarget, type ReaderWiki } from './reader-types';
 
 interface PassageProps {
   block: ReaderBlock;
@@ -16,7 +16,7 @@ function Highlight({ text, quote }: { text: string; quote: string }) {
 }
 
 function Passage({ block, selected, onSelect }: PassageProps) {
-  const active = selected?.locator === block.locator && !!selected.quote && collapseWhitespace(block.text).includes(collapseWhitespace(selected.quote));
+  const active = !!selected && containsLocation(block.locator, selected.locator) && !!selected.quote && collapseWhitespace(block.text).includes(collapseWhitespace(selected.quote));
   return <div className={'reader-passage' + (active ? ' selected' : '')}>
     <p data-reader-locator={block.locator} data-passage-text="" onClick={() => {
       if (window.getSelection()?.isCollapsed !== false) onSelect(block);

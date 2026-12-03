@@ -30,6 +30,7 @@ export interface FileReaderPage {
   blocks: ReaderBlock[];
   image: PdfPageImage | null;
   anchorMissing: boolean;
+  resolvedLocator?: string | null;
 }
 export interface WikiLink { label: string; path: string; fragment?: string | null }
 export interface WikiSection {
@@ -41,6 +42,12 @@ export interface ReaderWiki { packId: string; path: string; title: string; secti
 export interface ReaderHit { page: number; locator: string; label: string; quote: string; snippet: string }
 export interface ReaderPosition { page: number; locator: string }
 export const collapseWhitespace = (text: string) => text.trim().replace(/\s+/gu, ' ');
+export function containsLocation(outer: string, inner: string): boolean {
+  if (outer === inner) return true;
+  const pattern = /^lines:(\d+)-(\d+)$/;
+  const a = pattern.exec(outer), b = pattern.exec(inner);
+  return !!a && !!b && Number(a[1]) <= Number(b[1]) && Number(a[2]) >= Number(b[2]);
+}
 export function locationLabel(locator: string): string {
   const page = /^page:(\d+)$/.exec(locator);
   if (page) return 'Page ' + page[1];
