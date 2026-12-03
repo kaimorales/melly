@@ -989,6 +989,12 @@ impl Engine {
                 "No matching learning sources available for this question",
                 json!([]),
             )?;
+            bound_history(
+                &mut turn.request.messages,
+                &turn.request.system_prompt,
+                turn.context,
+                turn.connection.provider_id == "ollama-local",
+            )?;
         }
         Ok(())
     }
