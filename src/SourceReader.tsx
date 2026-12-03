@@ -89,7 +89,8 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         wikiCache.current = data;
         targetTitle = data.title;
         if (quote) {
-          const matches = data.sections.filter(sec => sec.paragraphs.some(p => collapseWhitespace(p).includes(collapseWhitespace(quote))));
+          const needle = collapseWhitespace(quote);
+          const matches = data.sections.filter(sec => collapseWhitespace(sec.paragraphs.join(' ')).includes(needle));
           const match = matches.find(sec => sec.id === locator) || (matches.length === 1 ? matches[0] : undefined);
           found = !!match;
           if (match) locator = match.id;

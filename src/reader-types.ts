@@ -82,7 +82,13 @@ export function selectedPassage(container: HTMLElement): {quote: string; locator
     if (node === end) clip.setEnd(range.endContainer, range.endOffset);
     return clip.toString();
   });
-  const quote = clips.join('\n').trim();
+  const quote = clips.reduce((text, clip, i) => {
+    if (!i) return clip;
+    const previousEnd = /^lines:\d+-(\d+)$/.exec(elements[i - 1].getAttribute('data-reader-locator') || '');
+    const nextStart = /^lines:(\d+)-\d+$/.exec(elements[i].getAttribute('data-reader-locator') || '');
+    const samePhysicalLine = previousEnd && nextStart && previousEnd[1] === nextStart[1];
+    return text + (samePhysicalLine ? '' : '\n') + clip;
+  }, '').trim();
   if (!quote || new TextEncoder().encode(quote).length > 8192) return null;
   if (left && right) {
     const before = document.createRange();

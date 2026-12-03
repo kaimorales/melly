@@ -27,7 +27,7 @@
 .reader-passage p { margin: 0 0 12px; padding-right: 28px; white-space: pre-wrap; line-height: 1.66; font-size: var(--message-font,16px); overflow-wrap: anywhere; tab-size: 4; cursor: text; }
 .reader-passage p::selection,.reader-passage p *::selection { color: var(--ink); background:#8886; }
 .reader-passage mark { background:#8885; color: inherit; border-radius:2px; }
-.reader-passage.selected { box-shadow: inset 2px 0 var(--secondary); padding-left: 10px; }
+.reader-passage.selected::before { content:""; position:absolute; top:0; bottom:0; left:-8px; width:2px; background:var(--secondary); pointer-events:none; }
 .reader-passage .reader-pick { position:absolute; right:0; top:1px; opacity:0; }
 .reader-passage:hover .reader-pick,.reader-passage:focus-within .reader-pick { opacity:1; }
 .reader-text-block { margin-bottom: 14px; }
