@@ -836,6 +836,65 @@ impl Engine {
             data.sources.clone(),
         );
     }
+    async fn add_learning_sources(&self, turn: &mut Turn) -> Result<()> {
+        if turn.learning_scope.is_empty() {
+            return Ok(());
+        }
+        let lookup = self
+            .learning
+            .clone()
+            .context("Learning library is unavailable")?;
+        let project = self
+            .store
+            .lock()
+            .unwrap()
+            .chat(&turn.input.chat_id)?
+            .folder_id;
+        let scope = turn.learning_scope.clone();
+        let query = turn.project_query.clone();
+        let cancel = turn.cancel.clone();
+        emit(turn, "tool", "Reading learning sources", vec![]);
+        let mut found = tokio::task::spawn_blocking(move || {
+            lookup.retrieve(project.as_deref(), &scope, &query, &cancel)
+        })
+        .await??;
+        ensure!(!turn.cancel.is_cancelled(), "Request cancelled");
+        if let Some(selected) = &turn.learning_scope.passage {
+            ensure!(
+                found.first().and_then(|s| s.reading.as_ref()) == Some(&selected.location),
+                "The selected passage is no longer available. Reopen its source to select it again."
+            );
+        }
+        let mut ranked = Vec::new();
+        // Leave room for both the library and the project in the smallest local context.
+        let ordinary = std::mem::take(&mut turn.project_sources);
+        let mut ordinary = ordinary.into_iter();
+        let mut learning = found.drain(..);
+        loop {
+            let a = learning.next();
+            let b = ordinary.next();
+            if a.is_none() && b.is_none() {
+                break;
+            }
+            for source in [a, b].into_iter().flatten() {
+                if !ranked.iter().any(|s: &Source| s.id == source.id) {
+                    ranked.push(source);
+                }
+            }
+        }
+        let local = turn.connection.provider_id == "ollama-local";
+        ranked.truncate(if local { 5 } else { 10 });
+        for source in &mut ranked {
+            source.snippet = source
+                .snippet
+                .chars()
+                .take(if local { 600 } else { 1800 })
+                .collect();
+        }
+        turn.project_sources = ranked;
+        Ok(())
+    }
+
     async fn prepare_project_sources(&self, turn: &mut Turn, output: &Mutex<Output>) -> Result<()> {
         if (turn.input.folder_context || turn.learning_scope.files)
             && turn
@@ -899,6 +958,8 @@ impl Engine {
             turn.project_sources
                 .retain(|source| source.kind != "file" || valid.contains(&source.id));
         }
+
+        self.add_learning_sources(turn).await?;
 
         // Optional references must fit alongside the user's message.
         while !turn.project_sources.is_empty() {
