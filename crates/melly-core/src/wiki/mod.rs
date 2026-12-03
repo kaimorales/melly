@@ -1,0 +1,63 @@
+//! Offline reference archives owned by the user's local Melly profile.
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiPack {
+    pub id: String,
+    pub title: String,
+    pub language: String,
+    pub bytes: u64,
+    pub articles: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiHit {
+    pub pack_id: String,
+    pub path: String,
+    pub title: String,
+    pub snippet: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiReference {
+    pub pack_id: String,
+    pub path: String,
+    pub title: String,
+    pub section_id: String,
+    pub quote: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiArticle {
+    pub pack_id: String,
+    pub path: String,
+    pub title: String,
+    pub sections: Vec<WikiSection>,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WikiSection {
+    pub id: String,
+    pub heading: String,
+    pub paragraphs: Vec<String>,
+    pub links: Vec<WikiLink>,
+    pub images: Vec<WikiImage>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WikiLink {
+    pub label: String,
+    pub path: String,
+    pub fragment: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WikiImage {
+    pub path: String,
+    pub alt: String,
+}
