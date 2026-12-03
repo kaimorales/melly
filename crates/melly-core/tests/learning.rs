@@ -122,3 +122,30 @@ fn rejected_learning_scope_rolls_back_the_question() -> anyhow::Result<()> {
     assert!(store.messages(&chat.id, None)?.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_passage_only_draft_survives_restart_and_clears_when_moved() -> anyhow::Result<()> {
+    use melly_core::{drafts::Draft, storage::Store};
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("profile.sqlite");
+    let store = Store::open(&path)?;
+    let project = store.create_folder("Observations")?;
+    let chat = store.create_chat(Some(&project.id))?;
+    let scope = LearningScope {
+        passage: Some(passage()),
+        ..Default::default()
+    };
+    store.save_composer_draft(
+        Some(&chat.id),
+        &Draft {
+            learning: scope.clone(),
+            ..Default::default()
+        },
+    )?;
+    drop(store);
+    let store = Store::open(&path)?;
+    assert_eq!(store.composer_draft(Some(&chat.id))?.learning, scope);
+    store.move_chat(&chat.id, None)?;
+    assert!(store.composer_draft(Some(&chat.id))?.learning.is_empty());
+    Ok(())
+}
