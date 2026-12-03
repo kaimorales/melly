@@ -1,0 +1,35 @@
+import { expect, test } from '@playwright/test';
+
+test('write before opening a source, recall from an explanation, then connect a file', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', {name:'Try an example'}).click();
+  await page.getByRole('button', {name:'Project options for Astronomy'}).click();
+  await page.getByRole('menuitem', {name:'Open library'}).click();
+  await page.getByRole('button', {name:'Notes and connections'}).click();
+  await page.getByRole('button', {name:'New note'}).click();
+  await page.getByLabel('Your note').fill('Tycho stayed in the same part of both sketches.');
+  await page.getByLabel('Practice this later').check();
+  await page.getByLabel('Question to revisit').fill('What did Tycho help us notice?');
+  await page.getByRole('button', {name:'Save note', exact:true}).click();
+  await expect(page.getByText('No passages linked yet.',{exact:false})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Open passage'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Practice now'}).click();
+  await expect(page.getByRole('heading',{name:'Try it yourself'})).toBeVisible();
+  await expect(page.getByText('Tycho stayed in the same part of both sketches.',{exact:true})).toHaveCount(0);
+  await page.getByLabel('Your answer').fill('The crater stayed in view.');
+  await page.getByRole('button',{name:'Compare with my explanation'}).click();
+  await expect(page.getByRole('heading',{name:'Your saved explanation'})).toBeVisible();
+  await page.getByRole('button',{name:'Good',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Practice saved'})).toBeVisible();
+  await page.getByRole('button',{name:'Back to notes'}).click();
+  await page.getByRole('button',{name:/Tycho stayed/}).click();
+  await page.getByRole('searchbox',{name:'Find a related passage'}).fill('shadow');
+  const match = page.locator('article').filter({hasText:'The shadow beside it looked different.'});
+  await match.getByRole('button',{name:/Connect passage/}).click();
+  await page.getByRole('button',{name:/Linked by you.*field-notes/}).click();
+  await expect(page.getByRole('button',{name:/Written on/})).toHaveCount(0);
+  await page.getByRole('button',{name:'Open passage'}).click();
+  await expect(page.getByLabel('Selected passage actions')).toContainText('shadow beside it');
+  await page.getByRole('button',{name:'Connections',exact:true}).click();
+  await expect(page.getByRole('button',{name:/Tycho stayed/})).toBeVisible();
+});
