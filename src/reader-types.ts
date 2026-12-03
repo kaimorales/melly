@@ -1,12 +1,5 @@
-export type ReaderReference = {
-  kind: 'file' | 'wiki';
-  id: string;
-  locator: string;
-  title: string;
-  quote: string;
-};
-
-export type ReaderTarget = Pick<ReaderReference, 'kind' | 'id'> & Partial<Pick<ReaderReference, 'locator' | 'title' | 'quote'>>;
+export type { LearningSource as ReaderReference, LearningTarget as ReaderTarget } from './learning-source';
+import type { LearningTarget as ReaderTarget } from './learning-source';
 
 /** Article paths can contain punctuation and Unicode. Preserve both halves without a delimiter convention. */
 export function wikiTarget(packId: string, path: string, title: string, locator = ''): ReaderTarget {
