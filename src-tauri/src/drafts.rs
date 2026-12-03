@@ -11,6 +11,7 @@ pub struct Composer {
     content: String,
     attachments: Vec<AttachmentInfo>,
     editing: Option<Message>,
+    learning: melly_core::learning::LearningScope,
 }
 #[tauri::command]
 pub async fn composer_draft(s: State<'_, AppState>, chat_id: Option<String>) -> Reply<Composer> {
@@ -36,6 +37,7 @@ pub async fn composer_draft(s: State<'_, AppState>, chat_id: Option<String>) -> 
         content: draft.content,
         attachments,
         editing,
+        learning: draft.learning,
     })
 }
 #[tauri::command]

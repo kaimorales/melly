@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useReducer, useRef, type SetStateAction } from 'react';
 import { backend } from './backend';
+import type { LearningScope } from './learning-source';
 import type { Message } from './types';
 
 type Attachment = { id: string; name: string; bytes: number; kind: string };
-type Composer = { content: string; attachments: Attachment[]; editing: Message | null };
+type Composer = { content: string; attachments: Attachment[]; editing: Message | null; learning?: LearningScope };
 const empty = (): Composer => ({ content: '', attachments: [], editing: null });
 const keyFor = (id: string | null) => id ?? 'new';
 
@@ -27,7 +28,7 @@ export function useComposerDraft(chatId: string | null, enabled: boolean, report
           const [target, value] = pending.current.entries().next().value!;
           pending.current.delete(target);
           try {
-            await backend.invoke('save_composer_draft', { chatId: target === 'new' ? null : target, draft: { content: value.content, attachmentIds: value.attachments.map(file => file.id), editingMessageId: value.editing?.id ?? null } });
+            await backend.invoke('save_composer_draft', { chatId: target === 'new' ? null : target, draft: { content: value.content, attachmentIds: value.attachments.map(file => file.id), editingMessageId: value.editing?.id ?? null, learning: value.learning ?? {} } });
           } catch (reason) {
             if (forgotten.current.has(target)) continue;
             if (!pending.current.has(target)) pending.current.set(target, value);
@@ -68,7 +69,15 @@ export function useComposerDraft(chatId: string | null, enabled: boolean, report
     ...value, ready: enabled && cache.current.has(key), key, flush,
     setContent: (next: SetStateAction<string>) => set('content', next),
     setAttachments: (next: SetStateAction<Attachment[]>) => set('attachments', next),
+    setLearning: (next: SetStateAction<LearningScope | undefined>) => set('learning', next),
     setEditing: (next: SetStateAction<Message | null>) => set('editing', next),
+    setLearningFor: (id: string, learning: LearningScope) => {
+      const update = async () => {
+        const restored = cache.current.get(id) ?? await backend.invoke<Composer>('composer_draft', {chatId: id});
+        put(id, { ...(cache.current.get(id) ?? restored), learning });
+      };
+      return update();
+    },
     clear: (target: string) => put(target, empty()),
     forget: (target: string) => { forgotten.current.add(target); cache.current.delete(target); pending.current.delete(target); notify(); },
     adopt: (id: string) => put(id, { ...(cache.current.get(key) ?? empty()), editing: null }),
