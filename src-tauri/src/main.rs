@@ -9,6 +9,7 @@ mod drafts;
 mod file_edits;
 mod file_history;
 mod inline_secret;
+mod learning_chat;
 mod library;
 mod linked_projects;
 mod login_state;
@@ -18,9 +19,9 @@ mod portable;
 mod project_files;
 mod reader;
 mod secure_input;
+mod study;
 mod usage;
 mod wiki;
-mod study;
 use melly_core::{
     auth,
     auth_namespace::AuthNamespaces,
@@ -523,6 +524,7 @@ async fn start_chat(
     attachment_id: Option<String>,
     attachment_ids: Option<Vec<String>>,
     draft_key: Option<String>,
+    learning: Option<melly_core::learning::LearningScope>,
 ) -> Reply<Message> {
     let mut draft = s.muse_attachment.lock().unwrap();
     let attachment = attachment_id
@@ -548,7 +550,7 @@ async fn start_chat(
     let consume = !input.retry;
     let result = s
         .engine
-        .start_with_coding_tools(
+        .start_with_learning(
             input,
             attachment,
             &attachment_ids.unwrap_or_default(),
@@ -562,6 +564,7 @@ async fn start_chat(
                 }
             }),
             coding,
+            learning.unwrap_or_default(),
         )
         .map_err(error)?;
     if let Some(id) = attachment_id {
@@ -615,9 +618,15 @@ fn main() {
                 std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
             }
             let store = Arc::new(Mutex::new(Store::open(&dir.join("melly.sqlite3"))?));
-            app.manage(wiki::WikiState::new(dir.join("wikipedia")));
+            let wiki = wiki::WikiState::new(dir.join("wikipedia"));
+            app.manage(wiki.clone());
             let vault: Arc<dyn SecretStore> = Arc::new(KeychainStore::new());
-            let engine = Arc::new(Engine::new(store, vault.clone()));
+            let lookup = learning_chat::LocalLearning {
+                store: store.clone(),
+                wiki,
+            };
+            let engine =
+                Arc::new(Engine::new(store, vault.clone()).with_learning(Arc::new(lookup)));
             let namespaces = AuthNamespaces::open(vault, dir.join("chatgpt-namespaces.json"))?;
             engine.select_plan_vault(namespaces.selected_vault());
             app.manage(AppState {
