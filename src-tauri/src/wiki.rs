@@ -83,7 +83,7 @@ struct Task {
     app: tauri::AppHandle,
 }
 impl Task {
-    fn reporter(&self) -> Arc<dyn Fn(&str, u64, u64) + Send + Sync> {
+    fn reporter(&self) -> Arc<archives::ProgressCallback> {
         let jobs = self.jobs.clone();
         let id = self.id.clone();
         let app = self.app.clone();

@@ -86,7 +86,8 @@ pub struct WikiProgress {
     pub total: u64,
 }
 
-pub type Progress<'a> = &'a (dyn Fn(&str, u64, u64) + Send + Sync);
+pub type ProgressCallback = dyn Fn(&str, u64, u64) + Send + Sync;
+pub type Progress<'a> = &'a (dyn Fn(&str, u64, u64) + Send + Sync + 'a);
 
 #[cfg(test)]
 mod tests;

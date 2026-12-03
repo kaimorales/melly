@@ -168,3 +168,41 @@ fn reads_external_zim_fixture() {
             .is_empty()
     );
 }
+
+#[tokio::test]
+#[ignore = "downloads a small public Wikipedia archive from Kiwix"]
+async fn real_catalog_download_index_and_search() {
+    let term = std::env::var("MELLY_TEST_KIWIX_TERM").unwrap_or_else(|_| "Ray Charles".into());
+    let entries = search_catalog(&term).await.unwrap();
+    let entry = entries
+        .into_iter()
+        .filter(|e| e.bytes > 0 && e.bytes <= 35 * 1024 * 1024)
+        .min_by_key(|e| e.bytes)
+        .expect("Select a catalog term with an edition smaller than 35 MiB");
+    eprintln!("Testing {} ({})", entry.title, entry.edition);
+    let tmp = tempdir().unwrap();
+    let library = std::sync::Arc::new(WikiLibrary::new(tmp.path().join("packs")));
+    let pack = download(
+        library.clone(),
+        entry,
+        CancellationToken::new(),
+        std::sync::Arc::new(|_, _, _| {}),
+    )
+    .await
+    .unwrap();
+    assert!(pack.articles > 0);
+    let results = library.references(&term, Some(&pack.id), 3).unwrap();
+    assert!(!results.is_empty());
+    let hit = &results[0];
+    let article = library.article(&hit.pack_id, &hit.path).unwrap();
+    assert!(
+        article
+            .sections
+            .iter()
+            .any(|s| s.id == hit.section_id && s.paragraphs.iter().any(|p| p.contains(&hit.quote)))
+    );
+    eprintln!(
+        "{} articles indexed; offline citation reopened in {}.",
+        pack.articles, article.title
+    );
+}
