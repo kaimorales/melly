@@ -14,7 +14,8 @@ interface Props { projectId: string; noteId: string; onOpen: (source: StudySourc
 export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice }: Props) {
   const [note, setNote] = useState<StudyNote | null>(null);
   const [history, setHistory] = useState<Review[]>([]);
-  const [suggestions, setSuggestions] = useState<StudySource[]>([]);
+  const [suggestions, setSuggestions] = useState<StudySource[] | null>(null);
+  const activeSearch = useRef(0);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -35,13 +36,14 @@ export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice 
     return () => { current = false; };
   }, [projectId, noteId, revision]);
   useEffect(() => {
-    let current = true;
+    const request = ++activeSearch.current;
+    setSuggestions(null);
     const timer = window.setTimeout(() => {
       void study.suggestions(projectId, noteId, query).then(items => {
-        if (current) setSuggestions(items);
-      }).catch(reason => { if (current) setError(String(reason)); });
+        if (request === activeSearch.current) setSuggestions(items);
+      }).catch(reason => { if (request === activeSearch.current) { setSuggestions([]); setError(String(reason)); } });
     }, query ? 150 : 0);
-    return () => { current = false; window.clearTimeout(timer); };
+    return () => { ++activeSearch.current; window.clearTimeout(timer); };
   }, [projectId, noteId, query, revision]);
   const mutate = async (work: () => Promise<void>, remove = false) => {
     if (locked.current) return;
@@ -65,8 +67,8 @@ export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice 
         <div className="study-inline"><button className="button" onClick={onPractice}>Practice now</button>
           {note.dueAt && <small>{scheduleLabel(note.dueAt)}</small>}</div></section>}
       <section className="study-block"><h3>Related project passages</h3>
-        <input className="study-search" type="search" value={query} onChange={e => setQuery(e.target.value)} maxLength={128} aria-label="Find a related passage" placeholder="Search project files…" />
-        {suggestions.length ? suggestions.map((s, i) => <article className="study-suggestion" key={JSON.stringify([s.id,s.locator,s.quote])}>
+        <input className="study-search" type="search" value={query} onChange={e => { ++activeSearch.current; setSuggestions(null); setQuery(e.target.value); }} maxLength={128} aria-label="Find a related passage" placeholder="Search project files…" />
+        {suggestions === null ? <p role="status" className="study-muted">Searching…</p> : suggestions.length ? suggestions.map((s, i) => <article className="study-suggestion" key={JSON.stringify([s.id,s.locator,s.quote])}>
           <PassageLink source={s} onOpen={onOpen} /><blockquote className="study-quotation">{s.quote}</blockquote>
           <button className="button" disabled={busy} aria-label={'Connect passage ' + (i + 1)} onClick={() => { void mutate(() => study.link(projectId,noteId,s)); }}>Connect passage</button>
         </article>) : <p className="study-muted">No matching passages in this project.</p>}

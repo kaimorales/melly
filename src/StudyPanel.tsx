@@ -10,6 +10,7 @@ export type { StudySource } from './study-types';
 
 interface PanelProps {
   projectId: string;
+  onOpenNote?: (id: string) => void;
   onOpenSource: (source: StudySource) => void;
   onAsk?: (source: StudySource, question: string) => void;
   onClose?: () => void;
@@ -22,7 +23,7 @@ export function StudyPanel(props: PanelProps) {
   return <Panel key={[props.projectId, props.initialNoteId, props.initialView].join('/')} {...props} />;
 }
 
-function Panel({ projectId, initialNoteId, initialView, onOpenSource, onAsk, onClose }: PanelProps) {
+function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote, onAsk, onClose }: PanelProps) {
   const [screen, setScreen] = useState<Screen>(() => initialNoteId ? {view:'detail',id:initialNoteId} : {view:initialView ?? 'notes'});
   const [search, setSearch] = useState('');
   const [page, setPage] = useState<NotePage | null>(null);
@@ -58,7 +59,7 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onAsk, onC
     finally { if (generation.current === current) { paging.current = false; setLoadingMore(false); } }
   };
   if (screen.view === 'detail') return <StudyNoteDetail key={screen.id} noteId={screen.id} projectId={projectId} onOpen={onOpenSource}
-    onPractice={() => setScreen({view:'practice',id:screen.id})} onBack={() => setScreen({view:'notes'})} />;
+    onPractice={() => setScreen({view:'practice',id:screen.id})} onBack={initialNoteId && onClose ? onClose : () => setScreen({view:'notes'})} />;
   if (screen.view === 'practice') return <StudyPractice onAsk={onAsk} key={screen.id} noteId={screen.id} projectId={projectId}
     onBack={() => setScreen({view:'notes'})} onNext={() => setScreen({view:'review'})} />;
   return <section className="study-surface" aria-label="Project study notes">
@@ -71,7 +72,7 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onAsk, onC
     {error && <p className="dialog-error" role="alert">{error}</p>}
     {screen.view==='notes' ? <>
       <input type="search" className="study-search" aria-label="Find a note" value={search} maxLength={128} placeholder="Find a note or passage…" onChange={e => setSearch(e.target.value)} />
-      {page && page.items.map(n => <button className="study-list-row" key={n.id} onClick={() => setScreen({view:'detail',id:n.id})}>
+      {page && page.items.map(n => <button className="study-list-row" key={n.id} onClick={() => onOpenNote ? onOpenNote(n.id) : setScreen({view:'detail',id:n.id})}>
         <span>{n.body || n.question}</span><small>{n.title}</small></button>)}
       {page && !page.items.length && <p className="study-muted">{search ? 'No matching notes.' : 'Select a passage in a paper, wiki page or project file to save your first note.'}</p>}
       {page?.next && <button className="text-action" disabled={loadingMore} onClick={() => { void more(); }}>{loadingMore ? 'Loading…' : 'Show more notes'}</button>}
