@@ -10,11 +10,12 @@ type Props = {
   onSelect: (chat: Chat) => void; onMove: (chat: Chat, folderId: string | null) => void;
   onExport: (chat: Chat) => void; onDelete: (chat: Chat) => void; onRename: (chat: Chat) => void;
   onArchive: (folder: Folder) => void; onDeleteProject: (folder: Folder) => void; onArchived: () => void;
+  onLibrary: (folder: Folder) => void;
   onFiles: (folder: Folder) => void;
   onNewChat: (folderId: string) => void; onNewFolder: () => void; onRenameFolder: (folder: Folder) => void;
 };
 
-export function ChatList({ chats, folders, selectedId, busy, onSelect, onMove, onDelete, onExport, onRename, onNewChat, onNewFolder, onRenameFolder, onFiles, onArchive, onDeleteProject, onArchived }: Props) {
+export function ChatList({ chats, folders, selectedId, busy, onSelect, onMove, onDelete, onExport, onRename, onNewChat, onNewFolder, onRenameFolder, onFiles, onLibrary, onArchive, onDeleteProject, onArchived }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [folderMenu, setFolderMenu] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement; point?: { x: number; y: number } } | null>(null);
@@ -47,7 +48,7 @@ export function ChatList({ chats, folders, selectedId, busy, onSelect, onMove, o
         <Icon name={collapsed.has(folder.id) ? 'chevron' : 'down'} className="chevron" /><Icon name="folder" className="folder-icon" /><span>{folder.title}</span>
       </button>
       <button className="icon-button folder-options" aria-label={`Project options for ${folder.title}`} onClick={() => { setMenu(null); setFolderMenu(folderMenu === folder.id ? null : folder.id); }}><Icon name="more" className="small" /></button>
-      {folderMenu === folder.id && <div className="menu folder-menu" role="menu"><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onNewChat(folder.id); }}>New chat in project</button><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onRenameFolder(folder); }}>Rename project</button><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onFiles(folder); }}>Project files</button><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onArchive(folder); }}>Archive project</button><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onDeleteProject(folder); }}>Delete project…</button></div>}
+      {folderMenu === folder.id && <div className="menu folder-menu" role="menu"><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onNewChat(folder.id); }}>New chat in project</button><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onRenameFolder(folder); }}>Rename project</button><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onFiles(folder); }}>Project files</button><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onLibrary(folder); }}>Open library</button><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onArchive(folder); }}>Archive project</button><button role="menuitem" className="menu-item" onClick={() => { setFolderMenu(null); onDeleteProject(folder); }}>Delete project…</button></div>}
       {!collapsed.has(folder.id) && chats.filter((chat) => chat.folderId === folder.id).map((chat) => row(chat, true))}
     </div>)}
     <button className="archived-projects-button" onClick={onArchived}>Archived projects</button>

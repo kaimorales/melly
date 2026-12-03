@@ -71,12 +71,18 @@ export function useComposerDraft(chatId: string | null, enabled: boolean, report
     setAttachments: (next: SetStateAction<Attachment[]>) => set('attachments', next),
     setLearning: (next: SetStateAction<LearningScope | undefined>) => set('learning', next),
     setEditing: (next: SetStateAction<Message | null>) => set('editing', next),
-    setLearningFor: (id: string, learning: LearningScope) => {
+    setLearningFor: (id: string, patch: LearningScope, question?: string) => {
       const update = async () => {
         const restored = cache.current.get(id) ?? await backend.invoke<Composer>('composer_draft', {chatId: id});
-        put(id, { ...(cache.current.get(id) ?? restored), learning });
+        const draft = cache.current.get(id) ?? restored;
+        const content = question ? [draft.content.trimEnd(), question].filter(Boolean).join('\n\n') : draft.content;
+        put(id, { ...draft, content, learning: {...draft.learning, ...patch} });
       };
       return update();
+    },
+    clearLearningAfterMove: (id: string) => {
+      const draft = cache.current.get(id);
+      if (draft?.learning) put(id, {...draft, learning: {}});
     },
     clear: (target: string) => put(target, empty()),
     forget: (target: string) => { forgotten.current.add(target); cache.current.delete(target); pending.current.delete(target); notify(); },

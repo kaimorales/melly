@@ -9,7 +9,6 @@ interface Props {
   providerName?: string;
   disabled: boolean;
   onChange: (scope: LearningScope) => void;
-  onOpen: (source: LearningSource) => void;
   onLibrary: () => void;
 }
 

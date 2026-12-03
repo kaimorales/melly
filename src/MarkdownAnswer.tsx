@@ -5,6 +5,7 @@ import remarkMath from 'remark-math';
 import { MarkdownCodeBlock } from './CodeBlock';
 import { MarkdownInlineCode } from './MathFormula';
 import { normalizeMathDelimiters, remarkMathPresentation } from './math-markdown';
+import { sourceIcon } from './source-icon';
 import { Icon } from './icons';
 import type { Source } from './types';
 import { rehypeProseReveal, StreamingSpan, useProseReveal } from './stream-prose';
@@ -19,7 +20,7 @@ export const MarkdownAnswer = memo(function MarkdownAnswer({ text, sources, stat
     a: ({ href, children }) => {
       if (href?.startsWith('melly-source:')) {
         const source = sources.find(entry => entry.id === href.slice('melly-source:'.length));
-        return source ? <button className="source inline-source" aria-label={`Open source ${source.title}`} title={source.snippet} onClick={() => onSource(source)}><Icon name={source.kind === 'file' ? 'folder' : source.kind === 'chat' ? 'message' : 'globe'} /><span>{children}</span><Icon name={source.kind === 'web' ? 'external' : 'right'} /></button> : <span>{children}</span>;
+        return source ? <button className="source inline-source" aria-label={`Open source ${source.title}`} title={source.snippet} onClick={() => onSource(source)}><Icon name={sourceIcon(source)} /><span>{children}</span><Icon name={source.kind === 'web' ? 'external' : 'right'} /></button> : <span>{children}</span>;
       }
       return <a href={href} onClick={event => { event.preventDefault(); if (href) onSource({ id: '', kind: 'web', title: String(children), url: href, chatId: null, messageId: null, snippet: '' }); }}>{children}</a>;
     },

@@ -1,3 +1,7 @@
+import { readerPreview, readerPreviewFiles, readerPreviewPassages } from './reader-preview';
+import { previewWiki } from './wiki-preview';
+import { clearStudyPreview, studyPreview } from './study-preview';
+import type { LearningScope, LearningTarget } from './learning-source';
 import type { Backend, Bootstrap, Chat, Connection, Folder, Message, ProviderView, SendInput, Settings, Source, StreamUpdate } from './types';
 
 // Browser-only UI preview. Chat content stays in memory; only appearance/settings are persisted.
@@ -36,7 +40,9 @@ const providers: ProviderView[] = rows.map(([id, name, billingRoute, baseUrl, de
 const folders: Folder[] = [];
 const chats: Chat[] = [];
 const messages: Message[] = [];
-const composerDrafts = new Map<string, { content: string; attachments: never[]; editing: null }>();
+const composerDrafts = new Map<string, { content: string; attachments: never[]; editing: null; learning?: LearningScope }>();
+const recentReading = new Map<string, LearningTarget[]>();
+let sampleProject: string | null = null;
 const listeners = new Map<string, Set<(payload: unknown) => void>>();
 const runs = new Map<string, { timer: ReturnType<typeof setTimeout>; message: Message }>();
 let timestamp = Date.now();
@@ -60,6 +66,7 @@ function newChat(folderId: string | null, title = 'New chat'): Chat {
 function seed() {
   if (chats.some((chat) => chat.title === 'Interview prep') && folders.some((folder) => folder.title === 'Job search')) return snapshot();
   const job = { id: id(), title: 'Job search' }; const writing = { id: id(), title: 'Writing' }; folders.push(job, writing);
+  const astronomy = {id:id(), title:'Astronomy'}; folders.push(astronomy); sampleProject = astronomy.id;
   const experience = newChat(job.id, 'My experience');
   const fact = newMessage(experience.id, 'user', 'In this synthetic example, I cleaned a city transit ridership dataset, found that weekend routes were underserved, and recommended a revised schedule. The pilot reduced average waiting time by 12%.');
   newMessage(experience.id, 'assistant', 'That is a concrete example of turning analysis into a recommendation. Keep the question, your work, and the result together.');
@@ -74,7 +81,7 @@ function seed() {
   ];
   return snapshot();
 }
-function start(input: SendInput) {
+function start(input: SendInput, learning?: LearningScope) {
   const chat = findChat(input.chatId);
   if (runs.has(chat.id)) throw new Error('A response is already running in this chat.');
   if (input.providerId !== 'mock') throw new Error('Connect a provider in the native desktop app. Browser preview only runs the synthetic Demo.');
@@ -100,10 +107,14 @@ function start(input: SendInput) {
     const message = example && messages.find((entry) => entry.chatId === example.id && entry.role === 'user');
     if (example && message) references.push({ id: id(), kind: 'chat', title: example.title, url: null, chatId: example.id, messageId: message.id, snippet: message.content.slice(0, 800) });
   }
+  const passage = learning?.passage;
+  if (passage) references.unshift({id:'read:sample',kind:'reading',title:passage.title,snippet:passage.quote,
+    reading:{kind:passage.kind,id:passage.id,locator:passage.locator},url:null,chatId:null,messageId:null});
   if (input.webSearch) references.push({ id: id(), kind: 'web', title: 'Interview guide · example', url: 'https://example.com/interview-guide', chatId: null, messageId: null, snippet: 'Synthetic search result. Browser preview makes no search request.' });
   let answer = references.some((source) => source.kind === 'chat')
     ? `Your transit project is the strongest example.\n\nYou turned a messy ridership dataset into a clear recommendation. Tell the story around the question, your analysis, and what changed.\n\nKeep it focused on one result and one thing you learned. A short, specific story gives the interviewer something to build on.\n\nThis is a synthetic demo, using only example material from ${folders.find((folder) => folder.id === chat.folderId)?.title}.`
     : `This is a synthetic demo, so no provider has been contacted.\n\n${previous.length > 1 ? `Building on your earlier message, “${previous[previous.length - 2].content.slice(0, 100)}”, ` : ''}Start with one clear question, choose a specific example, and explain what changed. Keep the next step small enough to act on.\n\nConnect a provider in Settings to have a real conversation.`;
+  if (passage) answer = 'This synthetic response refers to your selected passage in [' + passage.title + '](melly-source:read:sample).\n\n' + passage.quote;
   if (/code|python/i.test(content)) answer += '\n\n```python\ndef summarize(items):\n    return [item.strip() for item in items if item.strip()]\n```';
   if (/demonstrate latex/i.test(content)) answer = String.raw`This is a synthetic math preview. The identity $e^{i\pi}+1=0$ fits inline.
 
@@ -145,6 +156,16 @@ const chatContextLimits = new Map<string, number | 'auto'>();
 
 export const mockBackend: Backend = {
   async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+    const projectId = String(args.projectId || '');
+    if (command.startsWith('wiki_')) return await previewWiki(command,args,emit) as T;
+    if (command.startsWith('reader_') || command === 'set_reader_progress') {
+      if (args.fileId && projectId !== sampleProject) throw new Error('This sample file belongs to the Astronomy project.');
+      return readerPreview(command,args) as T;
+    }
+    if (command.startsWith('study_')) {
+      if (!folders.some(f => f.id === projectId && !f.archived)) throw new Error('Project unavailable.');
+      return studyPreview<T>(command,args,projectId === sampleProject ? readerPreviewPassages() : []);
+    }
     let result: unknown;
     switch (command) {
       case 'set_project_context': { const folder = folders.find((f) => f.id === args.folderId); if (!folder || folder.archived) throw new Error('Project not available'); folder.contextEnabled = Boolean(args.enabled); break; }
@@ -160,20 +181,32 @@ export const mockBackend: Backend = {
         const ids = new Set(chats.filter((c) => c.folderId === folder.id).map((c) => c.id));
         for (let i = messages.length - 1; i >= 0; i--) if (ids.has(messages[i].chatId)) messages.splice(i, 1);
         for (let i = chats.length - 1; i >= 0; i--) if (ids.has(chats[i].id)) chats.splice(i, 1);
+        clearStudyPreview(folder.id); recentReading.delete(folder.id);
         folders.splice(folders.indexOf(folder), 1); break;
       }
-      case 'project_link': result = null; break;
+      case 'project_link': result = args.folderId === sampleProject && sampleProject ? {folderId:sampleProject,name:'Observation journal',status:'Example folder'} : null; break;
       case 'cancel_project_scan': break;
       case 'link_project_directory': case 'refresh_linked_project': case 'unlink_project': throw new Error('Use the desktop app to link folders.');
-      case 'project_files': result = []; break;
+      case 'project_files': result = args.folderId === sampleProject && sampleProject ? readerPreviewFiles(sampleProject) : []; break;
+      case 'library_recent': result = copy(recentReading.get(projectId) || []); break;
+      case 'library_remember': {
+        const source = {...args.location as LearningTarget, title:String(args.title)};
+        const previous = recentReading.get(projectId) || [];
+        recentReading.set(projectId, [source,...previous.filter(s => s.kind !== source.kind || s.id !== source.id)].slice(0,12)); break;
+      }
+      case 'library_find_files': {
+        const words = String(args.query || '').toLowerCase().split(/\s+/).filter(Boolean);
+        result = sampleProject && projectId === sampleProject ? readerPreviewPassages().filter(p => words.some(w => (p.title+' '+p.quote).toLowerCase().includes(w))) : [];
+        break;
+      }
       case 'import_project_file': case 'show_project_directory': case 'open_project_file': throw new Error('Use the desktop app to manage project files.');
       case 'context_summary': result = null; break;
       case 'clear_context_summary': break;
       case 'compact_context': throw new Error('Context compaction requires a connected model in the native app.');
       case 'composer_draft': result = composerDrafts.get(String(args.chatId ?? 'new')) ?? { content: '', attachments: [], editing: null }; break;
       case 'save_composer_draft': {
-        const draft = args.draft as { content: string };
-        composerDrafts.set(String(args.chatId ?? 'new'), { content: draft.content, attachments: [], editing: null });
+        const draft = args.draft as { content: string; learning?: LearningScope };
+        composerDrafts.set(String(args.chatId ?? 'new'), { content: draft.content, attachments: [], editing: null, learning:copy(draft.learning || {}) });
         break;
       }
       case 'bootstrap': result = snapshot(); break;
@@ -202,7 +235,7 @@ export const mockBackend: Backend = {
         for (let i = messages.length - 1; i >= 0; i--) if (messages[i].chatId === chatId) messages.splice(i, 1);
         break;
       }
-      case 'move_chat': { if (runs.has(args.chatId as string)) throw new Error('Stop this reply before moving the chat'); const folderId = args.folderId as string | null; if (folderId && !folders.some((folder) => folder.id === folderId)) throw new Error('Folder not found.'); findChat(args.chatId as string).folderId = folderId; break; }
+      case 'move_chat': { if (runs.has(args.chatId as string)) throw new Error('Stop this reply before moving the chat'); const folderId = args.folderId as string | null; if (folderId && !folders.some((folder) => folder.id === folderId)) throw new Error('Folder not found.'); findChat(args.chatId as string).folderId = folderId; const draft = composerDrafts.get(String(args.chatId)); if (draft) draft.learning = {}; break; }
       case 'create_folder': { const folder = { id: id(), title: String(args.title).trim() }; if (!folder.title) throw new Error('Enter a folder name.'); folders.push(folder); result = copy(folder); break; }
       case 'rename_folder': { const folder = folders.find((entry) => entry.id === args.folderId); if (!folder) throw new Error('Folder not found.'); folder.title = String(args.title).trim(); break; }
       case 'set_chat_context_limit': {
@@ -242,7 +275,7 @@ export const mockBackend: Backend = {
       case 'connect_chatgpt': case 'disconnect_chatgpt': throw new Error('ChatGPT sign-in is available in the native desktop app. Browser preview cannot connect a plan.');
       case 'disconnect_local': { const local = providers.find((p) => p.id === 'ollama-local')!; local.configured = false; break; }
       case 'models': { if (args.providerId !== 'mock') throw new Error('Model discovery runs in the native desktop app after connecting a provider. You can still enter a model ID.'); result = [{ id: 'melly-demo', name: 'Demo' }]; break; }
-      case 'start_chat': result = start(args.input as SendInput); break;
+      case 'start_chat': result = start(args.input as SendInput, args.learning as LearningScope | undefined); break;
       case 'stop_chat': { const run = runs.get(args.chatId as string); if (run) { clearTimeout(run.timer); runs.delete(args.chatId as string); run.message.status = 'stopped'; stream(run.message, 'stopped'); } break; }
       case 'open_source': { const source = args.source as Source; if (!source.url || !source.url.startsWith('https://example.com/')) throw new Error('This preview opens only its synthetic example citations.'); window.open(source.url, '_blank', 'noopener,noreferrer'); break; }
       case 'demo_seed': result = seed(); break;

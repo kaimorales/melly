@@ -1,3 +1,9 @@
+import './learning-controls.css';
+import { lazy, Suspense } from 'react';
+import { useLibraryNavigation } from './useLibraryNavigation';
+import { LearningSourceButton, SelectedPassage } from './LearningSources';
+import type { LibraryPage } from './learning-navigation';
+import type { LearningSource, LearningTarget } from './learning-source';
 import { ResponseReferences } from './ResponseReferences';
 import { useComposerDraft } from './useComposerDraft';
 import { useConversationScroll } from './useConversationScroll';
@@ -19,6 +25,8 @@ import { modelLabel, providerName, routeLabel, SettingsView } from './SettingsVi
 import { CompatibleModelPicker, ModelPicker, ProviderPicker } from './ModelPickers';
 import { discoverModels, invalidateModelCatalog } from './model-catalog';
 import type { AttachmentInfo, Bootstrap, Chat, ChatModel, ContextLimit, Folder, Message, ProviderView, Settings, Source, StreamUpdate } from './types';
+
+const LearningWorkspace = lazy(() => import('./LearningWorkspace'));
 
 const errorText = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 function requestsFolderContext(value: string) {
@@ -76,7 +84,9 @@ export default function App() {
   const [data, setData] = useState<Bootstrap | null>(null); const [bootError, setBootError] = useState('');
   const dataRef = useRef(data); dataRef.current = data;
   const [selectedId, setSelectedId] = useState<string | null>(null); const selectedRef = useRef<string | null>(null);
-  const [view, setView] = useState<'chat' | 'settings'>('chat');
+  const [view, setView] = useState<'chat' | 'settings' | 'library'>('chat');
+  const library = useLibraryNavigation();
+  const [libraryRevision, setLibraryRevision] = useState(0);
   const [items, setItems] = useState<Message[]>([]); const [loading, setLoading] = useState(false);
   const [hasOlder, setHasOlder] = useState(false); const [viewingOlder, setViewingOlder] = useState(false);
   const [webSearch, setWebSearch] = useState(false); const [manualFolder, setManualFolder] = useState<boolean | null>(null);
@@ -337,6 +347,11 @@ export default function App() {
 
   const selectedChat = data?.chats.find((chat) => chat.id === selectedId);
   const selectedFolder = data?.folders.find((folder) => folder.id === selectedChat?.folderId);
+  const openLibrary = (projectId: string | null = selectedFolder?.id || null, page: LibraryPage = {screen:'home'}) => {
+    library.open(projectId, page, view === 'settings' ? 'settings' : 'chat');
+    setView('library'); setPicker(null); setChatMenu(false); setNotice('');
+    if (window.innerWidth <= 600) setSidebar(false);
+  };
   const visibleProviders = data?.providers.filter((entry) => !nativeApp || entry.id !== 'mock') || [];
   const connectedProviders = visibleProviders.filter((entry) => entry.configured && !entry.disabledReason);
   const defaultModel = { providerId: data?.settings.defaultProvider || '', modelId: data?.settings.defaultModel || '' };
@@ -421,6 +436,14 @@ export default function App() {
     requestAnimationFrame(() => textarea.current?.focus());
     return chat;
   };
+  const askAbout = async (passage: LearningSource, question?: string) => {
+    const projectId = library.current.projectId;
+    const sameChat = selectedChat && selectedChat.folderId === projectId && !running.has(selectedChat.id);
+    const chat = sameChat ? selectedChat : await createChat(projectId);
+    await composer.setLearningFor(chat.id, {passage}, question);
+    selectChat(chat);
+    requestAnimationFrame(() => textarea.current?.focus());
+  };
   const seed = async () => { const fresh = await backend.invoke<Bootstrap>('demo_seed'); setData(fresh); const chat = fresh.chats.find((entry) => entry.title === 'Interview prep') || fresh.chats[0]; if (chat) selectChat(chat); setWebSearch(true); };
   const saveSettings = async (settings: Settings) => { await backend.invoke('save_settings', { settings }); await refresh(); };
   const chooseContext = async (limit: ContextLimit | null) => {
@@ -471,7 +494,7 @@ export default function App() {
       await composer.flush();
       selectedRef.current = chatId;
       setRunning((current) => new Set(current).add(chatId!));
-      await backend.invoke<Message>('start_chat', { input: { chatId, content: draft.trim(), providerId: provider.id, modelId: model, webSearch: webSearch && webAvailable, folderContext, retry }, attachmentIds: retry ? [] : attachments.map(file => file.id), draftKey: composer.key });
+      await backend.invoke<Message>('start_chat', { input: { chatId, content: draft.trim(), providerId: provider.id, modelId: model, webSearch: webSearch && webAvailable, folderContext, retry }, learning: retry ? null : composer.learning || null, attachmentIds: retry ? [] : attachments.map(file => file.id), draftKey: composer.key });
       if (!retry) { composer.clear(composer.key); if (chatId !== composer.key) composer.clear(chatId); } setManualFolder(null); await loadMessages(chatId); await refresh();
     } catch (reason) { setNotice(errorText(reason)); if (chatId) setRunning((current) => { const next = new Set(current); next.delete(chatId!); return next; }); }
     finally { sendingRef.current = false; setStarting(false); textarea.current?.focus(); }
@@ -485,6 +508,14 @@ export default function App() {
     finally { sendingRef.current = false; setStarting(false); }
   };
   const source = async (value: Source) => {
+    if (value.kind === 'reading' && value.reading) {
+      openLibrary(selectedFolder?.id ?? null, {screen:'reader', source:{...value.reading, title:value.title, quote:value.snippet}});
+      return;
+    }
+    if (value.kind === 'study') {
+      if (!selectedFolder) { setNotice('Open the project containing this note.'); return; }
+      openLibrary(selectedFolder.id, {screen:'notes',noteId:value.id}); return;
+    }
     if (value.kind === 'file') { setFileCitation(value); return; }
     if (value.kind === 'chat' && value.chatId) {
       let chat = data?.chats.find((entry) => entry.id === value.chatId);
@@ -519,7 +550,10 @@ export default function App() {
   }, [data]);
   const nameSave = async (name: string) => {
     if (!nameAction) return;
-    if (nameAction.kind === 'new-folder') await backend.invoke<Folder>('create_folder', { title: name });
+    if (nameAction.kind === 'new-folder') {
+      const project = await backend.invoke<Folder>('create_folder', { title: name });
+      if (view === 'library') library.project(project.id);
+    }
     else if (nameAction.kind === 'rename-folder') await backend.invoke('rename_folder', { folderId: nameAction.id, title: name });
     else await backend.invoke('rename_chat', { chatId: nameAction.id, title: name });
     await refresh();
@@ -528,8 +562,10 @@ export default function App() {
     if (chat.folderId === folderId || running.has(chat.id) || movingIds.current.has(chat.id)) return;
     movingIds.current.add(chat.id); setMoving(new Set(movingIds.current));
     try {
+      await composer.flush();
       await backend.invoke('move_chat', { chatId: chat.id, folderId });
       setData((current) => current && { ...current, chats: current.chats.map((entry) => entry.id === chat.id ? { ...entry, folderId } : entry) });
+      composer.clearLearningAfterMove(chat.id);
       // A permission granted for the previous folder never follows a move.
       if (selectedRef.current === chat.id) setManualFolder(false);
       setNotice(`Moved “${chat.title}” to ${data?.folders.find((folder) => folder.id === folderId)?.title || 'Recent'}.`);
@@ -551,6 +587,7 @@ export default function App() {
     const fresh = await backend.invoke<Bootstrap>('bootstrap');
     const hidden = !fresh.folders.some((folder) => folder.id === folderId);
     const selected = dataRef.current?.chats.find((chat) => chat.id === selectedRef.current);
+    if (hidden && library.current.projectId === folderId) library.project(null);
     if (hidden && selected?.folderId === folderId) {
       attachmentEpoch.current += 1; if (selectedId) composer.forget(selectedId); discardFiles(attachments); selectedRef.current = null; setSelectedId(null); setItems([]); setManualFolder(null);
       setActivities({}); setHighlight(null); setHasOlder(false); setViewingOlder(false); setLoading(false); ++messageRequest.current;
@@ -570,8 +607,8 @@ export default function App() {
   return <div className={`app ${nativeApp ? 'native' : 'browser-preview'} ${sidebar ? '' : 'sidebar-hidden'}`} style={{ '--message-font': `${data.settings.fontSize}px` } as CSSProperties}>
     {sidebar && <aside className="sidebar" aria-label="Chats">
       <div className="chrome" data-tauri-drag-region><span className="preview-brand" data-tauri-drag-region>Melly</span><button className="icon-button" aria-label="Hide sidebar" onClick={() => setSidebar(false)}><Icon name="sidebar" /></button></div>
-      <nav className="nav" aria-label="Main"><button className="nav-row" onClick={() => { void createChat().catch((reason) => setNotice(errorText(reason))); }}><Icon name="edit" />New Chat</button><button className={`nav-row ${view === 'settings' ? 'selected' : ''}`} onClick={() => { setView('settings'); setNotice(''); }}><Icon name="settings" />Settings</button>{view === 'chat' && <button className="nav-row chat-search" onClick={() => setSearchOpen(true)}><Icon name="search" />Search chats</button>}</nav>
-      {view === 'chat' && <ChatList onExport={exportChat} onArchive={archiveProject} onDeleteProject={setDeleteProject} onArchived={() => setArchivedOpen(true)} onFiles={setProjectFiles} chats={data.chats} folders={data.folders} selectedId={selectedId} busy={new Set([...running, ...moving])}
+      <nav className="nav" aria-label="Main"><button className="nav-row" onClick={() => { void createChat().catch((reason) => setNotice(errorText(reason))); }}><Icon name="edit" />New Chat</button><button className={`nav-row ${view === 'library' ? 'selected' : ''}`} onClick={() => openLibrary(view === 'library' ? library.current.projectId : selectedFolder?.id || null)}><Icon name="book" />Library</button><button className={`nav-row ${view === 'settings' ? 'selected' : ''}`} onClick={() => { setView('settings'); setNotice(''); }}><Icon name="settings" />Settings</button>{view !== 'settings' && <button className="nav-row chat-search" onClick={() => setSearchOpen(true)}><Icon name="search" />Search chats</button>}</nav>
+      {view !== 'settings' && <ChatList onLibrary={folder => openLibrary(folder.id)} onExport={exportChat} onArchive={archiveProject} onDeleteProject={setDeleteProject} onArchived={() => setArchivedOpen(true)} onFiles={setProjectFiles} chats={data.chats} folders={data.folders} selectedId={view === 'chat' ? selectedId : null} busy={new Set([...running, ...moving])}
         onSelect={selectChat} onMove={moveChat} onDelete={setDeleteTarget} onRename={(chat) => setNameAction({ kind: 'rename-chat', id: chat.id, title: chat.title })}
         onNewChat={(folderId) => { void createChat(folderId).catch((reason) => setNotice(errorText(reason))); }} onNewFolder={() => setNameAction({ kind: 'new-folder' })}
         onRenameFolder={(folder) => setNameAction({ kind: 'rename-folder', id: folder.id, title: folder.title })} />}
@@ -580,13 +617,18 @@ export default function App() {
     <main className="main">
       <header className="main-header" data-tauri-drag-region>
         {!sidebar && <button className="icon-button" aria-label="Show sidebar" onClick={() => setSidebar(true)}><Icon name="sidebar" /></button>}
+        {view === 'library' && <button className="icon-button" aria-label="Go back" title="Go back" onClick={() => library.back(setView)}><Icon name="right" style={{ transform: 'rotate(180deg)' }} /></button>}
         {view === 'settings' && <button className="icon-button" aria-label="Back to chat" title="Back to chat" onClick={() => { setView('chat'); setNotice(''); }}><Icon name="right" style={{ transform: 'rotate(180deg)' }} /></button>}
-        {view === 'settings' ? <h1 data-tauri-drag-region>Settings</h1> : selectedChat ? <div className="chat-heading" data-tauri-drag-region><span className="chat-title" data-tauri-drag-region>{selectedChat.title}</span><span className="chat-location" data-tauri-drag-region>{selectedFolder?.title || 'No project'}</span></div> : <span />}
+        {view === 'library' ? <div className="chat-heading" data-tauri-drag-region><span className="chat-title" data-tauri-drag-region>Library</span><span className="chat-location">{data.folders.find(f => f.id === library.current.projectId)?.title || 'On this Mac'}</span></div> : view === 'settings' ? <h1 data-tauri-drag-region>Settings</h1> : selectedChat ? <div className="chat-heading" data-tauri-drag-region><span className="chat-title" data-tauri-drag-region>{selectedChat.title}</span><span className="chat-location" data-tauri-drag-region>{selectedFolder?.title || 'No project'}</span></div> : <span />}
         {!sidebar && !nativeApp && <span className="preview-badge">Browser preview · Mock</span>}
         {view === 'chat' && selectedChat && <div className="chat-menu-button" data-menu-root><button className="icon-button" aria-label="Chat options" aria-expanded={chatMenu} onClick={() => setChatMenu(!chatMenu)}><Icon name="more" /></button>{chatMenu && <div className="menu chat-menu" role="menu"><ChatActions onExport={exportChat} chat={selectedChat} folders={data.folders} busy={activeRun || moving.has(selectedChat.id)} onRename={(chat) => setNameAction({ kind: 'rename-chat', id: chat.id, title: chat.title })} onDelete={setDeleteTarget} onMove={moveChat} onClose={() => setChatMenu(false)} /></div>}</div>}
       </header>
       {notice && <div className="notice" role="alert"><span>{notice}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice('')}><Icon name="close" className="small" /></button></div>}
-      {view === 'settings' ? <SettingsView data={data} theme={theme} onSettings={saveSettings} refresh={refresh} onSeed={seed} report={setNotice} /> : <>
+      {view === 'library' ? <Suspense fallback={<div className="loading-state">Opening library…</div>}>
+        <LearningWorkspace current={library.current} folders={data.folders} revision={libraryRevision} onBack={() => library.back(setView)} onVisit={library.visit} onReplace={library.replace}
+          onProject={library.project} onFiles={setProjectFiles} onCreate={() => setNameAction({kind:'new-folder'})}
+          onAsk={(passage,question) => { void askAbout(passage,question).catch(reason => setNotice(errorText(reason))); }} />
+      </Suspense> : view === 'settings' ? <SettingsView onPacks={() => openLibrary(selectedFolder?.id || null, {screen:'packs'})} data={data} theme={theme} onSettings={saveSettings} refresh={refresh} onSeed={seed} report={setNotice} /> : <>
         <div className="conversation-scroll" ref={scroll} onScroll={conversation.onScroll} onWheel={event => { if (event.deltaY < 0) conversation.pause(); }} onClickCapture={conversation.onInteract} onKeyDown={event => { if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) conversation.pause(); }}>
           <div ref={conversation.content} className={`conversation-content ${!items.length && !loading ? 'is-empty' : ''}`}>
           {!items.length && !loading ? <div className="empty-state"><h1>{selectedFolder ? `A new thought in ${selectedFolder.title}` : 'What’s on your mind?'}</h1>{!nativeApp && provider?.id === 'mock' && <><p>Try a synthetic conversation, or connect a provider in Settings.</p><button className="text-action" onClick={() => { void seed().catch((reason) => setNotice(errorText(reason))); }}>Try an example</button></>}</div> : <div className={`transcript ${hasOlder || viewingOlder ? 'has-older' : ''}`} aria-label="Conversation">
@@ -603,6 +645,7 @@ export default function App() {
           {!selectedFolder && explicitFolder && <div className="folder-consent"><Icon name="folder" /><span>Move this chat into a project to use its files and other chats.</span></div>}
           {editing && <div className="editing-note"><span>Editing in a new branch</span><button onClick={() => { clearAttachment(); setEditing(null); setDraft(''); }}>Cancel</button></div>}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
+            {composer.learning?.passage && <SelectedPassage source={composer.learning.passage} disabled={starting} onOpen={() => openLibrary(selectedFolder?.id || null, {screen:'reader',source:composer.learning!.passage!})} onRemove={() => composer.setLearning(old => ({...old,passage:null}))} />}
             {!!attachments.length && <div className="attachment-list">{attachments.map(file => <div className="attachment-draft" key={file.id}><span title={file.name}>{file.name}{file.kind === 'image-text' && <small>Recognized text</small>}</span><button type="button" className="icon-button" aria-label={`Remove ${file.name}`} disabled={starting} onClick={() => removeAttachment(file)}><Icon name="close" /></button></div>)}</div>}
             {pickingAttachment && <div className="attachment-progress" role="status">Reading files on your Mac…</div>}
 
@@ -612,6 +655,8 @@ export default function App() {
               if (shouldSend) { event.preventDefault(); void send(); }
             }} />
             <div className="composer-controls">
+              <LearningSourceButton scope={composer.learning || {}} disabled={starting || !composer.ready} projectName={selectedFolder?.title} providerName={provider && providerName(provider)}
+                onChange={composer.setLearning} onLibrary={() => openLibrary()} />
               {nativeApp && selectedId && selectedFolder && !projectFiles && <FileEditMode key={selectedId} chatId={selectedId} projectId={selectedFolder.id} report={setNotice} />}
               {nativeApp && <button type="button" className="round-control" aria-label="Attach files" title="Text, PDF, or text from images · up to 8 files" disabled={starting || activeRun || pickingAttachment} onClick={() => { void pickAttachment(); }}><Icon name="plus" /></button>}
               {selectedFolder && <button type="button" className="round-control" aria-label="Project context" aria-pressed={folderContext} title={`Use files and other chats in ${selectedFolder.title}`} onClick={() => { void toggleProjectContext(); }}><Icon name="folder" /></button>}
@@ -635,8 +680,8 @@ export default function App() {
     </main>
     {archivedOpen && <ArchivedProjects onClose={() => setArchivedOpen(false)} onChanged={refresh} onDelete={setDeleteProject} />}
     {deleteProject && <DeleteProject project={deleteProject} onClose={() => setDeleteProject(null)} onChanged={() => projectChanged(deleteProject.id)} />}
-    {fileCitation && <FileCitation source={fileCitation} onClose={() => setFileCitation(null)} />}
-    {projectFiles && <ProjectFiles project={projectFiles} onClose={() => setProjectFiles(null)} />}
+    {fileCitation && <FileCitation onRead={(source:LearningTarget) => { setFileCitation(null); openLibrary(selectedFolder?.id || null, {screen:'reader',source}); }} source={fileCitation} onClose={() => setFileCitation(null)} />}
+    {projectFiles && <ProjectFiles project={projectFiles} onClose={() => { setProjectFiles(null); setLibraryRevision(n => n + 1); }} onRead={file => { openLibrary(projectFiles.id, {screen:'reader',source:{kind:'file',id:file.id,title:file.name}}); setProjectFiles(null); }} />}
     {searchOpen && <SearchDialog folders={data.folders} onClose={() => setSearchOpen(false)} onSelect={selectChat} />}
     {nameAction && <NameDialog title={nameAction.kind === 'new-folder' ? 'New project' : nameAction.kind === 'rename-folder' ? 'Rename project' : 'Rename chat'} initial={nameAction.title} action={nameAction.kind === 'new-folder' ? 'Create' : 'Save'} onClose={() => setNameAction(null)} onSave={nameSave} />}
     {deleteTarget && <DeleteChatDialog chat={deleteTarget} busy={running.has(deleteTarget.id) || moving.has(deleteTarget.id)} onClose={() => setDeleteTarget(null)} onDelete={deleteChat} />}
