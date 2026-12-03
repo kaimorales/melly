@@ -11,6 +11,7 @@ export type { StudySource } from './study-types';
 interface PanelProps {
   projectId: string;
   onOpenSource: (source: StudySource) => void;
+  onAsk?: (source: StudySource, question: string) => void;
   onClose?: () => void;
   initialNoteId?: string | null;
   initialView?: 'notes' | 'review';
@@ -21,7 +22,7 @@ export function StudyPanel(props: PanelProps) {
   return <Panel key={[props.projectId, props.initialNoteId, props.initialView].join('/')} {...props} />;
 }
 
-function Panel({ projectId, initialNoteId, initialView, onOpenSource, onClose }: PanelProps) {
+function Panel({ projectId, initialNoteId, initialView, onOpenSource, onAsk, onClose }: PanelProps) {
   const [screen, setScreen] = useState<Screen>(() => initialNoteId ? {view:'detail',id:initialNoteId} : {view:initialView ?? 'notes'});
   const [search, setSearch] = useState('');
   const [page, setPage] = useState<NotePage | null>(null);
@@ -58,7 +59,7 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onClose }:
   };
   if (screen.view === 'detail') return <StudyNoteDetail key={screen.id} noteId={screen.id} projectId={projectId} onOpen={onOpenSource}
     onPractice={() => setScreen({view:'practice',id:screen.id})} onBack={() => setScreen({view:'notes'})} />;
-  if (screen.view === 'practice') return <StudyPractice key={screen.id} noteId={screen.id} projectId={projectId}
+  if (screen.view === 'practice') return <StudyPractice onAsk={onAsk} key={screen.id} noteId={screen.id} projectId={projectId}
     onBack={() => setScreen({view:'notes'})} onNext={() => setScreen({view:'review'})} />;
   return <section className="study-surface" aria-label="Project study notes">
     {onClose && <div className="study-toolbar"><button className="text-action" onClick={onClose}>Back</button></div>}
