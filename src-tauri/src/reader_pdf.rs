@@ -177,3 +177,60 @@ pub use mac::render;
 pub fn render(_: &[u8], _: u32) -> anyhow::Result<(u32, PageImage)> {
     anyhow::bail!("PDF reading requires macOS")
 }
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    fn page(rotation: i64) -> Vec<u8> {
+        let content = "BT /F1 18 Tf 42 124 Td (Native PDF selection) Tj ET";
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /CropBox [12 20 272 178] /Rotate {rotation} /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+            ),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+        ];
+        let mut doc = "%PDF-1.4\n".to_string();
+        let mut offsets = Vec::new();
+        for (i, obj) in objects.iter().enumerate() {
+            offsets.push(doc.len());
+            doc.push_str(&format!("{} 0 obj\n{obj}\nendobj\n", i + 1));
+        }
+        let at = doc.len();
+        doc.push_str("xref\n0 6\n0000000000 65535 f \n");
+        for offset in offsets {
+            doc.push_str(&format!("{offset:010} 00000 n \n"));
+        }
+        doc.push_str(&format!(
+            "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{at}\n%%EOF\n"
+        ));
+        doc.into_bytes()
+    }
+
+    #[test]
+    fn rendered_pages_preserve_the_crop_rotation_and_selectable_words() {
+        let (count, image) = render(&page(0), 1).unwrap();
+        assert_eq!(count, 1);
+        assert!(image.data_url.starts_with("data:image/jpeg;base64,/9j"));
+        assert!(image.width > image.height);
+        assert!(
+            image
+                .lines
+                .iter()
+                .any(|l| l.text.contains("Native PDF selection"))
+        );
+        let line = &image.lines[0];
+        assert!(line.x >= 0. && line.x < 0.3 && line.y >= 0. && line.y < 0.6);
+        let (_, rotated) = render(&page(90), 1).unwrap();
+        assert!(rotated.height > rotated.width);
+        let rotated = &rotated.lines[0];
+        assert!((rotated.x - (1. - line.y - line.height)).abs() < 0.01);
+        assert!((rotated.height - line.width).abs() < 0.01);
+        assert!(render(&page(0), 2).is_err());
+    }
+}
