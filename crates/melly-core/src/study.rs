@@ -108,3 +108,17 @@ impl crate::storage::Store {
         Ok(())
     }
 }
+
+mod notes;
+
+fn current_time() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+fn bounded(value: &str, limit: usize, label: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(value.len() <= limit && !value.contains('\0'), "{label} is too long or contains a null character");
+    Ok(())
+}
