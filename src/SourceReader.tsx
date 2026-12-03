@@ -136,20 +136,28 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
   }, [articleVersion, loading, textMode]);
 
   useEffect(() => {
-    if (!wiki || !viewport.current || loading) return;
+    if (!viewport.current || loading || (!wiki && file?.format !== 'text')) return;
     const pane = viewport.current;
+    const selector = wiki ? '[data-reader-section]' : '[data-passage-text]';
+    const page = file?.page || 1;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    const saveVisible = () => {
+      timeout = undefined;
+      const top = pane.getBoundingClientRect().top;
+      const item = [...pane.querySelectorAll<HTMLElement>(selector)].find(n => n.getBoundingClientRect().bottom > top + 24);
+      const locator = item?.dataset.readerSection || item?.dataset.readerLocator;
+      if (locator) updatePosition(page, locator);
+    };
     const remember = () => {
-      if (timeout) clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        const top = pane.getBoundingClientRect().top;
-        const section = [...pane.querySelectorAll<HTMLElement>('[data-reader-section]')].find(n => n.getBoundingClientRect().bottom > top + 24);
-        if (section?.dataset.readerSection) updatePosition(1, section.dataset.readerSection);
-      }, 300);
+      clearTimeout(timeout);
+      timeout = setTimeout(saveVisible, 250);
     };
     pane.addEventListener('scroll', remember, { passive: true });
-    return () => { if (timeout) clearTimeout(timeout); pane.removeEventListener('scroll', remember); };
-  }, [wiki, loading, updatePosition]);
+    return () => {
+      pane.removeEventListener('scroll', remember);
+      if (timeout) { clearTimeout(timeout); saveVisible(); }
+    };
+  }, [wiki, file, loading, updatePosition]);
 
   useEffect(() => {
     if (finding) searchField.current?.focus();

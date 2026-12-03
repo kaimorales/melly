@@ -48,10 +48,11 @@ function InlineText({ text, quote, query, activeMatch, matchCount = 0, links, op
   let cursor = 0;
   for (const link of links) {
     if (!Number.isInteger(link.start) || !Number.isInteger(link.end) || link.start < cursor || link.start >= link.end || link.end > text.length) continue;
-    parts.push(paint(cursor, link.start), <button key={link.start} className="reader-inline-link" type="button" role="link" onClick={event => {
+    parts.push(paint(cursor, link.start), <a key={link.start} className="reader-inline-link" href={'#' + encodeURIComponent(link.path)} onClick={event => {
+      event.preventDefault();
       event.stopPropagation();
       if (window.getSelection()?.isCollapsed !== false) openLink(link, text.slice(link.start, link.end));
-    }}>{paint(link.start, link.end)}</button>);
+    }}>{paint(link.start, link.end)}</a>);
     cursor = link.end;
   }
   return <>{parts}{paint(cursor, text.length)}</>;
