@@ -93,7 +93,7 @@
 .reader-inline-link { display:inline; margin:0; padding:0; color:inherit; font:inherit; line-height:inherit; text-align:inherit; text-decoration:underline; text-decoration-color:var(--muted); text-underline-offset:3px; cursor:pointer; user-select:text; }
 .reader-inline-link:hover,.reader-inline-link:focus-visible { text-decoration-color:var(--ink); }
 
-.reader-marks { flex: 0 0 auto; border-bottom: 1px solid var(--border); padding: 5px 18px; font-size: 12px; }
+.reader-marks { flex: 0 0 auto; border-bottom: 1px solid var(--rule); padding: 5px 18px; font-size: 12px; }
 .reader-marks summary { cursor: pointer; color: var(--muted); width: fit-content; padding: 3px 0; }
 .reader-mark-list { display: grid; gap: 3px; max-height: min(27vh, 200px); overflow: auto; padding: 4px 0; }
 .reader-mark { text-align: left; border: 0; background: transparent; color: inherit; padding: 5px 8px; border-radius: 5px; cursor: pointer; min-width: 0; }
