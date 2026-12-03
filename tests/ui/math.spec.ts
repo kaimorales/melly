@@ -14,9 +14,9 @@ async function showMath(page: Page, content: string) {
   await page.getByRole('button', { name: 'Try an example' }).click();
 }
 
-test('renders inline and display LaTeX with local fonts and readable themes', async ({ page }) => {
+test('renders inline and display LaTeX with local fonts and readable themes', async ({ page, baseURL }) => {
   const external: string[] = [];
-  page.on('request', (request) => { if (!request.url().startsWith('http://127.0.0.1:1420')) external.push(request.url()); });
+  page.on('request', (request) => { if (new URL(request.url()).origin !== new URL(baseURL!).origin) external.push(request.url()); });
   await showMath(page, String.raw`The identity $e^{i\pi}+1=0$ is compact.
 
 $$
