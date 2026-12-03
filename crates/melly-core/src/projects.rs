@@ -61,7 +61,11 @@ pub fn project_directory(root: &Path, folder_id: &str) -> Result<PathBuf> {
 impl Store {
     pub(crate) fn initialize_projects(&self) -> Result<()> {
         self.conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS project_links(folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,path TEXT NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,status TEXT NOT NULL);
+            "CREATE TABLE IF NOT EXISTS reader_positions(
+                project_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL, source_id TEXT NOT NULL, page INTEGER NOT NULL, locator TEXT NOT NULL, viewed INTEGER NOT NULL,
+                PRIMARY KEY(project_id,kind,source_id));
+             CREATE TABLE IF NOT EXISTS project_links(folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,path TEXT NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,status TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS file_edit_scopes(message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,device INTEGER NOT NULL,inode INTEGER NOT NULL,applied INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS file_edit_diffs(message_id TEXT PRIMARY KEY REFERENCES file_edit_scopes(message_id) ON DELETE CASCADE, diff TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS coding_activity(id INTEGER PRIMARY KEY,message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,result TEXT NOT NULL);
@@ -478,30 +482,48 @@ impl Store {
         );
         let tx = self.conn.unchecked_transaction()?;
         let existing = self.project_files(&link.folder_id)?;
-        let mut retained = std::collections::HashSet::new();
-        for old in existing.iter().filter(|file| file.linked_path.is_some()) {
-            if files.iter().any(|(file, _)| {
-                file.linked_path == old.linked_path && file.revision == old.revision
-            }) {
-                retained.insert(old.linked_path.clone());
-            } else {
+        let incoming: std::collections::HashSet<_> = files
+            .iter()
+            .filter_map(|(file, _)| file.linked_path.as_deref())
+            .collect();
+        let existing: std::collections::HashMap<_, _> = existing
+            .iter()
+            .filter_map(|file| Some((file.linked_path.as_deref()?, file)))
+            .collect();
+        for (path, old) in &existing {
+            if !incoming.contains(path) {
                 tx.execute("DELETE FROM project_files WHERE id=?1", [&old.id])?;
             }
         }
         for (file, passages) in files {
-            if retained.contains(&file.linked_path) {
-                continue;
-            }
-            self.add_project_file(file)?;
-            tx.execute(
-                "INSERT INTO project_file_locations(file_id,relative_path) VALUES(?1,?2)",
-                params![
-                    file.id,
-                    file.linked_path.as_ref().context("Missing relative path")?
-                ],
-            )?;
+            ensure!(
+                file.folder_id == link.folder_id,
+                "File belongs to another project"
+            );
+            let path = file
+                .linked_path
+                .as_deref()
+                .context("Missing relative path")?;
+            let file_id = if let Some(old) = existing.get(path) {
+                if old.revision == file.revision {
+                    continue;
+                }
+                tx.execute(
+                    "UPDATE project_files SET bytes=?2,revision=?3 WHERE id=?1",
+                    params![old.id, file.bytes, file.revision],
+                )?;
+                tx.execute("DELETE FROM project_chunks WHERE file_id=?1", [&old.id])?;
+                &old.id
+            } else {
+                self.add_project_file(file)?;
+                tx.execute(
+                    "INSERT INTO project_file_locations(file_id,relative_path) VALUES(?1,?2)",
+                    params![file.id, path],
+                )?;
+                &file.id
+            };
             for passage in passages {
-                tx.execute("INSERT INTO project_chunks(id,file_id,page,first_line,last_line,content) VALUES(?1,?2,?3,?4,?5,?6)",params![Uuid::new_v4().to_string(),file.id,passage.page,passage.first_line,passage.last_line,passage.text])?;
+                tx.execute("INSERT INTO project_chunks(id,file_id,page,first_line,last_line,content) VALUES(?1,?2,?3,?4,?5,?6)",params![Uuid::new_v4().to_string(),file_id,passage.page,passage.first_line,passage.last_line,passage.text])?;
             }
         }
         tx.execute(

@@ -339,3 +339,46 @@ fn replacing_and_removing_a_managed_file_invalidates_old_citations_atomically() 
             .is_empty()
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn edited_linked_sources_keep_the_file_but_replace_its_passage_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("notes");
+    std::fs::create_dir(&root).unwrap();
+    let store = Store::open(&dir.path().join("reader.sqlite")).unwrap();
+    let project = store.create_folder("Synthetic notes").unwrap();
+    let other_project = store.create_folder("Other project").unwrap();
+    let link = store.set_project_link(&project.id, &root).unwrap();
+    let chat = store.create_chat(Some(&project.id)).unwrap();
+    let scan = |text: &str| {
+        std::fs::write(root.join("sample.md"), text).unwrap();
+        let file = ProjectFile {
+            id: uuid::Uuid::new_v4().to_string(),
+            folder_id: project.id.clone(),
+            name: "sample.md".into(),
+            bytes: text.len() as u64,
+            revision: melly_core::linked::revision(text.as_bytes()),
+            linked_path: Some("sample.md".into()),
+        };
+        let file_id = file.id.clone();
+        store
+            .replace_linked_index(&link, &[(file, text_passages(text, None))], "ready")
+            .unwrap();
+        file_id
+    };
+    let id = scan("Original synthetic observation.");
+    let citation = store
+        .search_project_files(&chat.id, "observation")
+        .unwrap()
+        .pop()
+        .unwrap();
+    scan("A revised synthetic observation.");
+    assert!(store.file_source(&citation.id).is_err());
+    let rows = store.reader_passages(&project.id, &id).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].text.contains("revised"));
+    assert!(store.reader_passages(&other_project.id, &id).is_err());
+    store.replace_linked_index(&link, &[], "ready").unwrap();
+    assert!(store.project_file(&id).is_err());
+}
