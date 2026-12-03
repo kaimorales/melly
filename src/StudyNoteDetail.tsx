@@ -10,8 +10,8 @@ export function PassageLink({ source, onOpen }: { source: StudySource; onOpen: (
   </button>;
 }
 
-interface Props { projectId: string; noteId: string; onOpen: (source: StudySource) => void; onBack: () => void; onPractice: () => void }
-export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice }: Props) {
+interface Props { backLabel: string; projectId: string; noteId: string; onOpen: (source: StudySource) => void; onBack: () => void; onPractice: () => void }
+export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice, backLabel }: Props) {
   const [note, setNote] = useState<StudyNote | null>(null);
   const [history, setHistory] = useState<Review[]>([]);
   const [suggestions, setSuggestions] = useState<StudySource[] | null>(null);
@@ -57,7 +57,7 @@ export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice 
   if (editing && note) return <StudyCapture projectId={projectId} source={note.source} existing={note}
     onClose={() => setEditing(false)} onSaved={saved => { setNote(saved); setEditing(false); setRevision(r => r + 1); }} />;
   return <section className="study-surface" aria-label="Note and connections">
-    <div className="study-toolbar"><button className="text-action" onClick={onBack}>All notes</button>
+    <div className="study-toolbar"><button className="text-action" onClick={onBack}>{backLabel}</button>
       {note && <button className="text-action" onClick={() => setEditing(true)}>Edit note</button>}</div>
     {error && <p className="dialog-error" role="alert">{error}</p>}
     {!note ? !error && <p role="status">Opening note…</p> : <>

@@ -72,7 +72,7 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote
   };
   const openNote = (id: string) => onOpenNote ? onOpenNote(id) : setScreen({view:'detail',id});
   if (screen.view === 'new') return <StudyCapture projectId={projectId} source={null} onClose={() => setScreen({view:'notes'})} onSaved={n => { setScreen({view:'notes'}); openNote(n.id); }} />;
-  if (screen.view === 'detail') return <StudyNoteDetail key={screen.id} noteId={screen.id} projectId={projectId} onOpen={onOpenSource}
+  if (screen.view === 'detail') return <StudyNoteDetail key={screen.id} noteId={screen.id} projectId={projectId} onOpen={onOpenSource} backLabel={initialNoteId && onClose ? 'Back' : 'All notes'}
     onPractice={() => setScreen({view:'practice',id:screen.id})} onBack={initialNoteId && onClose ? onClose : () => setScreen({view:'notes'})} />;
   if (screen.view === 'practice') return <StudyPractice onAsk={onAsk} key={screen.id} noteId={screen.id} projectId={projectId}
     onBack={() => setScreen({view:'notes'})} onNext={() => setScreen({view:'review'})} />;
