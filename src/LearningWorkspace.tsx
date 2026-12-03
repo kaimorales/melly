@@ -34,7 +34,7 @@ export default function LearningWorkspace({current, folders, revision, onVisit, 
     onNote={source => onVisit({screen:'capture', mode:'note', source})}
     onPractice={source => onVisit({screen:'capture', mode:'practice', source})}
     onConnections={source => onVisit({screen:'connections', source})} />;
-  if (page.screen === 'home') return <div className="library-scroll"><LibraryHome project={project} folders={folders} query={page.query || ''}
+  if (page.screen === 'home') return <div className="library-scroll"><LibraryHome key={projectId || ''} project={project} folders={folders} query={page.query || ''}
     onAsk={question => onChat({wiki:true,files:!!project,notes:!!project,passage:null}, question)} onQuery={query => onReplace({...page,query})} onVisit={onVisit} onProject={onProject} onCreate={onCreate} revision={revision} onFiles={() => project && onFiles(project)} /></div>;
   if (page.screen === 'packs' || page.screen === 'wiki') return <div className="library-scroll"><div className="library-page">
     {back}{page.screen === 'packs' ? <WikiPacks onOpen={article} /> : <WikiBrowser onOpen={article} onManage={() => onVisit({screen:'packs'})} />}
