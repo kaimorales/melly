@@ -1,5 +1,5 @@
-use super::{WikiArticle, WikiImage, WikiLink, WikiSection};
-use anyhow::{Result, ensure};
+use super::{WikiArticle, WikiImage, WikiInlineLink, WikiLink, WikiSection};
+use anyhow::Result;
 use percent_encoding::percent_decode_str;
 use scraper::{ElementRef, Html, Selector};
 use std::collections::HashSet;
@@ -36,16 +36,82 @@ fn hidden(e: ElementRef<'_>) -> bool {
             .any(|c| matches!(c, "mw-editsection" | "navbox" | "noprint"))
 }
 
-fn text(e: ElementRef<'_>) -> String {
+/// Normalize whitespace once and record link ranges in the UTF-16 units used by DOM selections.
+fn paragraph_text(
+    e: ElementRef<'_>,
+    path: Option<&str>,
+    paragraph: usize,
+    budget: usize,
+) -> (String, Vec<WikiInlineLink>, bool) {
     let mut out = String::new();
+    let mut links: Vec<WikiInlineLink> = Vec::new();
+    let mut position = 0;
+    let mut space = false;
+    let mut last_href = None;
+    let mut truncated = false;
     for node in e.descendants() {
-        if let Some(t) = node.value().as_text()
-            && !node.ancestors().filter_map(ElementRef::wrap).any(hidden)
-        {
-            out.push_str(t);
+        let Some(value) = node.value().as_text() else {
+            continue;
+        };
+        if node.ancestors().filter_map(ElementRef::wrap).any(hidden) {
+            continue;
+        }
+        let href = path.and_then(|_| {
+            node.ancestors()
+                .filter_map(ElementRef::wrap)
+                .find(|el| el.value().name() == "a")
+                .and_then(|a| a.attr("href"))
+        });
+        let mut start = None;
+        for c in value.chars() {
+            if c.is_whitespace() {
+                space = !out.is_empty();
+                continue;
+            }
+            if out.len() + c.len_utf8() + usize::from(space) > budget {
+                truncated = true;
+                break;
+            }
+            if space {
+                out.push(' ');
+                position += 1;
+                space = false;
+            }
+            start.get_or_insert(position);
+            out.push(c);
+            position += c.len_utf16();
+        }
+        if let (Some(href), Some(start), Some(path)) = (href, start, path) {
+            if last_href == Some(href)
+                && let Some(link) = links.last_mut()
+            {
+                link.end = position;
+            } else if links.len() < 128
+                && let Some((path, fragment)) = local_url(path, href)
+            {
+                links.push(WikiInlineLink {
+                    paragraph,
+                    start,
+                    end: position,
+                    path,
+                    fragment,
+                });
+                last_href = Some(href);
+            } else {
+                last_href = None;
+            }
+        } else if href.is_none() {
+            last_href = None;
+        }
+        if truncated {
+            break;
         }
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    (out, links, truncated)
+}
+
+fn text(e: ElementRef<'_>) -> String {
+    paragraph_text(e, None, 0, 4096).0
 }
 
 fn local_url(article_path: &str, href: &str) -> Option<(String, Option<String>)> {
@@ -86,11 +152,9 @@ fn local_url(article_path: &str, href: &str) -> Option<(String, Option<String>)>
 }
 
 pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> Result<WikiArticle> {
-    ensure!(
-        bytes.len() <= MAX_HTML,
-        "This article exceeds the reader's size limit"
-    );
-    let html = Html::parse_document(std::str::from_utf8(bytes)?);
+    let bounded = &bytes[..bytes.len().min(MAX_HTML)];
+    let html = Html::parse_document(&String::from_utf8_lossy(bounded));
+    let reader = !pack_id.is_empty();
     let mut sections = Vec::new();
     let mut current = WikiSection {
         id: "lead".into(),
@@ -98,7 +162,7 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
     };
     let mut ids = HashSet::from([String::from("lead")]);
     let mut used = 0;
-    let mut truncated = false;
+    let mut truncated = bytes.len() > MAX_HTML;
     for (count, element) in html.select(&CONTENT).enumerate() {
         if used >= MAX_TEXT || count >= MAX_ELEMENTS {
             truncated = true;
@@ -126,6 +190,7 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
                 let heading_id = element
                     .attr("id")
                     .or_else(|| element.select(&ID).next().and_then(|el| el.attr("id")))
+                    .filter(|id| id.len() <= 2048)
                     .unwrap_or(&slug);
                 let mut id = heading_id.to_owned();
                 if !ids.insert(id.clone()) {
@@ -135,7 +200,7 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
                     }
                     id = format!("{heading_id}-{suffix}");
                 }
-                used += heading.len();
+                used += heading.len() + id.len();
                 current = WikiSection {
                     id,
                     heading,
@@ -143,7 +208,8 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
                 };
             }
             "a" => {
-                if current.links.len() < 128
+                if reader
+                    && current.links.len() < 128
                     && let Some((path, fragment)) =
                         element.attr("href").and_then(|href| local_url(path, href))
                 {
@@ -154,6 +220,7 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
                             .iter()
                             .any(|l| l.path == path && l.fragment == fragment)
                     {
+                        used += path.len() + label.len() + fragment.as_ref().map_or(0, String::len);
                         current.links.push(WikiLink {
                             path,
                             label,
@@ -163,14 +230,19 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
                 }
             }
             "img" => {
-                if current.images.len() < 12
+                if reader
+                    && current.images.len() < 12
                     && let Some((path, _)) =
                         element.attr("src").and_then(|href| local_url(path, href))
                 {
-                    current.images.push(WikiImage {
-                        path,
-                        alt: element.attr("alt").unwrap_or("").to_owned(),
-                    });
+                    let alt: String = element
+                        .attr("alt")
+                        .unwrap_or("")
+                        .chars()
+                        .take(512)
+                        .collect();
+                    used += path.len() + alt.len();
+                    current.images.push(WikiImage { path, alt });
                 }
             }
             _ => {
@@ -182,7 +254,18 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
                 }) {
                     continue;
                 }
-                let paragraph = text(element);
+                let inline = reader && current.inline_links.len() < 512;
+                let (paragraph, links, clipped) = paragraph_text(
+                    element,
+                    inline.then_some(path),
+                    current.paragraphs.len(),
+                    MAX_TEXT.saturating_sub(used),
+                );
+                truncated |= clipped;
+                for link in links {
+                    used += link.path.len() + link.fragment.as_ref().map_or(0, String::len);
+                    current.inline_links.push(link);
+                }
                 if !paragraph.is_empty() {
                     used += paragraph.len();
                     current.paragraphs.push(paragraph);
@@ -194,7 +277,14 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
         && current.paragraphs.is_empty()
         && let Some(body) = html.select(&BODY).next()
     {
-        let fallback = text(body);
+        let (fallback, links, clipped) = paragraph_text(
+            body,
+            reader.then_some(path),
+            0,
+            MAX_TEXT.saturating_sub(used),
+        );
+        truncated |= clipped;
+        current.inline_links.extend(links);
         if !fallback.is_empty() {
             current.paragraphs.push(fallback);
         }
@@ -231,6 +321,27 @@ mod tests {
         ] {
             assert!(local_url("Planet", link).is_none());
         }
+    }
+    #[test]
+    fn inline_offsets_match_normalized_js_text_even_when_labels_repeat() {
+        let article = extract(
+            "pack",
+            "Moon",
+            "Moon",
+            "<p>🌙 Moon, then <a href='Orbit#axis'> Moon   <em>orbit</em></a> and Moon.</p>"
+                .as_bytes(),
+        )
+        .unwrap();
+        let section = &article.sections[0];
+        assert_eq!(section.paragraphs[0], "🌙 Moon, then Moon orbit and Moon.");
+        let link = &section.inline_links[0];
+        let text: Vec<_> = section.paragraphs[link.paragraph].encode_utf16().collect();
+        assert_eq!(
+            String::from_utf16(&text[link.start..link.end]).unwrap(),
+            "Moon orbit"
+        );
+        assert_eq!(link.start, 14);
+        assert_eq!(link.fragment.as_deref(), Some("axis"));
     }
     #[test]
     fn readable_sections_preserve_local_links_and_drop_active_markup() {

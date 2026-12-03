@@ -62,12 +62,23 @@ pub struct WikiArticle {
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WikiSection {
     pub id: String,
     pub heading: String,
     pub paragraphs: Vec<String>,
     pub links: Vec<WikiLink>,
     pub images: Vec<WikiImage>,
+    pub inline_links: Vec<WikiInlineLink>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WikiInlineLink {
+    pub paragraph: usize,
+    pub start: usize,
+    pub end: usize,
+    pub path: String,
+    pub fragment: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

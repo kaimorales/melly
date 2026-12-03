@@ -121,20 +121,15 @@ pub(super) fn index_sections(
                     .context("Missing archive cluster")?
                     .1
                     .blob(blob)?;
-                if bytes.len() > article::MAX_HTML {
-                    save_section.execute(params![id, "lead"])?;
-                    save_terms.execute(params![tx.last_insert_rowid(), title, "", ""])?;
-                } else {
-                    let article = article::extract("", &key, &title, bytes)?;
-                    for section in article.sections {
-                        save_section.execute(params![id, section.id])?;
-                        save_terms.execute(params![
-                            tx.last_insert_rowid(),
-                            title,
-                            section.heading,
-                            section.paragraphs.join(" ")
-                        ])?;
-                    }
+                let article = article::extract("", &key, &title, bytes)?;
+                for section in article.sections {
+                    save_section.execute(params![id, section.id])?;
+                    save_terms.execute(params![
+                        tx.last_insert_rowid(),
+                        title,
+                        section.heading,
+                        section.paragraphs.join(" ")
+                    ])?;
                 }
                 cursor = (i64::from(group), i64::from(blob), id);
                 batch += 1;
