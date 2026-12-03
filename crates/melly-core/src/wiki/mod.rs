@@ -1,5 +1,8 @@
 //! Offline reference archives owned by the user's local Melly profile.
 mod archive;
+mod download;
+pub use download::download;
+
 mod catalog;
 pub use catalog::{CatalogEntry, search_catalog};
 
