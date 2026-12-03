@@ -1,4 +1,6 @@
 //! Offline reference archives owned by the user's local Melly profile.
+mod article;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
