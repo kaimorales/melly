@@ -2,6 +2,7 @@ import './projects.css';
 import { useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Dialog } from './dialogs';
+import type { LearningTarget } from './learning-source';
 import type { Folder, Source } from './types';
 
 export interface ProjectFile { id: string; folderId: string; name: string; bytes: number; revision: string; linkedPath: string | null }
@@ -49,8 +50,8 @@ export function ProjectFiles({ project, onClose, onRead }: { project: Folder; on
   </Dialog>;
 }
 
-interface FileSource { fileId: string; title: string; page: number | null; text: string }
-export function FileCitation({ source, onClose }: { source: Source; onClose: () => void }) {
+interface FileSource { firstLine: number; lastLine: number; fileId: string; title: string; page: number | null; text: string }
+export function FileCitation({ source, onClose, onRead }: { source: Source; onClose: () => void; onRead: (target:LearningTarget) => void }) {
   const [passage, setPassage] = useState<FileSource | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -60,7 +61,7 @@ export function FileCitation({ source, onClose }: { source: Source; onClose: () 
   }, [source.id]);
   return <Dialog title={passage?.title || source.title} onClose={onClose} className="project-dialog">
     {error && <p className="dialog-error" role="alert">{error}</p>}
-    {passage && <><pre className="file-passage">{passage.text}</pre><div className="dialog-actions"><button className="button" onClick={() => { void backend.invoke(passage.page ? 'open_pdf_source' : 'open_project_file', passage.page ? { sourceId: source.id } : { fileId: passage.fileId }).catch((reason) => setError(String(reason))); }}>{passage.page ? 'View PDF page' : 'Open file'}</button></div></>}
+    {passage && <><pre className="file-passage">{passage.text}</pre><div className="dialog-actions"><button className="button" onClick={() => { void backend.invoke(passage.page ? 'open_pdf_source' : 'open_project_file', passage.page ? { sourceId: source.id } : { fileId: passage.fileId }).catch((reason) => setError(String(reason))); }}>{passage.page ? 'View PDF page' : 'Open file'}</button><button className="button primary" onClick={() => onRead({kind:'file', id:passage.fileId, title:passage.title, locator:passage.page ? 'page:' + passage.page : 'lines:' + passage.firstLine + '-' + passage.lastLine, quote:passage.text.slice(0,400)})}>Read in Melly</button></div></>}
   </Dialog>;
 }
 
