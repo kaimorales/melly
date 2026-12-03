@@ -6,7 +6,7 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::RwLock,
+    sync::{Mutex, RwLock},
 };
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -16,27 +16,83 @@ use zim::Zim;
 pub struct WikiLibrary {
     root: PathBuf,
     installed: RwLock<()>,
+    recovered: Mutex<bool>,
 }
 
+pub(super) struct Stage {
+    temp: TempDir,
+    _lease: File,
+}
+impl Stage {
+    pub fn path(&self) -> &Path {
+        self.temp.path()
+    }
+}
 impl WikiLibrary {
     pub fn new(root: PathBuf) -> Self {
         Self {
             root,
             installed: RwLock::new(()),
+            recovered: Mutex::new(false),
         }
+    }
+    pub(super) fn transfers_dir(&self) -> PathBuf {
+        self.root.join(".transfers")
     }
     fn pack_path(&self, id: &str) -> Result<PathBuf> {
         let uuid = Uuid::parse_str(id).context("Invalid pack identity")?;
         ensure!(uuid.to_string() == id, "Invalid pack identity");
         Ok(self.root.join(id))
     }
-    pub fn stage(&self) -> Result<TempDir> {
+    fn recover_stages(&self) -> Result<()> {
+        let mut recovered = self
+            .recovered
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Pack library unavailable"))?;
+        if *recovered || !self.root.try_exists()? {
+            return Ok(());
+        }
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir()
+                || !entry.file_name().to_string_lossy().starts_with(".staging-")
+            {
+                continue;
+            }
+            let path = entry.path();
+            let lease = match File::open(path.join("stage.lock")) {
+                Ok(lease) => lease,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+            };
+            // A crashed process releases its file lock. Ongoing imports in other windows keep theirs.
+            if lease.try_lock().is_ok()
+                && let Err(e) = fs::remove_dir_all(path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(e.into());
+            }
+        }
+        *recovered = true;
+        Ok(())
+    }
+    pub(super) fn stage(&self) -> Result<Stage> {
         fs::create_dir_all(&self.root)?;
-        Ok(tempfile::Builder::new()
+        self.recover_stages()?;
+        let temp = tempfile::Builder::new()
             .prefix(".staging-")
-            .tempdir_in(&self.root)?)
+            .tempdir_in(&self.root)?;
+        let guard = tempfile::NamedTempFile::new_in(&self.root)?;
+        guard.as_file().lock()?;
+        // Publish the marker after locking it, so a concurrent startup cannot collect this stage.
+        let lease = guard.persist(temp.path().join("stage.lock"))?;
+        Ok(Stage {
+            temp,
+            _lease: lease,
+        })
     }
     pub fn packs(&self) -> Result<Vec<WikiPack>> {
+        self.recover_stages()?;
         let _guard = self
             .installed
             .read()
@@ -57,10 +113,13 @@ impl WikiLibrary {
                 continue;
             };
             if self.pack_path(&name).is_ok() {
-                let pack: WikiPack = serde_json::from_reader(
+                let mut pack: WikiPack = serde_json::from_reader(
                     File::open(entry.path().join("pack.json"))?.take(32 * 1024),
                 )?;
                 ensure!(pack.id == name, "Pack metadata is inconsistent");
+                let (indexed, ready) = index::status(&entry.path().join("index.sqlite3"))?;
+                pack.search_ready = ready;
+                pack.indexed_articles = if ready { pack.articles } else { indexed };
                 packs.push(pack);
             }
         }
@@ -100,12 +159,21 @@ impl WikiLibrary {
         drop(output);
         self.install(stage, token, progress)
     }
-    pub fn install(
+    fn install(
         &self,
-        stage: TempDir,
+        stage: Stage,
         token: &CancellationToken,
         progress: Progress<'_>,
     ) -> Result<WikiPack> {
+        let id = self.publish(stage, token, progress)?;
+        self.index(&id, token, progress)
+    }
+    pub(super) fn publish(
+        &self,
+        stage: Stage,
+        token: &CancellationToken,
+        progress: Progress<'_>,
+    ) -> Result<String> {
         let archive = Zim::new(stage.path().join("archive.zim"))
             .context("Could not open this ZIM archive")?;
         let id = archive.header.uuid.to_string();
@@ -130,15 +198,13 @@ impl WikiLibrary {
                 existing.checksum == archive.checksum,
                 "Another edition uses this pack identity"
             );
-            return Ok(serde_json::from_reader(File::open(
-                destination.join("pack.json"),
-            )?)?);
+            return Ok(id);
         }
         let title = archive::metadata(&archive, "Title")?
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "Offline archive".to_owned());
         let language = archive::metadata(&archive, "Language")?.unwrap_or_default();
-        let articles = index::build(
+        let articles = index::titles(
             &archive,
             &stage.path().join("index.sqlite3"),
             token,
@@ -149,6 +215,8 @@ impl WikiLibrary {
             title,
             language,
             articles,
+            search_ready: false,
+            indexed_articles: 0,
             bytes: archive.store.len(),
         };
         let mut manifest = File::create(stage.path().join("pack.json"))?;
@@ -156,15 +224,66 @@ impl WikiLibrary {
         manifest.sync_all()?;
         drop(manifest);
         drop(archive);
-        let _guard = self
-            .installed
-            .write()
-            .map_err(|_| anyhow::anyhow!("Pack library unavailable"))?;
-        index::cancelled(token)?;
-        if !destination.try_exists()? {
-            fs::rename(stage.path(), destination)?;
+        {
+            let _guard = self
+                .installed
+                .write()
+                .map_err(|_| anyhow::anyhow!("Pack library unavailable"))?;
+            index::cancelled(token)?;
+            if destination.try_exists()? {
+                let raced = Zim::new(destination.join("archive.zim"))?;
+                let staged = Zim::new(stage.path().join("archive.zim"))?;
+                ensure!(
+                    raced.checksum == staged.checksum,
+                    "Another edition uses this pack identity"
+                );
+            } else {
+                fs::rename(stage.path(), &destination)?;
+            }
         }
+        Ok(pack.id)
+    }
+    pub fn index(
+        &self,
+        id: &str,
+        token: &CancellationToken,
+        progress: Progress<'_>,
+    ) -> Result<WikiPack> {
+        let folder = self.pack_path(id)?;
+        let (mut pack, _lease, archive) = {
+            let _guard = self
+                .installed
+                .read()
+                .map_err(|_| anyhow::anyhow!("Pack library unavailable"))?;
+            let lease = Self::index_lease(&folder)?;
+            let pack: WikiPack = serde_json::from_reader(File::open(folder.join("pack.json"))?)?;
+            let archive = Zim::new(folder.join("archive.zim"))?;
+            (pack, lease, archive)
+        };
+        if !index::status(&folder.join("index.sqlite3"))?.1 {
+            index::index_sections(
+                &archive,
+                &folder.join("index.sqlite3"),
+                pack.articles,
+                token,
+                progress,
+            )?;
+        }
+        pack.search_ready = true;
+        pack.indexed_articles = pack.articles;
         Ok(pack)
+    }
+    fn index_lease(folder: &Path) -> Result<File> {
+        let lease = File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(folder.join("index.lock"))?;
+        lease
+            .try_lock()
+            .context("Full-text indexing is already running for this pack")?;
+        Ok(lease)
     }
     pub fn remove(&self, id: &str) -> Result<()> {
         let folder = self.pack_path(id)?;
@@ -174,10 +293,11 @@ impl WikiLibrary {
                 .installed
                 .write()
                 .map_err(|_| anyhow::anyhow!("Pack library unavailable"))?;
+            let _lease = Self::index_lease(&folder)?;
             fs::rename(folder, quarantine.path().join("removed"))
                 .context("Pack is no longer installed")?;
         }
-        quarantine.close()?;
+        quarantine.temp.close()?;
         Ok(())
     }
     pub fn article(&self, pack_id: &str, path: &str) -> Result<WikiArticle> {

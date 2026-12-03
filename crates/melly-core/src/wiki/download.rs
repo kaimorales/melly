@@ -1,9 +1,12 @@
-use super::{CatalogEntry, Progress, WikiLibrary, WikiPack, catalog, index};
+use super::{CatalogEntry, Progress, WikiLibrary, WikiPack, catalog, index, partial::Partial};
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::StreamExt;
 use reqwest::{StatusCode, header};
 use sha2::{Digest, Sha256};
-use std::{io::SeekFrom, sync::Arc};
+use std::{
+    io::{Read, SeekFrom},
+    sync::Arc,
+};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
@@ -22,13 +25,51 @@ pub async fn download(
         val=catalog::metadata_xml(entry.manifest)=>val?,
     };
     let manifest = catalog::metalink(&xml)?;
-    let temp = library.stage()?;
-    let mut file = tokio::fs::File::create(temp.path().join("archive.zim")).await?;
-    let mut received = 0u64;
-    let mut checksum = Sha256::new();
+    let prepare_lib = library.clone();
+    let expected = manifest.sha256.clone();
+    let bytes = manifest.bytes;
+    let prepare_token = cancel.clone();
+    let report = progress.clone();
+    let (partial, mut received, mut checksum) = tokio::task::spawn_blocking(move || {
+        let partial = Partial::prepare(&prepare_lib, &entry.id, entry.title, bytes, &expected)?;
+        let mut file = std::fs::File::open(&partial.archive)?;
+        let length = file.metadata()?.len();
+        ensure!(
+            length <= bytes,
+            "Saved download exceeds the pack size. Discard it and try again."
+        );
+        let mut digest = Sha256::new();
+        let mut done = 0;
+        let mut buf = vec![0u8; 1024 * 1024];
+        while done < length {
+            index::cancelled(&prepare_token)?;
+            let n = file.read(&mut buf)?;
+            ensure!(n > 0, "Saved download changed while resuming");
+            done += n as u64;
+            digest.update(&buf[..n]);
+            report("checking", done, length);
+        }
+        Ok::<_, anyhow::Error>((partial, length, digest))
+    })
+    .await??;
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .open(&partial.archive)
+        .await?;
+    file.seek(SeekFrom::Start(received)).await?;
+    let mut verified =
+        received == bytes && format!("{:x}", checksum.clone().finalize()) == manifest.sha256;
+    if received == bytes && !verified {
+        file.set_len(0).await?;
+        file.seek(SeekFrom::Start(0)).await?;
+        received = 0;
+        checksum = Sha256::new();
+    }
     let client = catalog::client()?;
-    let mut verified = false;
     for mirror in manifest.mirrors {
+        if verified {
+            break;
+        }
         index::cancelled(&cancel)?;
         let mut request = client.get(mirror);
         if received > 0 {
@@ -40,6 +81,12 @@ pub async fn download(
         };
         match response.status() {
             StatusCode::OK => {
+                if response
+                    .content_length()
+                    .is_some_and(|size| size != manifest.bytes)
+                {
+                    continue;
+                }
                 if received > 0 {
                     file.set_len(0).await?;
                     file.seek(SeekFrom::Start(0)).await?;
@@ -103,8 +150,15 @@ pub async fn download(
     );
     file.sync_all().await?;
     drop(file);
-    tokio::task::spawn_blocking(move || library.install(temp, &cancel, &*progress as Progress<'_>))
-        .await?
+    tokio::task::spawn_blocking(move || {
+        let stage = library.stage()?;
+        std::fs::hard_link(&partial.archive, stage.path().join("archive.zim"))
+            .context("Could not stage the completed pack in the local library")?;
+        let id = library.publish(stage, &cancel, &*progress as Progress<'_>)?;
+        partial.clear()?;
+        library.index(&id, &cancel, &*progress)
+    })
+    .await?
 }
 
 #[cfg(test)]

@@ -188,7 +188,9 @@ export const mockBackend: Backend = {
       case 'cancel_project_scan': break;
       case 'link_project_directory': case 'refresh_linked_project': case 'unlink_project': throw new Error('Use the desktop app to link folders.');
       case 'project_files': result = args.folderId === sampleProject && sampleProject ? readerPreviewFiles(sampleProject) : []; break;
-      case 'library_recent': result = copy(recentReading.get(projectId) || []); break;
+      case 'library_recent': result = (recentReading.get(projectId) || []).map(source => ({
+        ...source, ...(readerPreview('reader_progress', {projectId,kind:source.kind,sourceId:source.id}) || {}),
+      })); break;
       case 'library_remember': {
         const source = {...args.location as LearningTarget, title:String(args.title)};
         const previous = recentReading.get(projectId) || [];

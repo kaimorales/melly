@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { LearningScope } from './learning-source';
 import { backend } from './backend';
 import { Dialog } from './dialogs';
 import { ContextSelector } from './ContextSelector';
@@ -11,7 +12,7 @@ type Rates = { inputPerMillion: number; outputPerMillion: number };
 type Summary = { input: number; output: number; requests: number; missingUsage: number; reportedCost: number; estimatedCost: number; unpricedRequests: number; reportedRequests: number; estimatedRequests: number; rates: Rates | null };
 const number = (value: number) => value.toLocaleString();
 const dollars = (value: number) => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(value);
-export function ContextMeter({ draftContext, contextRevision, onLimit, onCompacting, chatId, providerId, modelId, draft, attachments, folderContext, revision, busy, onSource }: { draftContext: ContextLimit | null; contextRevision: number; onLimit: (limit: ContextLimit | null) => Promise<void>; onCompacting: (chatId: string | null) => void; chatId: string | null; providerId: string; modelId: string; draft: string; attachments: AttachmentInfo[]; folderContext: boolean; revision: number; busy: boolean; onSource: (source: Source) => void }) {
+export function ContextMeter({ draftContext, contextRevision, onLimit, onCompacting, chatId, providerId, modelId, draft, attachments, folderContext, learning, revision, busy, onSource }: { learning?: LearningScope; draftContext: ContextLimit | null; contextRevision: number; onLimit: (limit: ContextLimit | null) => Promise<void>; onCompacting: (chatId: string | null) => void; chatId: string | null; providerId: string; modelId: string; draft: string; attachments: AttachmentInfo[]; folderContext: boolean; revision: number; busy: boolean; onSource: (source: Source) => void }) {
   const [open, setOpen] = useState(false);
   const [summaryRevision, setSummaryRevision] = useState(0);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -22,10 +23,10 @@ export function ContextMeter({ draftContext, contextRevision, onLimit, onCompact
     if (busy) return;
     let current = true;
     const timer = window.setTimeout(() => {
-      void backend.invoke<Preview>('context_preview', { chatId, providerId, modelId, draft, draftContext, attachmentIds: ids ? ids.split(',') : [], folderContext }).then(value => { if (current) { setPreview(value); setError(''); } }).catch(reason => { if (current) { setPreview(null); setError(String(reason)); } });
+      void backend.invoke<Preview>('context_preview', { chatId, providerId, modelId, draft, draftContext, attachmentIds: ids ? ids.split(',') : [], folderContext, learning }).then(value => { if (current) { setPreview(value); setError(''); } }).catch(reason => { if (current) { setPreview(null); setError(String(reason)); } });
     }, 450);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [chatId, providerId, modelId, draft, ids, folderContext, revision, busy, draftContext, contextRevision, summaryRevision]);
+  }, [chatId, providerId, modelId, draft, ids, folderContext, learning, revision, busy, draftContext, contextRevision, summaryRevision]);
   const percent = preview?.capacity ? Math.min(100, Math.round(preview.estimatedTokens / preview.capacity * 100)) : null;
   return <>
     <button type="button" className={`context-meter ${percent !== null && percent >= 85 ? 'near-limit' : ''}`} aria-label="Context and tokens" title={preview ? `About ${number(preview.estimatedTokens)} context tokens${percent !== null ? ` · ${percent}%` : ''}` : 'Context and tokens'} onClick={() => setOpen(true)}>
@@ -37,6 +38,7 @@ export function ContextMeter({ draftContext, contextRevision, onLimit, onCompact
         {preview.capacity && <div className="context-bar" aria-label={`Approximately ${percent}% of context capacity`}><span style={{ width: `${percent}%` }} /></div>}
         {preview.warning && <p role="alert" className="context-omission">{preview.warning}</p>}
         {preview.omittedMessages > 0 && <p className="context-omission">{preview.omittedMessages} older {preview.omittedMessages === 1 ? 'message' : 'messages'} omitted</p>}
+        {(learning?.files || learning?.wiki || learning?.notes) && <p className="context-omission">Melly will search the selected learning sources when you send. Matching passages can increase this estimate.</p>}
         {!!preview.sources.length && <div className="context-references"><span>References</span>{preview.sources.map(source => <button key={source.id} title={source.snippet.slice(0, 150)} onClick={() => { setOpen(false); onSource(source); }}>{source.title}</button>)}</div>}
         <ContextSelector selection={preview.selection} busy={busy} onChange={onLimit} />
         {chatId && <ContextSummary key={chatId} chatId={chatId} providerId={providerId} modelId={modelId} busy={busy} onPending={onCompacting} onChanged={() => setSummaryRevision(value => value + 1)} />}

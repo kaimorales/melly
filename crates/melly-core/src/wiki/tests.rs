@@ -179,22 +179,90 @@ async fn real_catalog_download_index_and_search() {
         .filter(|e| e.bytes > 0 && e.bytes <= 35 * 1024 * 1024)
         .min_by_key(|e| e.bytes)
         .expect("Select a catalog term with an edition smaller than 35 MiB");
+    use std::{
+        sync::{Arc, Mutex},
+        time::Instant,
+    };
     eprintln!("Testing {} ({})", entry.title, entry.edition);
     let tmp = tempdir().unwrap();
-    let library = std::sync::Arc::new(WikiLibrary::new(tmp.path().join("packs")));
+    let folder = tmp.path().join("packs");
+    let library = Arc::new(WikiLibrary::new(folder.clone()));
+    let pause = CancellationToken::new();
+    let stop = pause.clone();
+    let started = Instant::now();
+    let err = download(
+        library.clone(),
+        entry.clone(),
+        pause,
+        Arc::new(move |phase, done, _| {
+            if phase == "downloading" && done >= 2 * 1024 * 1024 {
+                stop.cancel();
+            }
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("cancelled"));
+    drop(library);
+    let library = Arc::new(WikiLibrary::new(folder.clone()));
+    let paused = library.paused_downloads().unwrap().pop().unwrap();
+    assert!(paused.completed >= 2 * 1024 * 1024 && paused.completed < paused.total);
+    eprintln!(
+        "Paused with {} of {} bytes. Restarting.",
+        paused.completed, paused.total
+    );
+    let restored = catalog_entry(&paused.id).await.unwrap();
+    let previous = Mutex::new(String::new());
+    let first_offset = Arc::new(std::sync::OnceLock::new());
+    let offset = first_offset.clone();
     let pack = download(
         library.clone(),
-        entry,
+        restored,
         CancellationToken::new(),
-        std::sync::Arc::new(|_, _, _| {}),
+        Arc::new(move |phase, done, total| {
+            let mut prev = previous.lock().unwrap();
+            if *prev != phase {
+                eprintln!("{phase} at {:?} ({done}/{total})", started.elapsed());
+                *prev = phase.into();
+            }
+            if phase == "downloading" {
+                let _ = offset.set(done);
+            }
+        }),
     )
     .await
     .unwrap();
+    assert_eq!(
+        first_offset.get(),
+        Some(&paused.completed),
+        "mirror must resume the retained bytes"
+    );
+    assert!(library.paused_downloads().unwrap().is_empty());
     assert!(pack.articles > 0);
+    eprintln!(
+        "Indexed in {:?}. Archive {} B, index {} B.",
+        started.elapsed(),
+        pack.bytes,
+        std::fs::metadata(folder.join(&pack.id).join("index.sqlite3"))
+            .unwrap()
+            .len()
+    );
+    drop(library);
+    let cold = Instant::now();
+    let library = WikiLibrary::new(folder);
+    assert!(library.packs().unwrap()[0].search_ready);
+    let discovery = cold.elapsed();
+    let lookup = Instant::now();
     let results = library.references(&term, Some(&pack.id), 3).unwrap();
     assert!(!results.is_empty());
     let hit = &results[0];
+    let query_elapsed = lookup.elapsed();
+    let open = Instant::now();
     let article = library.article(&hit.pack_id, &hit.path).unwrap();
+    eprintln!(
+        "New instance: list {discovery:?}, offline evidence {query_elapsed:?}, article {:?}",
+        open.elapsed()
+    );
     assert!(
         article
             .sections
@@ -205,4 +273,57 @@ async fn real_catalog_download_index_and_search() {
         "{} articles indexed; offline citation reopened in {}.",
         pack.articles, article.title
     );
+}
+
+#[test]
+fn titles_open_and_indexing_resumes_after_restart() {
+    let temp = tempdir().unwrap();
+    let source = temp.path().join("moon.zim");
+    fixture(&source);
+    let folder = temp.path().join("library");
+    let lib = WikiLibrary::new(folder.clone());
+    let token = CancellationToken::new();
+    let err = lib
+        .import(&source, &token, &|phase, current, _| {
+            if phase == "indexing" && current == 0 {
+                let pack = lib.packs().unwrap().pop().unwrap();
+                assert!(!pack.search_ready);
+                assert_eq!(
+                    lib.search("Moo", Some(&pack.id), 2).unwrap()[0].title,
+                    "Moon"
+                );
+                assert!(lib.remove(&pack.id).is_err());
+                token.cancel();
+            }
+        })
+        .unwrap_err();
+    assert!(err.to_string().contains("cancelled"));
+    let reopened = WikiLibrary::new(folder);
+    let pack = reopened.packs().unwrap().pop().unwrap();
+    assert!(!pack.search_ready);
+    let indexed = reopened
+        .index(&pack.id, &CancellationToken::new(), &|_, _, _| {})
+        .unwrap();
+    assert!(indexed.search_ready);
+    assert_eq!(indexed.indexed_articles, indexed.articles);
+    assert_eq!(
+        reopened.references("Tycho", None, 1).unwrap()[0].section_id,
+        "Motion"
+    );
+}
+
+#[test]
+fn startup_reclaims_abandoned_imports_but_preserves_active_stages() {
+    let temp = tempdir().unwrap();
+    let base = temp.path().to_owned();
+    let library = WikiLibrary::new(base.clone());
+    let stage = library.stage().unwrap();
+    let orphan = base.join(".staging-crashed");
+    fs::create_dir(&orphan).unwrap();
+    fs::write(orphan.join("stage.lock"), []).unwrap();
+    fs::write(orphan.join("archive.zim"), [0; 32]).unwrap();
+    let reopened = WikiLibrary::new(base);
+    assert!(reopened.packs().unwrap().is_empty());
+    assert!(stage.path().exists());
+    assert!(!orphan.exists());
 }

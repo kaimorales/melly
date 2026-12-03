@@ -1,5 +1,38 @@
 use melly_core::{projects::*, storage::Store};
 #[test]
+fn library_search_opens_the_matching_text_late_in_a_long_chunk() -> anyhow::Result<()> {
+    let store = Store::memory()?;
+    let project = store.create_folder("Library")?;
+    let elsewhere = store.create_folder("Elsewhere")?;
+    let content = format!(
+        "{}The café logged an unusual spectrogram last night.",
+        "noise ".repeat(250)
+    );
+    let file = ProjectFile {
+        id: uuid::Uuid::new_v4().to_string(),
+        folder_id: project.id.clone(),
+        name: "Observations.md".into(),
+        bytes: content.len() as u64,
+        revision: "fixture".into(),
+        linked_path: None,
+    };
+    store.index_project_file(&file, &text_passages(&content, None))?;
+    let rows = store.library_passages(&project.id, "spectrogram")?;
+    assert_eq!(rows.len(), 1);
+    let hit = &rows[0];
+    assert_eq!(hit.title, file.name);
+    assert_eq!(hit.location.id, file.id);
+    assert_eq!(hit.location.locator, "lines:1-1");
+    assert!(hit.quote.contains("spectrogram") && content.contains(&hit.quote));
+    assert!(
+        store
+            .library_passages(&elsewhere.id, "spectrogram")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
 fn files_are_owned_by_existing_projects_and_survive_restart() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("test.sqlite3");
@@ -381,4 +414,41 @@ fn edited_linked_sources_keep_the_file_but_replace_its_passage_ids() {
     assert!(store.reader_passages(&other_project.id, &id).is_err());
     store.replace_linked_index(&link, &[], "ready").unwrap();
     assert!(store.project_file(&id).is_err());
+}
+
+#[test]
+fn wiki_reading_positions_survive_restart_without_a_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("progress.sqlite");
+    let store = Store::open(&path).unwrap();
+    let project = store.create_folder("Study").unwrap();
+    store
+        .save_reader_position("", "wiki", "abc", 1, "heading-global")
+        .unwrap();
+    store
+        .save_reader_position(&project.id, "wiki", "abc", 1, "heading-project")
+        .unwrap();
+    assert!(
+        store
+            .save_reader_position("", "file", "abc", 1, "")
+            .is_err()
+    );
+    drop(store);
+    let reopened = Store::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .reader_position("", "wiki", "abc")
+            .unwrap()
+            .unwrap()
+            .1,
+        "heading-global"
+    );
+    assert_eq!(
+        reopened
+            .reader_position(&project.id, "wiki", "abc")
+            .unwrap()
+            .unwrap()
+            .1,
+        "heading-project"
+    );
 }

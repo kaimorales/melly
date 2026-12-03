@@ -1,12 +1,5 @@
-export type ReaderReference = {
-  kind: 'file' | 'wiki';
-  id: string;
-  locator: string;
-  title: string;
-  quote: string;
-};
-
-export type ReaderTarget = Pick<ReaderReference, 'kind' | 'id'> & Partial<Pick<ReaderReference, 'locator' | 'title' | 'quote'>>;
+export type { LearningSource as ReaderReference, LearningTarget as ReaderTarget } from './learning-source';
+import type { LearningTarget as ReaderTarget } from './learning-source';
 
 /** Article paths can contain punctuation and Unicode. Preserve both halves without a delimiter convention. */
 export function wikiTarget(packId: string, path: string, title: string, locator = ''): ReaderTarget {
@@ -27,6 +20,7 @@ export interface PdfPageImage {
   dataUrl: string;
   width: number;
   height: number;
+  rotation?: number;
   lines: { text: string; x: number; y: number; width: number; height: number }[];
 }
 export interface FileReaderPage {
@@ -37,17 +31,26 @@ export interface FileReaderPage {
   blocks: ReaderBlock[];
   image: PdfPageImage | null;
   anchorMissing: boolean;
+  resolvedLocator?: string | null;
 }
 export interface WikiLink { label: string; path: string; fragment?: string | null }
+export interface WikiInlineLink { paragraph: number; start: number; end: number; path: string; fragment?: string | null }
 export interface WikiSection {
   id: string; heading: string; paragraphs: string[];
   links: WikiLink[];
+  inlineLinks?: WikiInlineLink[];
   images?: {path: string; alt: string}[];
 }
 export interface ReaderWiki { packId: string; path: string; title: string; sections: WikiSection[]; truncated?: boolean }
-export interface ReaderHit { page: number; locator: string; label: string; quote: string; snippet: string }
+export interface ReaderHit { page: number; locator: string; label: string; quote: string; snippet: string; paragraph?: number; matchStart?: number }
 export interface ReaderPosition { page: number; locator: string }
 export const collapseWhitespace = (text: string) => text.trim().replace(/\s+/gu, ' ');
+export function containsLocation(outer: string, inner: string): boolean {
+  if (outer === inner) return true;
+  const pattern = /^lines:(\d+)-(\d+)$/;
+  const a = pattern.exec(outer), b = pattern.exec(inner);
+  return !!a && !!b && Number(a[1]) <= Number(b[1]) && Number(a[2]) >= Number(b[2]);
+}
 export function locationLabel(locator: string): string {
   const page = /^page:(\d+)$/.exec(locator);
   if (page) return 'Page ' + page[1];
@@ -67,14 +70,38 @@ export function selectedPassage(container: HTMLElement): {quote: string; locator
   const range = selection.getRangeAt(0);
   const start = locate(range.startContainer), end = locate(range.endContainer);
   if (!start || !end || !container.contains(start) || !container.contains(end)) return null;
-  const quote = selection.toString().trim();
-  if (!quote || new TextEncoder().encode(quote).length > 8192) return null;
   let locator = start.getAttribute('data-reader-locator') || '';
   const last = end.getAttribute('data-reader-locator') || '';
-  if (locator !== last) {
-    const left = /^lines:(\d+)-\d+$/.exec(locator), right = /^lines:\d+-(\d+)$/.exec(last);
-    if (!left || !right) return null;
-    locator = 'lines:' + left[1] + '-' + right[1];
+  const left = /^lines:(\d+)-\d+$/.exec(locator), right = /^lines:(\d+)-\d+$/.exec(last);
+  if (locator !== last && (!left || !right)) return null;
+  // Between two paragraphs the DOM can contain line numbers, menus or other
+  // controls. Read only the selected source nodes; preserve breaks in PDF text.
+  const elements = start === end ? [start] : [...container.querySelectorAll('[data-reader-locator]')].filter(node => range.intersectsNode(node));
+  const clips = elements.map(node => {
+    const clip = document.createRange();
+    clip.selectNodeContents(node);
+    if (node === start) clip.setStart(range.startContainer, range.startOffset);
+    if (node === end) clip.setEnd(range.endContainer, range.endOffset);
+    return clip.toString();
+  });
+  const quote = clips.reduce((text, clip, i) => {
+    if (!i) return clip;
+    const previousEnd = /^lines:\d+-(\d+)$/.exec(elements[i - 1].getAttribute('data-reader-locator') || '');
+    const nextStart = /^lines:(\d+)-\d+$/.exec(elements[i].getAttribute('data-reader-locator') || '');
+    const samePhysicalLine = previousEnd && nextStart && previousEnd[1] === nextStart[1];
+    return text + (samePhysicalLine ? '' : '\n') + clip;
+  }, '').trim();
+  if (!quote || new TextEncoder().encode(quote).length > 8192) return null;
+  if (left && right) {
+    const before = document.createRange();
+    before.selectNodeContents(start);
+    before.setEnd(range.startContainer, range.startOffset);
+    const firstLine = Number(left[1]) + (before.toString() + (clips[0].match(/^\s*/u)?.[0] || '')).split('\n').length - 1;
+    const through = document.createRange();
+    through.selectNodeContents(end);
+    through.setEnd(range.endContainer, range.endOffset);
+    const lastLine = Number(right[1]) + through.toString().trimEnd().split('\n').length - 1;
+    locator = 'lines:' + firstLine + '-' + Math.max(firstLine, lastLine);
   }
   return {quote, locator};
 }

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
 import { FilePageBody, WikiPageBody } from './SourceReaderPage';
+import { ArticleContents, ReaderPagination } from './SourceReaderNavigation';
 import {
-  collapseWhitespace, locationLabel, selectedPassage, wikiAddress,
+  collapseWhitespace, containsLocation, locationLabel, selectedPassage, wikiAddress,
   type FileReaderPage, type ReaderBlock, type ReaderHit, type ReaderPosition, type ReaderReference, type ReaderTarget, type ReaderWiki,
 } from './reader-types';
+import { articleHits } from './reader-search';
 import './reader.css';
 
 export type { ReaderReference, ReaderTarget } from './reader-types';
@@ -35,12 +37,14 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<ReaderHit[]>([]);
   const [searched, setSearched] = useState(false);
+  const [activeHit, setActiveHit] = useState(-1);
   const [searchError, setSearchError] = useState('');
   const [searchBusy, setSearchBusy] = useState(false);
   const searchVersion = useRef(0);
   const viewport = useRef<HTMLDivElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const initial = useRef(true);
+  const remembered = useRef(false);
   const jump = useRef<{ locator: string; quote: string } | null>(null);
   const [articleVersion, setArticleVersion] = useState(0);
   const wikiCache = useRef<ReaderWiki | null>(null);
@@ -76,10 +80,8 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         if (!current) return;
         targetTitle = data.title; found = !data.anchorMissing;
         if (quote && found) {
-          const matching = data.blocks.find(b => b.locator === locator && collapseWhitespace(b.text).includes(collapseWhitespace(quote)))
-            || data.blocks.find(b => collapseWhitespace(b.text).includes(collapseWhitespace(quote)));
-          if (matching) locator = matching.locator;
-          else if (!locator && data.format === 'pdf') locator = 'page:' + data.page;
+          const matching = data.blocks.find(b => collapseWhitespace(b.text).includes(collapseWhitespace(quote)));
+          locator = data.resolvedLocator || locator || matching?.locator || (data.format === 'pdf' ? 'page:' + data.page : '');
         }
         setFile(data); setWiki(null);
         updatePosition(data.page, locator);
@@ -89,7 +91,8 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         wikiCache.current = data;
         targetTitle = data.title;
         if (quote) {
-          const matches = data.sections.filter(sec => sec.paragraphs.some(p => collapseWhitespace(p).includes(collapseWhitespace(quote))));
+          const needle = collapseWhitespace(quote);
+          const matches = data.sections.filter(sec => collapseWhitespace(sec.paragraphs.join(' ')).includes(needle));
           const match = matches.find(sec => sec.id === locator) || (matches.length === 1 ? matches[0] : undefined);
           found = !!match;
           if (match) locator = match.id;
@@ -98,6 +101,14 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         }
         setWiki(data); setFile(null);
         if (locator && found) updatePosition(1, locator);
+      }
+      if (!remembered.current) {
+        remembered.current = true;
+        void backend.invoke('library_remember', {
+          projectId: projectId || null,
+          location: { kind: source.kind, id: source.id, locator },
+          title: targetTitle,
+        }).catch(() => {});
       }
       if (found && quote && locator) setSelected({ kind: source.kind, id: source.id, title: targetTitle, locator, quote });
       if (!found && (quote || locator)) setMissing(true);
@@ -113,32 +124,40 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
     if (!pane || loading) return;
     const target = jump.current;
     if (!target) { pane.scrollTop = 0; return; }
-    const matching = [...pane.querySelectorAll<HTMLElement>('[data-reader-locator]')].filter(n => n.dataset.readerLocator === target.locator);
+    const matching = [...pane.querySelectorAll<HTMLElement>('[data-reader-locator]')].filter(n => containsLocation(n.dataset.readerLocator || '', target.locator));
     const exact = target.quote && matching.find(n => {
       const line = collapseWhitespace(n.textContent || ''), quote = collapseWhitespace(target.quote);
       return !!line && (line.includes(quote) || quote.includes(line));
     });
     const section = [...pane.querySelectorAll<HTMLElement>('[data-reader-section]')].find(n => n.dataset.readerSection === target.locator);
-    const node = exact || section || matching[0];
+    const node = pane.querySelector('[data-reader-match-active]') || exact || section || matching[0];
     if (node) node.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     else pane.scrollTop = 0;
   }, [articleVersion, loading, textMode]);
 
   useEffect(() => {
-    if (!wiki || !viewport.current || loading) return;
+    if (!viewport.current || loading || (!wiki && file?.format !== 'text')) return;
     const pane = viewport.current;
+    const selector = wiki ? '[data-reader-section]' : '[data-passage-text]';
+    const page = file?.page || 1;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    const saveVisible = () => {
+      timeout = undefined;
+      const top = pane.getBoundingClientRect().top;
+      const item = [...pane.querySelectorAll<HTMLElement>(selector)].find(n => n.getBoundingClientRect().bottom > top + 24);
+      const locator = item?.dataset.readerSection || item?.dataset.readerLocator;
+      if (locator) updatePosition(page, locator);
+    };
     const remember = () => {
-      if (timeout) clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        const top = pane.getBoundingClientRect().top;
-        const section = [...pane.querySelectorAll<HTMLElement>('[data-reader-section]')].find(n => n.getBoundingClientRect().bottom > top + 24);
-        if (section?.dataset.readerSection) updatePosition(1, section.dataset.readerSection);
-      }, 300);
+      clearTimeout(timeout);
+      timeout = setTimeout(saveVisible, 250);
     };
     pane.addEventListener('scroll', remember, { passive: true });
-    return () => { if (timeout) clearTimeout(timeout); pane.removeEventListener('scroll', remember); };
-  }, [wiki, loading, updatePosition]);
+    return () => {
+      pane.removeEventListener('scroll', remember);
+      if (timeout) { clearTimeout(timeout); saveVisible(); }
+    };
+  }, [wiki, file, loading, updatePosition]);
 
   useEffect(() => {
     if (finding) searchField.current?.focus();
@@ -155,6 +174,7 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
 
   const pick = ({ locator, text }: ReaderBlock) => {
     if (new TextEncoder().encode(text).length > 8192) { setSearchError('Select a shorter passage (up to 8 KiB).'); return; }
+    setSearchError('');
     setSelected({ kind: source.kind, id: source.id, locator, title, quote: text });
     setMissing(false);
   };
@@ -162,7 +182,33 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
     if (!viewport.current) return;
     const chosen = selectedPassage(viewport.current);
     if (chosen) pick({ locator: chosen.locator, label: '', text: chosen.quote });
+    else {
+      const current = window.getSelection();
+      if (current && !current.isCollapsed && current.anchorNode && viewport.current.contains(current.anchorNode)) {
+        setSelected(null);
+        setSearchError('Choose a passage within one section, up to 8 KiB.');
+      }
+    }
   };
+  const showHit = (index: number) => {
+    if (!hits.length) return;
+    const next = (index + hits.length) % hits.length;
+    setActiveHit(next);
+    setPlace(hits[next]);
+  };
+  useEffect(() => {
+    if (!finding || !hits.length) return;
+    const advance = (e: KeyboardEvent) => {
+      if (e.key === 'F3' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'g')) {
+        e.preventDefault();
+        const next = (activeHit + (e.shiftKey ? -1 : 1) + hits.length) % hits.length;
+        setActiveHit(next);
+        setPlace(hits[next]);
+      }
+    };
+    window.addEventListener('keydown', advance);
+    return () => window.removeEventListener('keydown', advance);
+  }, [finding, hits, activeHit]);
   const find = async () => {
     const term = collapseWhitespace(query);
     const version = ++searchVersion.current;
@@ -170,10 +216,12 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
     if (!term) return;
     setSearchBusy(true);
     try {
-      const matches = wiki ? wiki.sections.flatMap(sec => sec.paragraphs.filter(p => collapseWhitespace(p).toLowerCase().includes(term.toLowerCase())).map(p => ({
-        page: 1, locator: sec.id, label: sec.heading || 'Introduction', quote: p, snippet: p.slice(0, 180),
-      }))).slice(0, 50) : await backend.invoke<ReaderHit[]>('reader_find', { projectId, fileId: source.id, query: term });
-      if (version === searchVersion.current) { setHits(matches); setSearched(true); }
+      const matches = wiki ? articleHits(wiki, term) : await backend.invoke<ReaderHit[]>('reader_find', { projectId, fileId: source.id, query: term });
+      if (version === searchVersion.current) {
+        setHits(matches); setSearched(true);
+        setActiveHit(matches.length ? 0 : -1);
+        if (matches.length) setPlace(matches[0]);
+      }
     } catch (reason) { if (version === searchVersion.current) setSearchError(String(reason)); }
     finally { if (version === searchVersion.current) setSearchBusy(false); }
   };
@@ -194,29 +242,36 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
       </div>
     </header>
     {finding && <div className="reader-finder" role="search">
-      <form onSubmit={e => { e.preventDefault(); void find(); }}>
+      <form onSubmit={e => { e.preventDefault(); if (hits.length) showHit(activeHit + 1); else void find(); }}>
         <input aria-label="Find text in this source" placeholder="Find in this source…" ref={searchField} maxLength={150} value={query}
           onChange={e => { searchVersion.current++; setQuery(e.target.value); setSearchBusy(false); setSearched(false); setHits([]); setSearchError(''); }}
-          onKeyDown={e => { if (e.key === 'Escape') closeFind(); }} />
-        <button className="button" disabled={searchBusy || !query.trim() || loading}>Find</button>
+          onKeyDown={e => {
+            if (e.key === 'Escape') closeFind();
+            else if (e.key === 'Enter' && hits.length) {
+              e.preventDefault(); showHit(activeHit + (e.shiftKey ? -1 : 1));
+            }
+          }} />
+        {hits.length ? <div className="reader-find-navigation">
+          <span role="status" aria-live="polite">{activeHit + 1} of {hits.length}{hits.length === 50 ? '+' : ''}</span>
+          <button type="button" className="icon-button" aria-label="Previous match" onClick={() => showHit(activeHit - 1)}><Icon name="chevron" /></button>
+          <button type="button" className="icon-button" aria-label="Next match" onClick={() => showHit(activeHit + 1)}><Icon name="chevron" /></button>
+        </div> : <button className="button" disabled={searchBusy || !query.trim() || loading}>Find</button>}
         <button className="icon-button" type="button" aria-label="Close find" onClick={closeFind}><Icon name="close" /></button>
       </form>
       {searched && !hits.length && <p role="status">No matching passage.</p>}
-      {!!hits.length && <ul>{hits.map((hit, i) => <li key={i}><button onClick={() => { closeFind(); setPlace(hit); }}><strong>{hit.label}</strong>{hit.snippet}</button></li>)}</ul>}
+      {!!hits.length && <ul>{hits.map((hit, i) => <li key={i}><button aria-current={activeHit === i || undefined} onClick={() => showHit(i)}><strong>{hit.label}</strong>{hit.snippet}</button></li>)}</ul>}
     </div>}
     {searchError && <p className="reader-error" role="alert">{searchError}</p>}
     <div ref={viewport} className="reader-viewport" onPointerUp={capture} onKeyUp={capture}>
       <div className="reader-page-head"><h1>{title}</h1>
-        {file && !loading && <div className="reader-pagination">
-          <button className="icon-button" aria-label="Previous page" disabled={file.page <= 1} onClick={() => setPlace({ page: file.page - 1 })}><Icon name="chevron" /></button>
-          <span>{file.format === 'pdf' ? 'Page' : 'Part'} {file.page} of {file.pageCount}</span>
-          <button className="icon-button" aria-label="Next page" disabled={file.page >= file.pageCount} onClick={() => setPlace({ page: file.page + 1 })}><Icon name="chevron" /></button>
-        </div>}
+        {file && !loading && <ReaderPagination data={file} go={page=>setPlace({page})} />}
+        {wiki && !loading && <ArticleContents article={wiki} go={locator=>setPlace({locator})} />}
       </div>
       {loading ? <p className="reader-state" role="status">Opening source…</p> : error ? <p className="reader-error" role="alert">{error}</p> : <>
         {missing && <p className="reader-state" role="status">The saved passage is no longer at this location. Select its current text to continue.</p>}
         {file && <FilePageBody data={file} textMode={textMode} selection={selected} onSelect={pick} />}
-        {wiki && <WikiPageBody article={wiki} selection={selected} onSelect={pick} onNavigate={onNavigate} />}
+        {wiki && <WikiPageBody article={wiki} selection={selected} onSelect={pick} onNavigate={onNavigate}
+          query={finding && searched ? query : undefined} hits={hits} hit={hits[activeHit]} />}
       </>}
     </div>
     {selected && !loading && !error ? <footer className="reader-selection" aria-label="Selected passage actions">

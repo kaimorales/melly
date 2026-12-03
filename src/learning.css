@@ -10,6 +10,9 @@
 .library-search:focus-within { outline:2px solid var(--secondary); outline-offset:2px; }
 .library-search .icon { width:16px; height:16px; }
 .library-search input { min-width:0; width:100%; outline:0; border:0; color:var(--ink); background:transparent; font:inherit; font-size:14px; }
+.library-ask { margin-top:-14px; }
+.library-ask button { display:inline-flex; align-items:center; gap:6px; max-width:100%; text-align:left; overflow-wrap:anywhere; }
+.library-ask .icon { flex:none; width:14px; height:14px; }
 .library-section,.library-results { margin-block:24px; }
 .library-section h3,.library-results h3 { font-size:13px; font-weight:600; margin:12px 0 8px; color:var(--secondary); }
 .library-section-heading .text-action { font-size:12px; }

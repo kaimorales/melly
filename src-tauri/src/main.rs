@@ -666,6 +666,8 @@ fn main() {
             wiki::wiki_article,
             wiki::wiki_image,
             wiki::wiki_progress,
+            wiki::wiki_index,
+            wiki::wiki_discard_download,
             study::study_notes,
             study::study_note,
             study::study_save_note,

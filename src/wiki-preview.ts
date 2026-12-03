@@ -6,7 +6,7 @@ const entry: WikiCatalogEntry = {
   id, title: 'Astronomy · example pack', description: 'Two articles in the browser preview.',
   language: 'eng', date: '', edition: 'nopic', bytes: 8400,
 };
-const pack: WikiPack = { id, title: entry.title, language: entry.language, articles: 2, bytes: entry.bytes };
+const pack: WikiPack = { id, title: entry.title, language: entry.language, articles: 2, indexedArticles: 2, searchReady: true, bytes: entry.bytes };
 const pages = [
   { path: 'Tidal_locking', title: 'Tidal locking', sections: [{
     id: 'Synchronous_rotation', heading: 'Synchronous rotation', paragraphs: [
@@ -32,11 +32,11 @@ export async function previewWiki(command: string, args: Record<string, unknown>
     case 'wiki_import': throw new Error('Use the native Mac app to choose a .zim file.');
     case 'wiki_download': {
       if (args.id !== id) throw new Error('Unknown preview pack.');
-      if (transfer) throw new Error('Another preview transfer is running.');
-      const job: WikiProgress = { id, phase: 'downloading', completed: 0, total: 100 };
+      if (transfer && transfer.phase !== 'paused') throw new Error('Another preview transfer is running.');
+      const job: WikiProgress = { id, title: entry.title, phase: 'downloading', completed: transfer?.completed || 0, total: 100 };
       transfer = job;
       try {
-        for (const progress of [0, 35, 70, 100]) {
+        for (const progress of [job.completed, 35, 70, 100].filter(p => p >= job.completed)) {
           if (transfer !== job) throw new Error('Pack operation cancelled');
           job.completed = progress; emit?.('wiki-progress', { ...job });
           await new Promise(resolve => window.setTimeout(resolve, 120));
@@ -49,7 +49,9 @@ export async function previewWiki(command: string, args: Record<string, unknown>
         emit?.('wiki-progress', { id, phase: 'finished', completed: 0, total: 0 });
       }
     }
-    case 'wiki_cancel': if (args.id === transfer?.id) transfer = undefined; return;
+    case 'wiki_cancel': if (transfer && args.id === transfer.id) transfer = { ...transfer, phase: 'paused' }; return;
+    case 'wiki_discard_download': if (transfer?.phase === 'paused' && args.id === transfer.id) transfer = undefined; return;
+    case 'wiki_index': if (installed && args.packId === id) return pack; throw new Error('Unknown preview pack.');
     case 'wiki_remove': if (args.packId === id) installed = false; return;
     case 'wiki_search': {
       if (!installed || (args.packId && args.packId !== id)) return [];

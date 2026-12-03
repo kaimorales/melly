@@ -624,12 +624,10 @@ impl Engine {
                 ),
             ));
         }
-        let mut project_sources = if input.folder_context || scope.files {
-            let mut sources = store.project_references(&input.chat_id, &content)?;
-            if !input.folder_context {
-                sources.retain(|source| source.kind == "file");
-            }
-            sources
+        let mut project_sources = if input.folder_context {
+            store.project_references(&input.chat_id, &content)?
+        } else if scope.files {
+            store.hybrid_file_references(&input.chat_id, &content)?
         } else {
             vec![]
         };
@@ -858,7 +856,7 @@ impl Engine {
         let chat_id = turn.input.chat_id.clone();
         let cancel = turn.cancel.clone();
         emit(turn, "tool", "Reading learning sources", vec![]);
-        let mut found = tokio::task::spawn_blocking(move || {
+        let found = tokio::task::spawn_blocking(move || {
             lookup.retrieve(&chat_id, project.as_deref(), &scope, &query, &cancel)
         })
         .await??;
@@ -869,33 +867,12 @@ impl Engine {
                 "The selected passage is no longer available. Reopen its source to select it again."
             );
         }
-        let mut ranked = Vec::new();
-        // Leave room for both the library and the project in the smallest local context.
-        let ordinary = std::mem::take(&mut turn.project_sources);
-        let mut ordinary = ordinary.into_iter();
-        let mut learning = found.drain(..);
-        loop {
-            let a = learning.next();
-            let b = ordinary.next();
-            if a.is_none() && b.is_none() {
-                break;
-            }
-            for source in [a, b].into_iter().flatten() {
-                if !ranked.iter().any(|s: &Source| s.id == source.id) {
-                    ranked.push(source);
-                }
-            }
-        }
-        let local = turn.connection.provider_id == "ollama-local";
-        ranked.truncate(if local { 5 } else { 10 });
-        for source in &mut ranked {
-            source.snippet = source
-                .snippet
-                .chars()
-                .take(if local { 600 } else { 1800 })
-                .collect();
-        }
-        turn.project_sources = ranked;
+        turn.project_sources = crate::learning::rank_sources(
+            found,
+            std::mem::take(&mut turn.project_sources),
+            turn.learning_scope.passage.is_some(),
+            turn.connection.provider_id == "ollama-local",
+        );
         Ok(())
     }
 
@@ -916,14 +893,12 @@ impl Engine {
             .await??;
             ensure!(!turn.cancel.is_cancelled(), "Request cancelled");
             if refreshed {
-                let mut fresh = self
-                    .store
-                    .lock()
-                    .unwrap()
-                    .project_references(&turn.input.chat_id, &turn.project_query)?;
-                if !turn.input.folder_context {
-                    fresh.retain(|source| source.kind == "file");
-                }
+                let store = self.store.lock().unwrap();
+                let fresh = if turn.input.folder_context {
+                    store.project_references(&turn.input.chat_id, &turn.project_query)?
+                } else {
+                    store.hybrid_file_references(&turn.input.chat_id, &turn.project_query)?
+                };
                 turn.project_sources.retain(|source| source.kind != "file");
                 append_sources(&mut turn.project_sources, &fresh);
                 if turn.connection.provider_id == "ollama-local" {
@@ -1013,6 +988,12 @@ impl Engine {
                 &mut turn.request.messages,
                 "No matching learning sources available for this question",
                 json!([]),
+            )?;
+            bound_history(
+                &mut turn.request.messages,
+                &turn.request.system_prompt,
+                turn.context,
+                turn.connection.provider_id == "ollama-local",
             )?;
         }
         Ok(())
@@ -1501,6 +1482,7 @@ pub struct ContextPreviewRequest<'a> {
     pub draft: &'a str,
     pub attachment_ids: &'a [String],
     pub folder_context: bool,
+    pub learning: Option<&'a crate::learning::LearningScope>,
     pub draft_context: Option<crate::context::ContextLimit>,
 }
 
@@ -1516,6 +1498,7 @@ impl Engine {
             draft,
             attachment_ids,
             folder_context,
+            learning,
             draft_context,
         } = request;
         ensure!(
@@ -1585,11 +1568,21 @@ impl Engine {
             }
             sources.extend(earlier);
         }
+        if let Some(selected) = learning.and_then(|scope| scope.passage.as_ref()) {
+            sources.insert(0, selected.clone().into_source()?);
+        }
         if !sources.is_empty() && !draft.trim().is_empty() {
             add_reference(
                 &mut messages,
-                "Project files and past chats selected by Melly",
-                json!(sources),
+                "Context preview",
+                json!(
+                    sources
+                        .iter()
+                        .map(
+                            |s| json!({"id":s.id,"kind":s.kind,"title":s.title,"snippet":s.snippet})
+                        )
+                        .collect::<Vec<_>>()
+                ),
             )?;
         }
         let system = format!(

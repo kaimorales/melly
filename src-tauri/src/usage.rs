@@ -43,6 +43,7 @@ pub async fn context_preview(
     draft: String,
     attachment_ids: Vec<String>,
     folder_context: bool,
+    learning: Option<melly_core::learning::LearningScope>,
     draft_context: Option<melly_core::context::ContextLimit>,
 ) -> Reply<ContextPreview> {
     let engine = s.engine.clone();
@@ -55,6 +56,7 @@ pub async fn context_preview(
                 draft: &draft,
                 attachment_ids: &attachment_ids,
                 folder_context,
+                learning: learning.as_ref(),
                 draft_context,
             })
             .map_err(error)

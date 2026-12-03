@@ -1,9 +1,9 @@
 import './learning-controls.css';
 import { lazy, Suspense } from 'react';
 import { useLibraryNavigation } from './useLibraryNavigation';
-import { LearningSourceButton, SelectedPassage } from './LearningSources';
+import { LearningSourceButton, LearningScopeSummary, SelectedPassage } from './LearningSources';
 import type { LibraryPage } from './learning-navigation';
-import type { LearningSource, LearningTarget } from './learning-source';
+import type { LearningScope, LearningTarget } from './learning-source';
 import { ResponseReferences } from './ResponseReferences';
 import { useComposerDraft } from './useComposerDraft';
 import { useConversationScroll } from './useConversationScroll';
@@ -436,11 +436,11 @@ export default function App() {
     requestAnimationFrame(() => textarea.current?.focus());
     return chat;
   };
-  const askAbout = async (passage: LearningSource, question?: string) => {
+  const askAbout = async (scope: LearningScope, question?: string) => {
     const projectId = library.current.projectId;
     const sameChat = selectedChat && selectedChat.folderId === projectId && !running.has(selectedChat.id);
     const chat = sameChat ? selectedChat : await createChat(projectId);
-    await composer.setLearningFor(chat.id, {passage}, question);
+    await composer.setLearningFor(chat.id, scope, question);
     selectChat(chat);
     requestAnimationFrame(() => textarea.current?.focus());
   };
@@ -627,7 +627,7 @@ export default function App() {
       {view === 'library' ? <Suspense fallback={<div className="loading-state">Opening library…</div>}>
         <LearningWorkspace current={library.current} folders={data.folders} revision={libraryRevision} onBack={() => library.back(setView)} onVisit={library.visit} onReplace={library.replace}
           onProject={library.project} onFiles={setProjectFiles} onCreate={() => setNameAction({kind:'new-folder'})}
-          onAsk={(passage,question) => { void askAbout(passage,question).catch(reason => setNotice(errorText(reason))); }} />
+          onChat={(scope,question) => { void askAbout(scope,question).catch(reason => setNotice(errorText(reason))); }} />
       </Suspense> : view === 'settings' ? <SettingsView onPacks={() => openLibrary(selectedFolder?.id || null, {screen:'packs'})} data={data} theme={theme} onSettings={saveSettings} refresh={refresh} onSeed={seed} report={setNotice} /> : <>
         <div className="conversation-scroll" ref={scroll} onScroll={conversation.onScroll} onWheel={event => { if (event.deltaY < 0) conversation.pause(); }} onClickCapture={conversation.onInteract} onKeyDown={event => { if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) conversation.pause(); }}>
           <div ref={conversation.content} className={`conversation-content ${!items.length && !loading ? 'is-empty' : ''}`}>
@@ -643,6 +643,7 @@ export default function App() {
           {draggingFiles && <div className="file-drop-overlay" aria-hidden="true"><Icon name="plus" /><span>Add files to this conversation</span><small>Shared when you send</small></div>}
           {selectedFolder && folderContext && <div className="folder-consent"><span>Project files and matching chats may be sent to {provider ? providerName(provider) : 'the selected provider'}.</span></div>}
           {!selectedFolder && explicitFolder && <div className="folder-consent"><Icon name="folder" /><span>Move this chat into a project to use its files and other chats.</span></div>}
+          {composer.learning && <LearningScopeSummary scope={composer.learning} provider={provider && providerName(provider)} />}
           {editing && <div className="editing-note"><span>Editing in a new branch</span><button onClick={() => { clearAttachment(); setEditing(null); setDraft(''); }}>Cancel</button></div>}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             {composer.learning?.passage && <SelectedPassage source={composer.learning.passage} disabled={starting} onOpen={() => openLibrary(selectedFolder?.id || null, {screen:'reader',source:composer.learning!.passage!})} onRemove={() => composer.setLearning(old => ({...old,passage:null}))} />}
@@ -666,7 +667,7 @@ export default function App() {
                 <span className="provider-divider" aria-hidden="true" />
                 <button ref={modelButton} type="button" className="model-picker-trigger" aria-label="Choose model" title="Choose model" aria-expanded={picker === 'models'} aria-haspopup="listbox" onClick={() => setPicker(picker === 'models' ? null : 'models')}><span className="model-name">{displayModel}</span><span className="divider" /><span className="route">{routeLabel(provider)}</span><Icon name="down" /></button>
               </div> : <button ref={providerButton} type="button" className="button" onClick={() => { if (connectedProviders.length) setPicker('providers'); else setView('settings'); }}>{connectedProviders.length ? 'Choose provider' : 'Connect provider'}</button>}
-              {provider && <ContextMeter onCompacting={setCompactingChat} draftContext={draftContext} contextRevision={contextRevision} onLimit={chooseContext} chatId={selectedId} providerId={provider.id} modelId={model} draft={draft} attachments={attachments} folderContext={folderContext} revision={selectedChat?.updatedAt || 0} busy={activeRun || starting || pickingAttachment || compactingChat !== null} onSource={value => { void source(value).catch(reason => setNotice(errorText(reason))); }} />}
+              {provider && <ContextMeter learning={composer.learning} onCompacting={setCompactingChat} draftContext={draftContext} contextRevision={contextRevision} onLimit={chooseContext} chatId={selectedId} providerId={provider.id} modelId={model} draft={draft} attachments={attachments} folderContext={folderContext} revision={selectedChat?.updatedAt || 0} busy={activeRun || starting || pickingAttachment || compactingChat !== null} onSource={value => { void source(value).catch(reason => setNotice(errorText(reason))); }} />}
               {activeRun ? <button type="button" className="round-control stop" aria-label="Stop response" title="Stop response" onClick={() => { if (selectedId) void backend.invoke('stop_chat', { chatId: selectedId }).catch((reason) => setNotice(errorText(reason))); }}><span className="stop-square" /></button> : <button type="submit" className="round-control send" aria-label="Send message" disabled={!composer.ready || !draft.trim() || starting || compactingChat !== null || pickingAttachment || !sendAvailable}><Icon name="up" /></button>}
             </div>
           </form>

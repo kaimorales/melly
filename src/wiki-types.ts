@@ -4,6 +4,8 @@ export interface WikiPack {
   language: string;
   bytes: number;
   articles: number;
+  searchReady: boolean;
+  indexedArticles: number;
 }
 export interface WikiHit { packId: string; path: string; title: string; snippet: string }
 export interface WikiCatalogEntry {
@@ -15,7 +17,7 @@ export interface WikiCatalogEntry {
   edition: string;
   bytes: number;
 }
-export interface WikiProgress { id: string; phase: string; completed: number; total: number }
+export interface WikiProgress { title?: string; id: string; phase: string; completed: number; total: number }
 
 export function wikiSize(bytes: number) {
   if (!bytes) return 'Size unavailable';

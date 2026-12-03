@@ -129,6 +129,42 @@ impl crate::storage::Store {
     }
 }
 
+/// Interleave source kinds so that a full archive result page cannot crowd out the
+/// learner's notes. The explicitly selected passage stays intact and first.
+pub(crate) fn rank_sources(
+    mut library: Vec<crate::models::Source>,
+    project: Vec<crate::models::Source>,
+    has_selection: bool,
+    local: bool,
+) -> Vec<crate::models::Source> {
+    let mut result = Vec::new();
+    if has_selection && !library.is_empty() {
+        result.push(library.remove(0));
+    }
+    let (notes, articles): (Vec<_>, Vec<_>) = library.into_iter().partition(|s| s.kind == "study");
+    let mut groups = [articles.into_iter(), project.into_iter(), notes.into_iter()];
+    let limit = if local { 5 } else { 10 };
+    let snippet_limit = if local { 600 } else { 1800 };
+    loop {
+        let mut finished = true;
+        for group in &mut groups {
+            if let Some(mut source) = group.next() {
+                finished = false;
+                if !result.iter().any(|s| s.id == source.id) {
+                    source.snippet = source.snippet.chars().take(snippet_limit).collect();
+                    result.push(source);
+                    if result.len() == limit {
+                        return result;
+                    }
+                }
+            }
+        }
+        if finished {
+            return result;
+        }
+    }
+}
+
 /// Implemented by the desktop's local readers. Called on a blocking worker,
 /// with project identity obtained from the active chat and no model-supplied path.
 pub trait LearningLookup: Send + Sync {

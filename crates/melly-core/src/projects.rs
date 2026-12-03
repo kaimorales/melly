@@ -60,12 +60,9 @@ pub fn project_directory(root: &Path, folder_id: &str) -> Result<PathBuf> {
 
 impl Store {
     pub(crate) fn initialize_projects(&self) -> Result<()> {
+        self.initialize_reader_positions()?;
         self.conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS reader_positions(
-                project_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
-                kind TEXT NOT NULL, source_id TEXT NOT NULL, page INTEGER NOT NULL, locator TEXT NOT NULL, viewed INTEGER NOT NULL,
-                PRIMARY KEY(project_id,kind,source_id));
-             CREATE TABLE IF NOT EXISTS project_links(folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,path TEXT NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,status TEXT NOT NULL);
+            "CREATE TABLE IF NOT EXISTS project_links(folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,path TEXT NOT NULL,device INTEGER NOT NULL,inode INTEGER NOT NULL,status TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS file_edit_scopes(message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,device INTEGER NOT NULL,inode INTEGER NOT NULL,applied INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS file_edit_diffs(message_id TEXT PRIMARY KEY REFERENCES file_edit_scopes(message_id) ON DELETE CASCADE, diff TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS coding_activity(id INTEGER PRIMARY KEY,message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,result TEXT NOT NULL);
@@ -316,6 +313,46 @@ impl Store {
             })?
             .collect::<rusqlite::Result<_>>()?)
     }
+    /// Retrieve the matching window in each chunk, in one query. FTS inserts no
+    /// highlighting markup so the quote can be reopened against the source text.
+    pub fn library_passages(
+        &self,
+        folder: &str,
+        query: &str,
+    ) -> Result<Vec<crate::learning::ReadingSelection>> {
+        use crate::learning::{ReadingKind, ReadingLocation, ReadingSelection};
+        self.ensure_active_project(folder)?;
+        let terms = crate::storage::fts_query(query);
+        if terms.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut statement = self.conn.prepare(
+            "SELECT f.id,f.name,c.page,c.first_line,c.last_line,snippet(project_chunks_fts,0,'','','',32)
+             FROM project_chunks_fts JOIN project_chunks c ON c.rowid=project_chunks_fts.rowid
+             JOIN project_files f ON f.id=c.file_id WHERE project_chunks_fts MATCH ?1 AND f.folder_id=?2
+             ORDER BY bm25(project_chunks_fts),c.rowid LIMIT 5")?;
+        Ok(statement
+            .query_map(params![terms, folder], |row| {
+                let page: Option<u32> = row.get(2)?;
+                let first: u32 = row.get(3)?;
+                let last: u32 = row.get(4)?;
+                let quote: String = row.get(5)?;
+                Ok(ReadingSelection {
+                    location: ReadingLocation {
+                        kind: ReadingKind::File,
+                        id: row.get(0)?,
+                        locator: page.map_or_else(
+                            || format!("lines:{first}-{last}"),
+                            |p| format!("page:{p}"),
+                        ),
+                    },
+                    title: row.get(1)?,
+                    quote: quote.trim().chars().take(1000).collect(),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn file_source(&self, source_id: &str) -> Result<FileSource> {
         let id = source_id
             .strip_prefix("file:")

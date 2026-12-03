@@ -102,6 +102,10 @@ pub(super) async fn metadata_xml(url: Url) -> Result<String> {
         .await?
         .error_for_status()?;
     ensure!(
+        response.status().is_success(),
+        "Kiwix returned an unsupported catalog redirect"
+    );
+    ensure!(
         response.content_length().unwrap_or(0) <= 4 * 1024 * 1024,
         "Catalog response is too large"
     );
@@ -117,9 +121,36 @@ pub(super) async fn metadata_xml(url: Url) -> Result<String> {
     }
     Ok(String::from_utf8(body)?)
 }
+fn standalone_entry(xml: &str) -> Result<Vec<CatalogEntry>> {
+    // Kiwix returns the entry as a fragment. Its dc:* and opds:* names inherit the feed declarations.
+    let raw = xml.trim_start();
+    let body = if raw.starts_with("<?xml ") {
+        raw.split_once("?>")
+            .context("Incomplete XML declaration")?
+            .1
+    } else {
+        raw
+    };
+    catalog(&format!(
+        r#"<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:opds="https://specs.opds.io/opds-1.2">{body}</feed>"#
+    ))
+}
+
+pub async fn catalog_entry(id: &str) -> Result<CatalogEntry> {
+    let uuid = Uuid::parse_str(id)?;
+    ensure!(uuid.to_string() == id, "Invalid catalog identity");
+    let url = Url::parse(&format!(
+        "https://opds.library.kiwix.org/catalog/v2/entry/{uuid}"
+    ))?;
+    standalone_entry(&metadata_xml(url).await?)?
+        .into_iter()
+        .find(|entry| entry.id == id)
+        .context("This edition is no longer available in the Kiwix catalog")
+}
+
 pub async fn search_catalog(query: &str) -> Result<Vec<CatalogEntry>> {
     ensure!(query.len() <= 256, "Catalog search is too long");
-    let mut url = Url::parse("https://library.kiwix.org/catalog/v2/entries")?;
+    let mut url = Url::parse("https://opds.library.kiwix.org/catalog/v2/entries")?;
     {
         let mut params = url.query_pairs_mut();
         params
@@ -206,6 +237,11 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+    #[test]
+    fn restores_namespaces_used_by_the_standalone_catalog_fragment() {
+        let entry = r#"<?xml version="1.0"?><entry><id>urn:uuid:c257ef3f-a2a8-752d-ccce-745fd2bad7b7</id><dc:issued>2026-01</dc:issued><link type="application/x-zim" href="https://download.kiwix.org/zim/wikipedia/sample.zim.meta4"/></entry>"#;
+        assert_eq!(standalone_entry(entry).unwrap().len(), 1);
     }
     #[test]
     fn manifest_requires_a_checksum_and_matching_filename() {
