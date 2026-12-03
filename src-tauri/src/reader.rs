@@ -30,6 +30,7 @@ pub struct ReaderPage {
     blocks: Vec<ReaderBlock>,
     image: Option<pdf::PageImage>,
     anchor_missing: bool,
+    resolved_locator: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -163,16 +164,47 @@ impl Snapshot {
         }
     }
 
-    // An old citation can lose its original lines after a source edit.
-    // Relocate only when exactly one indexed passage still contains the quote.
-    fn relocate(&self, quote: &str) -> Option<u32> {
-        let mut hits = self
+    fn relocate(&self, quote: &str) -> Option<(u32, String)> {
+        if self.format == "pdf" {
+            let mut page_match = None;
+            let mut pages = std::collections::BTreeMap::<u32, String>::new();
+            for p in &self.passages {
+                pages.entry(p.page?).or_default().push_str(&p.text);
+            }
+            for (page, text) in pages {
+                for _ in normalized(&text).match_indices(quote) {
+                    if page_match.is_some() {
+                        return None;
+                    }
+                    page_match = Some((page, format!("page:{page}")));
+                }
+            }
+            return page_match;
+        }
+        let text = if self.format == "text" {
+            std::borrow::Cow::Borrowed(std::str::from_utf8(&self.bytes).ok()?)
+        } else {
+            std::borrow::Cow::Owned(self.indexed_lines(1, u32::MAX))
+        };
+        let (first, last) = unique_quote_lines(&text, quote)?;
+        let location = Location::Lines(first, last);
+        let page = self.position(&location)?;
+        Some((page, format!("lines:{first}-{last}")))
+    }
+    fn indexed_lines(&self, first: u32, last: u32) -> String {
+        let mut text = String::new();
+        for p in self
             .passages
             .iter()
-            .enumerate()
-            .filter(|(_, p)| quote_in(&p.text, quote));
-        let (idx, p) = hits.next()?;
-        hits.next().is_none().then(|| self.page_for(idx, p))
+            .filter(|p| p.first_line <= last && p.last_line >= first)
+        {
+            for (i, line) in p.text.split_inclusive('\n').enumerate() {
+                if (first..=last).contains(&(p.first_line + i as u32)) {
+                    text.push_str(line);
+                }
+            }
+        }
+        text
     }
     fn blocks(&self, page: u32) -> Vec<ReaderBlock> {
         self.passages
@@ -199,15 +231,46 @@ impl Snapshot {
                     .collect::<Vec<_>>()
                     .join("\n"))
             }
-            Location::Lines(first, last) if self.format == "ocr" => Ok(self
-                .passages
-                .iter()
-                .filter(|p| p.first_line <= *last && p.last_line >= *first)
-                .map(|p| p.text.as_str())
-                .collect()),
+            Location::Lines(first, last) if self.format == "ocr" => {
+                Ok(self.indexed_lines(*first, *last))
+            }
             _ => anyhow::bail!("The saved location does not belong to this type of file"),
         }
     }
+}
+
+/// Preserve line numbers while matching quotes copied across rendered soft wraps.
+fn unique_quote_lines(text: &str, quote: &str) -> Option<(u32, u32)> {
+    let mut flat = String::with_capacity(text.len());
+    let mut starts = Vec::new();
+    let mut line = 1u32;
+    let mut recorded = 0;
+    let mut gap = false;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            gap = !flat.is_empty();
+            if c == '\n' {
+                line += 1;
+            }
+        } else {
+            if gap {
+                flat.push(' ');
+                gap = false;
+            }
+            if recorded != line {
+                starts.push((flat.len(), line));
+                recorded = line;
+            }
+            flat.push(c);
+        }
+    }
+    let mut matches = flat.match_indices(quote);
+    let (start, matched) = matches.next()?;
+    if matches.next().is_some() || matched.is_empty() {
+        return None;
+    }
+    let line_at = |offset| starts[starts.partition_point(|(at, _)| *at <= offset) - 1].1;
+    Some((line_at(start), line_at(start + matched.len() - 1)))
 }
 
 fn blocks(p: &FilePassage) -> Vec<ReaderBlock> {
@@ -289,26 +352,40 @@ fn select_page(
     requested: Option<u32>,
     locator: Option<&str>,
     quote: Option<&str>,
-) -> (u32, bool) {
+) -> (u32, bool, Option<String>) {
     let location = locator.and_then(Location::parse);
     let anchored = location.as_ref().and_then(|l| doc.position(l));
-    let quote = quote.map(normalized).filter(|q| !q.is_empty());
-    let mut page = requested.or(anchored).unwrap_or(1).max(1);
-    let mut missing = false;
-    if let Some(q) = quote {
-        let valid = location
-            .as_ref()
-            .and_then(|l| doc.scoped_text(l).ok())
-            .is_some_and(|text| quote_in(&text, &q));
-        if !valid {
-            if let Some(found) = doc.relocate(&q) {
-                page = found;
-            } else {
-                missing = true;
-            }
-        }
+    let initial = requested.or(anchored).unwrap_or(1).max(1);
+    let Some(quote) = quote.map(normalized).filter(|q| !q.is_empty()) else {
+        return (initial, false, None);
+    };
+    if let Some(location) = location
+        && doc
+            .scoped_text(&location)
+            .is_ok_and(|text| quote_in(&text, &quote))
+    {
+        let exact_page = doc
+            .passages
+            .iter()
+            .enumerate()
+            .find(|(_, p)| {
+                let in_scope = match location {
+                    Location::Page(n) => p.page == Some(n),
+                    Location::Lines(first, last) => p.first_line <= last && p.last_line >= first,
+                };
+                in_scope && quote_in(&p.text, &quote)
+            })
+            .map(|(idx, p)| doc.page_for(idx, p));
+        return (
+            exact_page.unwrap_or(initial),
+            false,
+            locator.map(str::to_owned),
+        );
     }
-    (page, missing)
+    match doc.relocate(&quote) {
+        Some((page, anchor)) => (page, false, Some(anchor)),
+        None => (initial, true, None),
+    }
 }
 
 #[tauri::command]
@@ -327,7 +404,8 @@ pub async fn reader_file_page(
             "Selected text is too long"
         );
         let doc = load(&store, &project_id, &file_id)?;
-        let (page, missing) = select_page(&doc, page, locator.as_deref(), quote.as_deref());
+        let (page, missing, resolved_locator) =
+            select_page(&doc, page, locator.as_deref(), quote.as_deref());
         let (count, image) = if doc.format == "pdf" {
             let (count, image) = pdf::render(&doc.bytes, page)?;
             (count, Some(image))
@@ -347,6 +425,7 @@ pub async fn reader_file_page(
             blocks,
             image,
             anchor_missing: missing,
+            resolved_locator,
         })
     })
     .await
@@ -441,11 +520,11 @@ mod tests {
         assert_eq!(blocks[1].locator, "lines:4-4");
         assert_eq!(
             select_page(&doc, None, Some("lines:1-2"), Some(quote)),
-            (1, false)
+            (1, false, Some("lines:4-4".into()))
         );
         assert_eq!(
             select_page(&doc, None, Some("lines:1-2"), Some("Missing fact")),
-            (1, true)
+            (1, true, None)
         );
         std::fs::write(root.join("observations.md"), "Replaced.").unwrap();
         assert!(resolve_passage(&store, &project.id, &id, "lines:4-4", quote).is_err());
