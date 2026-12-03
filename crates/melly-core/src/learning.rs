@@ -165,6 +165,47 @@ pub(crate) fn rank_sources(
     }
 }
 
+#[cfg(test)]
+mod ranking_tests {
+    use super::rank_sources;
+    use crate::models::Source;
+
+    #[test]
+    fn a_small_context_gets_an_exact_selection_and_each_requested_source_kind() {
+        let make = |id: &str, kind: &str| Source {
+            id: id.into(),
+            kind: kind.into(),
+            snippet: "évidence ".repeat(240),
+            ..Default::default()
+        };
+        let chosen = make("chosen", "reading");
+        let sources = rank_sources(
+            vec![
+                chosen.clone(),
+                make("wiki-1", "reading"),
+                make("wiki-2", "reading"),
+                make("wiki-3", "reading"),
+                make("note", "study"),
+            ],
+            vec![chosen.clone(), make("file", "file")],
+            true,
+            true,
+        );
+        assert_eq!(sources.len(), 5);
+        assert_eq!(sources[0].snippet, chosen.snippet);
+        assert_eq!(sources.iter().filter(|s| s.id == "chosen").count(), 1);
+        assert!(
+            sources.iter().any(|s| s.kind == "study") && sources.iter().any(|s| s.kind == "file")
+        );
+        assert!(
+            sources
+                .iter()
+                .skip(1)
+                .all(|s| s.snippet.chars().count() <= 600)
+        );
+    }
+}
+
 /// Implemented by the desktop's local readers. Called on a blocking worker,
 /// with project identity obtained from the active chat and no model-supplied path.
 pub trait LearningLookup: Send + Sync {
