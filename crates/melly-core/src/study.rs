@@ -124,3 +124,20 @@ fn bounded(value: &str, limit: usize, label: &str) -> anyhow::Result<()> {
 }
 mod search;
 mod links;
+mod practice;
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DueQuestion {
+    pub id: String,
+    pub question: String,
+    pub version: i64,
+    pub due_at: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttemptDraft {
+    pub answer: String,
+    pub used_hint: bool,
+}

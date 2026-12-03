@@ -55,3 +55,7 @@ CREATE TRIGGER IF NOT EXISTS study_notes_au AFTER UPDATE OF body,question ON stu
     INSERT INTO study_notes_fts(rowid,body,question,source_title,source_quote)
         VALUES(new.rowid,new.body,new.question,new.source_title,new.source_quote);
 END;
+CREATE TABLE IF NOT EXISTS study_attempt_drafts (
+    note_id TEXT PRIMARY KEY REFERENCES study_notes(id) ON DELETE CASCADE,
+    question TEXT NOT NULL, answer TEXT NOT NULL, used_hint INTEGER NOT NULL
+);
