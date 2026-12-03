@@ -1,10 +1,11 @@
 //! Offline reference archives owned by the user's local Melly profile.
 mod archive;
 mod download;
+mod partial;
 pub use download::download;
 
 mod catalog;
-pub use catalog::{CatalogEntry, search_catalog};
+pub use catalog::{CatalogEntry, catalog_entry, search_catalog};
 
 mod library;
 pub use library::WikiLibrary;
@@ -25,6 +26,10 @@ pub struct WikiPack {
     pub language: String,
     pub bytes: u64,
     pub articles: u64,
+    #[serde(default)]
+    pub search_ready: bool,
+    #[serde(default)]
+    pub indexed_articles: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -80,6 +85,8 @@ pub struct WikiImage {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct WikiProgress {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub id: String,
     pub phase: String,
     pub completed: u64,

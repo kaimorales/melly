@@ -206,3 +206,40 @@ async fn real_catalog_download_index_and_search() {
         pack.articles, article.title
     );
 }
+
+#[test]
+fn titles_open_and_indexing_resumes_after_restart() {
+    let temp = tempdir().unwrap();
+    let source = temp.path().join("moon.zim");
+    fixture(&source);
+    let folder = temp.path().join("library");
+    let lib = WikiLibrary::new(folder.clone());
+    let token = CancellationToken::new();
+    let err = lib
+        .import(&source, &token, &|phase, current, _| {
+            if phase == "indexing" && current == 0 {
+                let pack = lib.packs().unwrap().pop().unwrap();
+                assert!(!pack.search_ready);
+                assert_eq!(
+                    lib.search("Moo", Some(&pack.id), 2).unwrap()[0].title,
+                    "Moon"
+                );
+                assert!(lib.remove(&pack.id).is_err());
+                token.cancel();
+            }
+        })
+        .unwrap_err();
+    assert!(err.to_string().contains("cancelled"));
+    let reopened = WikiLibrary::new(folder);
+    let pack = reopened.packs().unwrap().pop().unwrap();
+    assert!(!pack.search_ready);
+    let indexed = reopened
+        .index(&pack.id, &CancellationToken::new(), &|_, _, _| {})
+        .unwrap();
+    assert!(indexed.search_ready);
+    assert_eq!(indexed.indexed_articles, indexed.articles);
+    assert_eq!(
+        reopened.references("Tycho", None, 1).unwrap()[0].section_id,
+        "Motion"
+    );
+}
