@@ -15,7 +15,7 @@ pub async fn download(
     library: Arc<WikiLibrary>,
     entry: CatalogEntry,
     cancel: CancellationToken,
-    progress: Arc<dyn Fn(&str, u64, u64) + Send + Sync>,
+    progress: Arc<super::ProgressCallback>,
 ) -> Result<WikiPack> {
     let xml = tokio::select! {
         _=cancel.cancelled()=>bail!("Pack operation cancelled"),
