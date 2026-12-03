@@ -11,9 +11,11 @@ test.beforeEach(async ({page}) => {
         const history=JSON.parse(sessionStorage.getItem('reader-history') || '[]');
         history.push(args);sessionStorage.setItem('reader-history',JSON.stringify(history));return;
       }
+      if(command==='wiki_article' && args.path==='Absent') throw new Error('The article is unavailable in this edition');
       if(command==='wiki_article') return {packId:args.packId,path:args.path,title:args.path==='Moon'?'Moon':'Tidal locking',
         sections:[{id:'rotation',heading:'Rotation',paragraphs:['The Moon spins once per orbit.','Its day and its orbit have similar periods.'],
-          links:args.path==='Moon'?[]:[{label:'Moon',path:'Moon',fragment:'rotation'}],images:[]},
+          links:args.path==='Moon'?[]:[{label:'Moon',path:'Moon',fragment:'rotation'},{label:'Absent page',path:'Absent'}],images:[],
+          inlineLinks:args.path==='Moon'?[]:[{paragraph:0,start:4,end:8,path:'Moon',fragment:'rotation'}]},
           {id:'observations',heading:'Observations',paragraphs:['Tycho stays visible from Earth.'],links:[]}]};
       return readerPreview(command,args);
     }};
@@ -61,12 +63,12 @@ test('navigates internal article links and goes back to the preceding article',a
   await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.getByRole('button',{name:'Open wiki'}).click();
   await expect(page.getByRole('heading',{name:'Tidal locking'})).toBeVisible();
-  await page.getByText('Links in this section').click();
-  await page.getByRole('button',{name:'Moon',exact:true}).click();
+  await page.getByRole('link',{name:'Moon',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Moon',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Back',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Tidal locking'})).toBeVisible();
-  await page.getByText('The Moon spins once per orbit.').click();
+  await page.getByRole('button',{name:'Select passage in Rotation'}).first().focus();
+  await page.keyboard.press('Enter');
   await page.getByRole('button',{name:'Try it myself'}).click();
   const captured=JSON.parse((await page.getByLabel('Captured source').textContent())!);
   expect(captured.action).toBe('Practice');
@@ -110,4 +112,33 @@ test('jumps by keyboard, records a source once, and remembers globally opened ar
     {projectId:'synthetic-project',title:'Tracking lunar craters.pdf', location:{kind:'file',id:'demo-orbit-paper'}},
     {projectId:null,title:'Tidal locking',location:{kind:'wiki',id:JSON.stringify(['example','Tidal_locking'])}},
   ]);
+});
+
+test('cycles each matching article occurrence with the keyboard and restores an inline passage', async ({page}) => {
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByRole('button',{name:'Open wiki'}).click();
+  await page.keyboard.press('Control+f');
+  const input = page.getByRole('textbox',{name:'Find text in this source'});
+  await input.fill('orbit'); await input.press('Enter');
+  await expect(page.getByRole('status')).toHaveText('1 of 2');
+  await expect(page.locator('mark[data-reader-match-active]')).toHaveText('orbit');
+  await input.press('Enter'); await expect(page.getByRole('status')).toHaveText('2 of 2');
+  await page.keyboard.press('Shift+F3'); await expect(page.getByRole('status')).toHaveText('1 of 2');
+  await input.fill('Moon'); await input.press('Enter');
+  await expect(page.getByRole('link',{name:'Moon'}).locator('mark')).toHaveText('Moon');
+  await page.getByRole('button',{name:'Add note'}).click();
+  await page.getByRole('button',{name:'Reopen selection'}).click();
+  await expect(page.getByRole('button',{name:'Try it myself'})).toBeVisible();
+});
+
+test('returns from an unavailable offline link without registering a failed read', async ({page}) => {
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByRole('button',{name:'Open wiki'}).click();
+  await page.getByText('Links in this section').click();
+  await page.getByRole('button',{name:'Absent page'}).click();
+  await expect(page.getByRole('alert')).toContainText('unavailable in this edition');
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Tidal locking'})).toBeVisible();
+  const history = await page.evaluate(() => JSON.parse(sessionStorage.getItem('reader-history') || '[]'));
+  expect(history.some((r:{title:string})=>r.title==='Absent page')).toBe(false);
 });
