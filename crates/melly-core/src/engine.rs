@@ -856,7 +856,7 @@ impl Engine {
         let chat_id = turn.input.chat_id.clone();
         let cancel = turn.cancel.clone();
         emit(turn, "tool", "Reading learning sources", vec![]);
-        let mut found = tokio::task::spawn_blocking(move || {
+        let found = tokio::task::spawn_blocking(move || {
             lookup.retrieve(&chat_id, project.as_deref(), &scope, &query, &cancel)
         })
         .await??;
@@ -867,33 +867,12 @@ impl Engine {
                 "The selected passage is no longer available. Reopen its source to select it again."
             );
         }
-        let mut ranked = Vec::new();
-        // Leave room for both the library and the project in the smallest local context.
-        let ordinary = std::mem::take(&mut turn.project_sources);
-        let mut ordinary = ordinary.into_iter();
-        let mut learning = found.drain(..);
-        loop {
-            let a = learning.next();
-            let b = ordinary.next();
-            if a.is_none() && b.is_none() {
-                break;
-            }
-            for source in [a, b].into_iter().flatten() {
-                if !ranked.iter().any(|s: &Source| s.id == source.id) {
-                    ranked.push(source);
-                }
-            }
-        }
-        let local = turn.connection.provider_id == "ollama-local";
-        ranked.truncate(if local { 5 } else { 10 });
-        for source in &mut ranked {
-            source.snippet = source
-                .snippet
-                .chars()
-                .take(if local { 600 } else { 1800 })
-                .collect();
-        }
-        turn.project_sources = ranked;
+        turn.project_sources = crate::learning::rank_sources(
+            found,
+            std::mem::take(&mut turn.project_sources),
+            turn.learning_scope.passage.is_some(),
+            turn.connection.provider_id == "ollama-local",
+        );
         Ok(())
     }
 
