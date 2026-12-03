@@ -145,6 +145,7 @@ impl Store {
         store.initialize_usage()?;
         store.initialize_semantic()?;
         store.initialize_learning_turns()?;
+        store.initialize_reading_history()?;
         Ok(store)
     }
     fn timestamp(&self) -> Result<i64> {

@@ -15,6 +15,7 @@ pub mod linked;
 pub mod models;
 pub mod projects;
 pub mod providers;
+pub mod reading_history;
 pub mod storage;
 
 pub mod usage;
