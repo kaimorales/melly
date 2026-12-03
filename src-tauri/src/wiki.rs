@@ -54,6 +54,7 @@ impl WikiState {
         }
         let token = CancellationToken::new();
         let progress = WikiProgress {
+            title: None,
             id: id.into(),
             phase: "starting".into(),
             completed: 0,
@@ -94,6 +95,7 @@ impl Task {
                 || job.last_emit.elapsed() >= Duration::from_millis(200)
                 || completed == total;
             job.progress = WikiProgress {
+                title: None,
                 id: id.clone(),
                 phase: phase.into(),
                 completed,
@@ -114,6 +116,7 @@ impl Drop for Task {
         let _ = self.app.emit(
             "wiki-progress",
             WikiProgress {
+                title: None,
                 id: self.id.clone(),
                 phase: "finished".into(),
                 completed: 0,
@@ -136,13 +139,18 @@ pub async fn wiki_packs(s: State<'_, WikiState>) -> Reply<Vec<WikiPack>> {
     blocking(move || lib.packs()).await
 }
 #[tauri::command]
-pub fn wiki_progress(s: State<'_, WikiState>) -> Reply<Vec<WikiProgress>> {
-    Ok(s.jobs
-        .lock()
-        .map_err(|_| "Pack operations unavailable")?
-        .values()
-        .map(|j| j.progress.clone())
-        .collect())
+pub async fn wiki_progress(s: State<'_, WikiState>) -> Reply<Vec<WikiProgress>> {
+    let library = s.library.clone();
+    let paused = blocking(move || library.paused_downloads()).await?;
+    let jobs = s.jobs.lock().map_err(|_| "Pack operations unavailable")?;
+    let mut combined: Vec<_> = jobs.values().map(|j| j.progress.clone()).collect();
+    combined.extend(paused.into_iter().filter(|j| !jobs.contains_key(&j.id)));
+    Ok(combined)
+}
+#[tauri::command]
+pub async fn wiki_discard_download(s: State<'_, WikiState>, id: String) -> Reply<()> {
+    let library = s.library.clone();
+    blocking(move || library.discard_download(&id)).await
 }
 #[tauri::command]
 pub async fn wiki_catalog(s: State<'_, WikiState>, query: String) -> Reply<Vec<CatalogEntry>> {
@@ -164,14 +172,20 @@ pub async fn wiki_download(
     s: State<'_, WikiState>,
     id: String,
 ) -> Reply<WikiPack> {
-    let entry = s
+    let cached = s
         .catalog
         .lock()
         .map_err(|_| "Pack catalog unavailable")?
         .get(&id)
-        .cloned()
-        .ok_or("Search the pack catalog again before downloading")?;
+        .cloned();
     let task = s.start(&id, &app)?;
+    let entry = match cached {
+        Some(entry) => entry,
+        None => tokio::select! {
+            _=task.token.cancelled() => return Err("Pack operation cancelled".into()),
+            result=archives::catalog_entry(&id) => result.map_err(|e| e.to_string())?,
+        },
+    };
     archives::download(
         s.library.clone(),
         entry,
