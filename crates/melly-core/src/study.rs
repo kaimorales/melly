@@ -123,3 +123,4 @@ fn bounded(value: &str, limit: usize, label: &str) -> anyhow::Result<()> {
     Ok(())
 }
 mod search;
+mod links;
