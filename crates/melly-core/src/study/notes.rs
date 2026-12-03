@@ -3,8 +3,7 @@ use crate::{projects::valid_id, storage::Store};
 use anyhow::{Context, Result, ensure};
 use rusqlite::{OptionalExtension, Row, params};
 
-pub(super) const SUMMARY: &str =
-    "n.id,n.body,n.question,n.source_title,n.updated_at,n.due_at,n.version";
+pub(super) const SUMMARY: &str = "n.id,n.body,n.question,coalesce(n.source_title,'Project note'),n.updated_at,n.due_at,n.version";
 
 pub(super) fn summary(row: &Row<'_>) -> rusqlite::Result<NoteSummary> {
     Ok(NoteSummary {
@@ -31,6 +30,13 @@ pub(super) fn source(row: &Row<'_>, offset: usize) -> rusqlite::Result<StudySour
         title: row.get(offset + 3)?,
         quote: row.get(offset + 4)?,
     })
+}
+
+pub(super) fn origin(row: &Row<'_>, offset: usize) -> rusqlite::Result<Option<StudySource>> {
+    if row.get_ref(offset)?.data_type() == rusqlite::types::Type::Null {
+        return Ok(None);
+    }
+    source(row, offset).map(Some)
 }
 
 pub(super) fn validate_snapshot(s: &StudySource) -> Result<()> {
@@ -67,7 +73,7 @@ impl Store {
         let (summary, source_snapshot) = self
             .conn
             .query_row(&query, [project_id, id], |r| {
-                Ok((summary(r)?, source(r, 7)?))
+                Ok((summary(r)?, origin(r, 7)?))
             })
             .optional()?
             .context("Note unavailable in this project")?;
@@ -134,11 +140,13 @@ impl Store {
                     )?,
                 "The note has been removed"
             );
-            check_source(self, project_id, &input.source)?;
-            let s = &input.source;
+            let s = input.source.as_ref();
+            if let Some(source) = s {
+                check_source(self, project_id, source)?;
+            }
             tx.execute("INSERT INTO study_notes(id,project_id,source_kind,source_id,locator,source_title,source_quote,body,question,created_at,updated_at,due_at)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11)",
-                params![input.id,project_id,s.kind.as_str(),s.id,s.locator,s.title,s.quote,body,question,at,(!question.is_empty()).then_some(at)])?;
+                params![input.id,project_id,s.map(|s|s.kind.as_str()),s.map(|s|&s.id),s.map(|s|&s.locator),s.map(|s|&s.title),s.map(|s|&s.quote),body,question,at,(!question.is_empty()).then_some(at)])?;
         }
         let saved = self.study_note(project_id, &input.id)?;
         tx.commit()?;

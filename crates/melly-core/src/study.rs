@@ -31,7 +31,7 @@ pub struct StudySource {
 pub struct NoteInput {
     pub id: String,
     pub expected_version: Option<i64>,
-    pub source: StudySource,
+    pub source: Option<StudySource>,
     pub body: String,
     pub question: String,
 }
@@ -53,7 +53,7 @@ pub struct NoteSummary {
 pub struct StudyNote {
     #[serde(flatten)]
     pub summary: NoteSummary,
-    pub source: StudySource,
+    pub source: Option<StudySource>,
     pub links: Vec<StudySource>,
 }
 
@@ -104,7 +104,29 @@ pub struct Review {
 
 impl crate::storage::Store {
     pub(crate) fn initialize_study(&self) -> anyhow::Result<()> {
-        self.conn.execute_batch(include_str!("study/schema.sql"))?;
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let anchored_only: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('study_notes') WHERE name='source_kind' AND [notnull]=1)",
+            [], |row| row.get(0)
+        )?;
+        if anchored_only {
+            tx.execute_batch(include_str!("study/migrate_origins.sql"))?;
+        }
+        tx.execute_batch(include_str!("study/schema.sql"))?;
+        if anchored_only {
+            tx.execute_batch(
+                "INSERT INTO study_notes SELECT * FROM old_study_notes;
+                INSERT INTO study_links SELECT * FROM old_study_links;
+                INSERT INTO study_attempts SELECT * FROM old_study_attempts;
+                INSERT INTO study_attempt_drafts SELECT * FROM old_study_drafts;
+                DROP TABLE old_study_notes; DROP TABLE old_study_links;
+                DROP TABLE old_study_attempts; DROP TABLE old_study_drafts;",
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 }

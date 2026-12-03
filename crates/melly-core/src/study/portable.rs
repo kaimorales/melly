@@ -1,6 +1,6 @@
 //! Preserve authored learning material independently of the current archive or Finder folder.
 use super::{
-    notes::{source, validate_snapshot},
+    notes::{origin, source, validate_snapshot},
     practice::read_review,
     *,
 };
@@ -19,7 +19,7 @@ const DAY: i64 = 86_400_000;
 pub(crate) struct BackupNote {
     pub id: String,
     pub project_id: String,
-    source: StudySource,
+    source: Option<StudySource>,
     body: String,
     question: String,
     created_at: i64,
@@ -62,7 +62,7 @@ pub(crate) fn validate(
             "Invalid note schedule in backup"
         );
         ensure!(n.links.len() <= 64, "Too many study connections in backup");
-        for s in std::iter::once(&n.source).chain(n.links.iter()) {
+        for s in n.source.iter().chain(n.links.iter()) {
             validate_snapshot(s)?;
             if s.kind == SourceKind::File {
                 valid_id(&s.id)?;
@@ -119,7 +119,7 @@ impl Store {
             Ok(BackupNote {
                 id: r.get(0)?,
                 project_id: r.get(1)?,
-                source: source(r, 2)?,
+                source: origin(r, 2)?,
                 body: r.get(7)?,
                 question: r.get(8)?,
                 created_at: r.get(9)?,
@@ -185,10 +185,10 @@ pub(crate) fn restore_study(
                 .or_insert_with(|| uuid::Uuid::new_v4().to_string())
                 .clone()
         };
-        let s = &n.source;
+        let s = n.source.as_ref();
         tx.execute("INSERT INTO study_notes(id,project_id,source_kind,source_id,locator,source_title,source_quote,body,question,created_at,updated_at,due_at,interval_ms)
           VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-          params![id,p,s.kind.as_str(),file_identity(s),s.locator,s.title,s.quote,n.body,n.question,n.created_at,n.updated_at,n.due_at,n.interval_ms])?;
+          params![id,p,s.map(|s|s.kind.as_str()),s.map(&mut file_identity),s.map(|s|&s.locator),s.map(|s|&s.title),s.map(|s|&s.quote),n.body,n.question,n.created_at,n.updated_at,n.due_at,n.interval_ms])?;
         for s in &n.links {
             tx.execute("INSERT INTO study_links(note_id,kind,source_id,locator,title,quote) VALUES(?1,?2,?3,?4,?5,?6)",
                 params![id,s.kind.as_str(),file_identity(s),s.locator,s.title,s.quote])?;

@@ -18,7 +18,7 @@ fn input() -> NoteInput {
     NoteInput {
         id: Uuid::new_v4().to_string(),
         expected_version: None,
-        source: wiki(),
+        source: Some(wiki()),
         body: "I recognized Tycho's rim.".into(),
         question: "Why was the rim always visible?".into(),
     }
@@ -57,7 +57,7 @@ fn notes_survive_restart_and_report_stale_edits() {
         (n, p)
     };
     let db = Store::open(&path).unwrap();
-    assert_eq!(db.study_note(&p, &n.id).unwrap().source, wiki());
+    assert_eq!(db.study_note(&p, &n.id).unwrap().source, Some(wiki()));
     assert_eq!(db.study_save_note(&p, &n).unwrap().summary.version, 1);
     n.expected_version = Some(1);
     n.body = "Revised explanation".into();
@@ -77,16 +77,19 @@ fn source_scope_and_removed_file_snapshot_are_preserved() {
     let p = db.create_folder("Here").unwrap().id;
     let other = db.create_folder("Other").unwrap().id;
     let mut n = input();
-    n.source = indexed(&db, &other, "other.md", "Private in that project");
+    n.source = Some(indexed(&db, &other, "other.md", "Private in that project"));
     assert!(db.study_save_note(&p, &n).is_err());
-    n.source = indexed(&db, &p, "orbit.pdf", "The orbit was elliptical.");
+    n.source = Some(indexed(&db, &p, "orbit.pdf", "The orbit was elliptical."));
     db.study_save_note(&p, &n).unwrap();
     db.conn
-        .execute("DELETE FROM project_files WHERE id=?1", [&n.source.id])
+        .execute(
+            "DELETE FROM project_files WHERE id=?1",
+            [&n.source.as_ref().unwrap().id],
+        )
         .unwrap();
     assert_eq!(
-        db.study_note(&p, &n.id).unwrap().source.quote,
-        n.source.quote
+        db.study_note(&p, &n.id).unwrap().source.unwrap().quote,
+        n.source.as_ref().unwrap().quote
     );
     n.expected_version = Some(1);
     n.body = "Retained after removal".into();
@@ -246,13 +249,13 @@ fn backup_restores_original_passages_reviews_and_drafts_under_fresh_scoped_ids()
     let chat = db.create_chat(Some(&p)).unwrap();
     let mut n = input();
     // A removed external file keeps the note's original excerpt without granting a future filesystem path.
-    n.source = indexed(
+    n.source = Some(indexed(
         &db,
         &p,
         "external.md",
         "Tycho’s crater rim was still visible.",
-    );
-    let external_id = n.source.id.clone();
+    ));
+    let external_id = n.source.as_ref().unwrap().id.clone();
     db.study_save_note(&p, &n).unwrap();
     db.conn
         .execute("DELETE FROM project_files WHERE id=?1", [&external_id])
@@ -316,7 +319,11 @@ fn backup_restores_original_passages_reviews_and_drafts_under_fresh_scoped_ids()
         .into_source()
         .unwrap()
     };
-    let citations = [own_note, selection(&dest), selection(&n.source)];
+    let citations = [
+        own_note,
+        selection(&dest),
+        selection(n.source.as_ref().unwrap()),
+    ];
     let msg = db
         .insert_message(&chat.id, "assistant", "", "streaming", None, None, None)
         .unwrap();
@@ -347,8 +354,11 @@ fn backup_restores_original_passages_reviews_and_drafts_under_fresh_scoped_ids()
         .id;
     let note = target.study_note(&project, &note_id).unwrap();
     assert_ne!(note_id, n.id);
-    assert_ne!(note.source.id, external_id);
-    assert_eq!(note.source.quote, n.source.quote);
+    assert_ne!(note.source.as_ref().unwrap().id, external_id);
+    assert_eq!(
+        note.source.as_ref().unwrap().quote,
+        n.source.as_ref().unwrap().quote
+    );
     let new_file = &target.project_files(&project).unwrap()[0];
     assert_eq!(note.links[0].id, new_file.id);
     assert_eq!(note.summary.due_at, reviewed.summary.due_at);
@@ -372,7 +382,7 @@ fn backup_restores_original_passages_reviews_and_drafts_under_fresh_scoped_ids()
     assert_eq!(m.sources[1].reading.as_ref().unwrap().id, new_file.id);
     assert!(m.sources[2].reading.is_none());
     assert_eq!(m.sources[2].kind, "unavailable");
-    assert_eq!(m.sources[2].snippet, n.source.quote);
+    assert_eq!(m.sources[2].snippet, n.source.as_ref().unwrap().quote);
     let mut legacy: serde_json::Value = serde_json::from_slice(&backup).unwrap();
     legacy.as_object_mut().unwrap().remove("study");
     assert_eq!(

@@ -17,14 +17,14 @@ export interface NoteSummary {
 }
 
 export interface StudyNote extends NoteSummary {
-  source: StudySource;
+  source: StudySource | null;
   links: StudySource[];
 }
 
 export interface NoteInput {
   id: string;
   expectedVersion: number | null;
-  source: StudySource;
+  source: StudySource | null;
   body: string;
   question: string;
 }

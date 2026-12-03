@@ -1,18 +1,20 @@
 CREATE TABLE IF NOT EXISTS study_notes (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
-    source_kind TEXT NOT NULL CHECK (source_kind IN ('file', 'wiki')),
-    source_id TEXT NOT NULL,
-    locator TEXT NOT NULL,
-    source_title TEXT NOT NULL,
-    source_quote TEXT NOT NULL,
+    source_kind TEXT CHECK (source_kind IN ('file', 'wiki')),
+    source_id TEXT,
+    locator TEXT,
+    source_title TEXT,
+    source_quote TEXT,
     body TEXT NOT NULL,
     question TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,
     due_at INTEGER,
-    interval_ms INTEGER NOT NULL DEFAULT 0
+    interval_ms INTEGER NOT NULL DEFAULT 0,
+    CHECK ((source_kind IS NULL AND source_id IS NULL AND locator IS NULL AND source_title IS NULL AND source_quote IS NULL)
+        OR (source_kind IS NOT NULL AND source_id IS NOT NULL AND locator IS NOT NULL AND source_title IS NOT NULL AND source_quote IS NOT NULL))
 );
 -- Keep only the generated ID so a delayed create retry cannot recreate a deleted note.
 CREATE TABLE IF NOT EXISTS study_removed_notes (

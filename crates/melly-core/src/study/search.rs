@@ -6,8 +6,7 @@ use crate::{
 use anyhow::{Context, Result};
 use rusqlite::params;
 
-pub(super) const PREVIEW: &str =
-    "n.id,substr(n.body,1,320),n.question,n.source_title,n.updated_at,n.due_at,n.version";
+pub(super) const PREVIEW: &str = "n.id,substr(n.body,1,320),n.question,coalesce(n.source_title,'Project note'),n.updated_at,n.due_at,n.version";
 
 impl Store {
     pub fn study_notes(
@@ -63,7 +62,7 @@ impl Store {
         if terms.is_empty() {
             return Ok(Vec::new());
         }
-        let mut st=self.conn.prepare("SELECT n.id,n.source_title,n.question,n.body,n.source_quote
+        let mut st=self.conn.prepare("SELECT n.id,n.source_title,n.question,n.body,coalesce(n.source_quote,'')
             FROM study_notes_fts JOIN study_notes n ON n.rowid=study_notes_fts.rowid
             WHERE study_notes_fts MATCH ?1 AND n.project_id=?2 ORDER BY bm25(study_notes_fts,3,3,1,1) LIMIT 5")?;
         Ok(st
@@ -74,7 +73,9 @@ impl Store {
                 Ok(Source {
                     id: r.get(0)?,
                     kind: "study".into(),
-                    title: format!("Note on {}", r.get::<_, String>(1)?),
+                    title: r
+                        .get::<_, Option<String>>(1)?
+                        .map_or_else(|| "Project note".into(), |title| format!("Note on {title}")),
                     snippet: [question, body, quote]
                         .into_iter()
                         .filter(|s| !s.is_empty())
