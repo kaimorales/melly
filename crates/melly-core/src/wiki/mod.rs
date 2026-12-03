@@ -1,5 +1,7 @@
 //! Offline reference archives owned by the user's local Melly profile.
 mod archive;
+mod index;
+
 mod article;
 
 mod cluster;
@@ -66,3 +68,13 @@ pub struct WikiImage {
     pub path: String,
     pub alt: String,
 }
+
+#[derive(Clone, Debug, Serialize)]
+pub struct WikiProgress {
+    pub id: String,
+    pub phase: String,
+    pub completed: u64,
+    pub total: u64,
+}
+
+pub type Progress<'a> = &'a (dyn Fn(&str, u64, u64) + Send + Sync);
