@@ -855,10 +855,11 @@ impl Engine {
             .folder_id;
         let scope = turn.learning_scope.clone();
         let query = turn.project_query.clone();
+        let chat_id = turn.input.chat_id.clone();
         let cancel = turn.cancel.clone();
         emit(turn, "tool", "Reading learning sources", vec![]);
         let mut found = tokio::task::spawn_blocking(move || {
-            lookup.retrieve(project.as_deref(), &scope, &query, &cancel)
+            lookup.retrieve(&chat_id, project.as_deref(), &scope, &query, &cancel)
         })
         .await??;
         ensure!(!turn.cancel.is_cancelled(), "Request cancelled");

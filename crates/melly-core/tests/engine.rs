@@ -995,6 +995,7 @@ struct SyntheticLearningLibrary;
 impl melly_core::learning::LearningLookup for SyntheticLearningLibrary {
     fn retrieve(
         &self,
+        _: &str,
         _: Option<&str>,
         scope: &melly_core::learning::LearningScope,
         _: &str,

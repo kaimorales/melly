@@ -134,6 +134,7 @@ impl crate::storage::Store {
 pub trait LearningLookup: Send + Sync {
     fn retrieve(
         &self,
+        chat_id: &str,
         project_id: Option<&str>,
         scope: &LearningScope,
         query: &str,
