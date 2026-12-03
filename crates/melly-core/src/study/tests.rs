@@ -558,3 +558,119 @@ fn markdown_export_keeps_unicode_provenance_and_excludes_machine_paths_and_other
     }
     Ok(())
 }
+
+#[test]
+fn reader_annotations_match_pdf_pages_overlapping_lines_and_wiki_articles_only_in_the_project()
+-> anyhow::Result<()> {
+    let db = Store::memory()?;
+    let p = db.create_folder("Local")?.id;
+    let other = db.create_folder("Other")?.id;
+    let pdf = indexed(&db, &p, "Sketch.pdf", "Tycho crater with shadows");
+    let text = indexed(&db, &p, "Log.md", "A long night of observing");
+    let mut n = input();
+    n.source = Some(pdf.clone());
+    db.study_save_note(&p, &n)?;
+    let mut related = text.clone();
+    related.locator = "lines:18-21".into();
+    db.study_link(&p, &n.id, &related)?;
+    let mut on_wiki = input();
+    db.study_save_note(&p, &on_wiki)?;
+    let article = wiki();
+    on_wiki.id = Uuid::new_v4().to_string();
+    on_wiki.source.as_mut().unwrap().quote = "From another paragraph.".into();
+    db.study_save_note(&p, &on_wiki)?;
+    let second = on_wiki.id.clone();
+    on_wiki.id = Uuid::new_v4().to_string();
+    db.study_save_note(&other, &on_wiki)?;
+    let marks = db.study_annotations(
+        &p,
+        SourceKind::File,
+        &pdf.id,
+        AnnotationRegion::Page { page: 2 },
+        0,
+    )?;
+    assert_eq!(marks.items.len(), 1);
+    assert_eq!(marks.items[0].note_id, n.id);
+    assert_eq!(marks.items[0].quote, pdf.quote);
+    assert!(
+        db.study_annotations(
+            &p,
+            SourceKind::File,
+            &pdf.id,
+            AnnotationRegion::Page { page: 1 },
+            0
+        )?
+        .items
+        .is_empty()
+    );
+    let marks = db.study_annotations(
+        &p,
+        SourceKind::File,
+        &text.id,
+        AnnotationRegion::Lines {
+            first: 20,
+            last: 25,
+        },
+        0,
+    )?;
+    assert_eq!(
+        (marks.items[0].locator.as_str(), &marks.items[0].note_id),
+        ("lines:18-21", &n.id)
+    );
+    assert!(
+        db.study_annotations(
+            &other,
+            SourceKind::File,
+            &text.id,
+            AnnotationRegion::Lines {
+                first: 20,
+                last: 25
+            },
+            0
+        )
+        .is_err()
+    );
+    let wiki_marks = db.study_annotations(
+        &p,
+        SourceKind::Wiki,
+        &article.id,
+        AnnotationRegion::Article,
+        0,
+    )?;
+    assert_eq!(wiki_marks.items.len(), 2);
+    assert!(
+        wiki_marks
+            .items
+            .iter()
+            .any(|m| m.note_id == second && m.quote == "From another paragraph.")
+    );
+    assert!(wiki_marks.items.iter().all(|m| m.note_id != on_wiki.id));
+    for _ in 0..20 {
+        let n = input();
+        db.study_save_note(&p, &n)?;
+    }
+    let first = db.study_annotations(
+        &p,
+        SourceKind::Wiki,
+        &article.id,
+        AnnotationRegion::Article,
+        0,
+    )?;
+    let next = db.study_annotations(
+        &p,
+        SourceKind::Wiki,
+        &article.id,
+        AnnotationRegion::Article,
+        first.next.unwrap(),
+    )?;
+    assert_eq!(
+        (first.items.len(), next.items.len(), next.next),
+        (20, 2, None)
+    );
+    assert!(
+        next.items
+            .iter()
+            .all(|m| !first.items.iter().any(|f| f.note_id == m.note_id))
+    );
+    Ok(())
+}

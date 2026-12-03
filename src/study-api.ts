@@ -1,7 +1,9 @@
 import { backend } from './backend';
-import type { AttemptDraft, DueQuestion, NoteCursor, NoteInput, NotePage, NoteSummary, Review, ReviewInput, StudyNote, StudySource } from './study-types';
+import type { AnnotationRegion, NoteMarks, AttemptDraft, DueQuestion, NoteCursor, NoteInput, NotePage, NoteSummary, Review, ReviewInput, StudyNote, StudySource } from './study-types';
 
 export const study = {
+  annotations: (projectId:string,kind:StudySource['kind'],sourceId:string,region:AnnotationRegion,offset=0) =>
+    backend.invoke<NoteMarks>('study_annotations',{projectId,kind,sourceId,region,offset}),
   exportMarkdown: (projectId: string) => backend.invoke<boolean>('study_export_markdown', {projectId}),
   notes: (projectId: string, queryText = '', before: NoteCursor | null = null) => backend.invoke<NotePage>('study_notes', { projectId, queryText, before }),
   note: (projectId: string, noteId: string) => backend.invoke<StudyNote>('study_note', { projectId, noteId }),
