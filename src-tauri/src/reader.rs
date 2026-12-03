@@ -433,6 +433,24 @@ pub async fn reader_file_page(
     .map_err(error)
 }
 
+/// Keep the matching words visible, including text whose lowercase expands in UTF-8.
+fn search_excerpt(text: &str, needle: &str) -> Option<String> {
+    let folded = text.to_lowercase();
+    let offset = folded.find(needle)?;
+    let mut folded_end = 0;
+    let mut before = 0usize;
+    for ch in text.chars() {
+        folded_end += ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+        if folded_end > offset {
+            break;
+        }
+        before += 1;
+    }
+    let start = before.saturating_sub(45usize);
+    let count = 180usize.max(before - start + needle.chars().count() + 24);
+    Some(text.chars().skip(start).take(count).collect())
+}
+
 #[tauri::command]
 pub async fn reader_find(
     s: State<'_, AppState>,
@@ -452,8 +470,7 @@ pub async fn reader_find(
         for (i, p) in doc.passages.iter().enumerate() {
             for block in blocks(p) {
                 let text = normalized(&block.text);
-                if text.to_lowercase().contains(&needle) {
-                    let snippet = text.chars().take(180).collect();
+                if let Some(snippet) = search_excerpt(&text, &needle) {
                     hits.push(ReaderHit {
                         page: doc.page_for(i, p),
                         locator: block.locator,
@@ -481,6 +498,32 @@ mod tests {
         linked,
         projects::{ProjectFile, text_passages},
     };
+    #[test]
+    fn moved_quotes_preserve_lines_and_repeated_quotes_stay_unresolved() {
+        assert_eq!(
+            unique_quote_lines("Before\n\nα phrase\ncontinues here", "phrase continues"),
+            Some((3, 4))
+        );
+        assert_eq!(unique_quote_lines("a phrase\na phrase", "phrase"), None);
+        let repeated = "İ".repeat(300);
+        let text = format!("{repeated} Straße TURQUOISE, Ève.");
+        let excerpt = search_excerpt(&text, "turquoise").unwrap();
+        assert!(excerpt.contains("TURQUOISE") && excerpt.chars().count() < 180);
+        assert!(search_excerpt(&text, "orange").is_none());
+    }
+
+    #[test]
+    fn ocr_quote_must_occur_within_the_selected_physical_lines() {
+        let doc = Snapshot {
+            title: "observation.png".into(),
+            format: "ocr",
+            bytes: vec![],
+            passages: text_passages("One\nTwo\nLater line", None),
+        };
+        assert_eq!(doc.scoped_text(&Location::Lines(2, 2)).unwrap(), "Two\n");
+        assert_eq!(doc.relocate("Later line"), Some((1, "lines:3-3".into())));
+    }
+
     #[test]
     fn selected_file_passage_is_checked_against_project_location_and_current_revision() {
         let temp = tempfile::tempdir().unwrap();
