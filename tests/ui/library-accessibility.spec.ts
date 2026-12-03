@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function mainLibrary(page: Page) {
+  await expect(page.getByLabel('Conversation')).toBeVisible();
   const button = page.getByRole('button', {name:'Library', exact:true});
   if (!await button.isVisible()) await page.getByRole('button', {name:'Show sidebar'}).click();
   await button.focus();
