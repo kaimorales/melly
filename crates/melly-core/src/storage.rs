@@ -144,6 +144,7 @@ impl Store {
         store.initialize_attachments()?;
         store.initialize_usage()?;
         store.initialize_semantic()?;
+        store.initialize_learning_turns()?;
         Ok(store)
     }
     fn timestamp(&self) -> Result<i64> {
@@ -333,6 +334,39 @@ impl Store {
         model: Option<&str>,
         route: Option<&str>,
     ) -> Result<Message> {
+        self.insert_message_with_scope(chat_id, role, content, status, provider, model, route, None)
+    }
+
+    pub fn insert_learning_question(
+        &self,
+        chat_id: &str,
+        content: &str,
+        scope: &crate::learning::LearningScope,
+    ) -> Result<Message> {
+        self.insert_message_with_scope(
+            chat_id,
+            "user",
+            content,
+            "complete",
+            None,
+            None,
+            None,
+            Some(scope),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_message_with_scope(
+        &self,
+        chat_id: &str,
+        role: &str,
+        content: &str,
+        status: &str,
+        provider: Option<&str>,
+        model: Option<&str>,
+        route: Option<&str>,
+        scope: Option<&crate::learning::LearningScope>,
+    ) -> Result<Message> {
         ensure!(matches!(role, "user" | "assistant"), "Invalid message role");
         let msg = Message {
             id: Uuid::new_v4().to_string(),
@@ -354,6 +388,14 @@ impl Store {
             "UPDATE chats SET updated_at=?1 WHERE id=?2",
             params![msg.created_at, chat_id],
         )?;
+        if let Some(scope) = scope.filter(|s| !s.is_empty()) {
+            let folder = self.chat(chat_id)?.folder_id;
+            scope.validate(folder.as_deref())?;
+            tx.execute(
+                "INSERT INTO learning_turns(message_id,project_id,scope) VALUES(?1,?2,?3)",
+                params![msg.id, folder, serde_json::to_string(scope)?],
+            )?;
+        }
         tx.commit()?;
         Ok(msg)
     }

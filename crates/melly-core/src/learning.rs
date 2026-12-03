@@ -91,3 +91,40 @@ impl LearningScope {
         Ok(())
     }
 }
+
+impl crate::storage::Store {
+    pub(crate) fn initialize_learning_turns(&self) -> Result<()> {
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS learning_turns (
+                message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+                project_id TEXT,
+                scope TEXT NOT NULL
+            );",
+        )?;
+        Ok(())
+    }
+
+    /// A retry uses the settings on this turn and may not search a newly assigned project.
+    pub fn last_learning_scope(&self, chat_id: &str) -> Result<LearningScope> {
+        use rusqlite::OptionalExtension;
+        let previous: Option<(String, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT t.scope, t.project_id FROM learning_turns t
+             WHERE t.message_id = (SELECT id FROM messages WHERE chat_id=?1 AND role='user'
+             ORDER BY created_at DESC LIMIT 1)",
+                [chat_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((json, old_project)) = previous else {
+            return Ok(LearningScope::default());
+        };
+        let scope: LearningScope = serde_json::from_str(&json)?;
+        ensure!(
+            old_project == self.chat(chat_id)?.folder_id,
+            "This learning question belonged to a different project. Ask it again to choose new sources."
+        );
+        Ok(scope)
+    }
+}
