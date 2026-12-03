@@ -26,6 +26,21 @@ function Passage({ block, selected, onSelect }: PassageProps) {
   </div>;
 }
 
+// Rotate the selectable baseline around the appropriate corner of PDFKit's
+// displayed bounding box. The raster and the selection now share an orientation.
+function linePlacement(x: number, y: number, width: number, height: number, angle = 0) {
+  const turned = angle === 90 || angle === 270;
+  const ascent = (turned ? width : height) * 0.82;
+  const originX = angle === 90 || angle === 180 ? x + width : x;
+  const originY = angle === 180 || angle === 270 ? y + height : y;
+  return {
+    transform: `translate(${originX} ${originY}) rotate(${angle})`,
+    y: ascent,
+    fontSize: turned ? width : height,
+    textLength: turned ? height : width,
+  };
+}
+
 export function FilePageBody({ data, textMode, selection, onSelect }: {
   data: FileReaderPage; textMode: boolean; selection: ReaderReference | null; onSelect(block: ReaderBlock): void;
 }) {
@@ -44,7 +59,7 @@ export function FilePageBody({ data, textMode, selection, onSelect }: {
             const x = 1000 * line.x, y = vbHeight * line.y, width = 1000 * line.width, height = vbHeight * line.height;
             return <g key={i}>
               {active && <rect className="reader-line-highlight" x={x} y={y} width={width} height={height} />}
-              <text x={x} y={y + height * .82} fontSize={height} textLength={width} lengthAdjust="spacingAndGlyphs"
+              <text {...linePlacement(x, y, width, height, image.rotation)} lengthAdjust="spacingAndGlyphs"
                 data-reader-locator={locator} className="reader-pdf-line" onClick={() => {
                   if (window.getSelection()?.isCollapsed !== false) onSelect({ locator, label: 'Page ' + data.page, text: line.text });
                 }}>{line.text}</text>

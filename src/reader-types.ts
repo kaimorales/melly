@@ -20,6 +20,7 @@ export interface PdfPageImage {
   dataUrl: string;
   width: number;
   height: number;
+  rotation?: number;
   lines: { text: string; x: number; y: number; width: number; height: number }[];
 }
 export interface FileReaderPage {

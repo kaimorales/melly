@@ -7,6 +7,7 @@ pub struct PageImage {
     pub data_url: String,
     pub width: f64,
     pub height: f64,
+    pub rotation: u16,
     pub lines: Vec<PageLine>,
 }
 
@@ -159,6 +160,7 @@ mod mac {
                         data_url: format!("data:image/jpeg;base64,{encoded}"),
                         width: size.width,
                         height: size.height,
+                        rotation: rotation.rem_euclid(360) as u16,
                         lines: lines(page, rect, rotation),
                     },
                 ))
@@ -228,6 +230,7 @@ mod tests {
         assert!(line.x >= 0. && line.x < 0.3 && line.y >= 0. && line.y < 0.6);
         let (_, rotated) = render(&page(90), 1).unwrap();
         assert!(rotated.height > rotated.width);
+        assert_eq!(rotated.rotation, 90);
         let rotated = &rotated.lines[0];
         assert!((rotated.x - (1. - line.y - line.height)).abs() < 0.01);
         assert!((rotated.height - line.width).abs() < 0.01);
