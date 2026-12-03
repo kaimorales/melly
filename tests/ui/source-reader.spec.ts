@@ -7,9 +7,14 @@ test.beforeEach(async ({page}) => {
     import {readerPreview} from '/src/reader-preview.ts';
     export const nativeApp=false;
     export const backend={async invoke(command,args) {
+      if(command==='library_remember') {
+        const history=JSON.parse(sessionStorage.getItem('reader-history') || '[]');
+        history.push(args);sessionStorage.setItem('reader-history',JSON.stringify(history));return;
+      }
       if(command==='wiki_article') return {packId:args.packId,path:args.path,title:args.path==='Moon'?'Moon':'Tidal locking',
-        sections:[{id:'rotation',heading:'Rotation',paragraphs:['The Moon spins once per orbit.'],
-          links:args.path==='Moon'?[]:[{label:'Moon',path:'Moon',fragment:'rotation'}],images:[]}]};
+        sections:[{id:'rotation',heading:'Rotation',paragraphs:['The Moon spins once per orbit.','Its day and its orbit have similar periods.'],
+          links:args.path==='Moon'?[]:[{label:'Moon',path:'Moon',fragment:'rotation'}],images:[]},
+          {id:'observations',heading:'Observations',paragraphs:['Tycho stays visible from Earth.'],links:[]}]};
       return readerPreview(command,args);
     }};
   `}));
@@ -66,4 +71,43 @@ test('navigates internal article links and goes back to the preceding article',a
   const captured=JSON.parse((await page.getByLabel('Captured source').textContent())!);
   expect(captured.action).toBe('Practice');
   expect(captured.ref).toMatchObject({kind:'wiki',id:JSON.stringify(['example','Tidal_locking']),locator:'rotation'});
+});
+
+test('selects across the printed text layer and keeps the action bar inside a narrow viewport', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 720});
+  const lines = page.locator('.reader-pdf-line');
+  await expect(lines.nth(1)).toBeVisible();
+  const expected = await lines.evaluateAll(nodes => {
+    const first = nodes[0].firstChild!, next = nodes[1].firstChild!;
+    const range = new Range(); range.setStart(first, 3); range.setEnd(next, 8);
+    const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+    nodes[1].dispatchEvent(new PointerEvent('pointerup', {bubbles:true}));
+    return first.textContent!.slice(3) + '\n' + next.textContent!.slice(0, 8);
+  });
+  const bar = page.getByLabel('Selected passage actions');
+  await expect(bar).toBeVisible();
+  const geometry = await bar.boundingBox();
+  expect(geometry!.x + geometry!.width).toBeLessThanOrEqual(390);
+  await page.getByRole('button',{name:'Add note'}).click();
+  const captured = JSON.parse((await page.getByLabel('Captured source').textContent())!);
+  expect(captured.ref).toMatchObject({kind:'file',locator:'page:1',quote:expected});
+});
+
+test('jumps by keyboard, records a source once, and remembers globally opened articles', async ({page}) => {
+  const input = page.getByRole('spinbutton',{name:'Go to page'});
+  await expect(input).toHaveValue('1'); await input.fill('2'); await input.press('Enter');
+  await expect(page.getByRole('img',{name:/Page 2/})).toBeVisible();
+  await page.keyboard.press('Control+f');
+  await expect(page.getByRole('textbox',{name:'Find text in this source'})).toBeFocused();
+  await page.keyboard.press('Escape'); await expect(page.getByRole('search')).toHaveCount(0);
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByRole('button',{name:'Open wiki'}).click();
+  await page.getByText('Contents',{exact:true}).click();
+  await page.getByRole('button',{name:'Observations',exact:true}).click();
+  await expect(page.getByText('Tycho stays visible from Earth.')).toBeVisible();
+  const history = await page.evaluate(() => JSON.parse(sessionStorage.getItem('reader-history') || '[]'));
+  expect(history).toMatchObject([
+    {projectId:'synthetic-project',title:'Tracking lunar craters.pdf', location:{kind:'file',id:'demo-orbit-paper'}},
+    {projectId:null,title:'Tidal locking',location:{kind:'wiki',id:JSON.stringify(['example','Tidal_locking'])}},
+  ]);
 });
