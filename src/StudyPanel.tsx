@@ -86,13 +86,13 @@ export function StudyBacklinks({ projectId, source, onOpenNote }: { projectId: s
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
-  const { kind, id, locator } = source;
+  const { kind, id, locator, quote } = source;
   useEffect(() => onStudyChanged(projectId, () => setRevision(i => i + 1)), [projectId]);
   useEffect(() => {
     let alive = true; setNotes([]); setError('');
-    study.backlinks(projectId,{kind,id,locator,title:'',quote:''}).then(rows => { if (alive) setNotes(rows); }).catch(reason => { if (alive) setError(String(reason)); });
+    study.backlinks(projectId,{kind,id,locator,title:'',quote}).then(rows => { if (alive) setNotes(rows); }).catch(reason => { if (alive) setError(String(reason)); });
     return () => { alive = false; };
-  }, [projectId, kind, id, locator, revision]);
+  }, [projectId, kind, id, locator, quote, revision]);
   if (error) return <p role="alert" className="dialog-error">{error}</p>;
   if (!notes.length) return null;
   return <section className="study-backlinks"><h3>Notes linked here</h3>

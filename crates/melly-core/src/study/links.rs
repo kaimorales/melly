@@ -95,14 +95,20 @@ impl Store {
     ) -> Result<Vec<NoteSummary>> {
         self.ensure_active_project(project_id)?;
         let query=format!("SELECT {PREVIEW} FROM study_notes n WHERE n.project_id=?1 AND
-            ((n.source_kind=?2 AND n.source_id=?3 AND n.locator=?4)
-             OR EXISTS (SELECT 1 FROM study_links l WHERE l.note_id=n.id AND l.kind=?2 AND l.source_id=?3 AND l.locator=?4))
+            ((n.source_kind=?2 AND n.source_id=?3 AND n.locator=?4 AND (?5='' OR instr(n.source_quote,?5)>0 OR instr(?5,n.source_quote)>0))
+             OR EXISTS (SELECT 1 FROM study_links l WHERE l.note_id=n.id AND l.kind=?2 AND l.source_id=?3 AND l.locator=?4 AND (?5='' OR instr(l.quote,?5)>0 OR instr(?5,l.quote)>0)))
             ORDER BY n.updated_at DESC,n.id DESC LIMIT 40");
         Ok(self
             .conn
             .prepare(&query)?
             .query_map(
-                params![project_id, source.kind.as_str(), source.id, source.locator],
+                params![
+                    project_id,
+                    source.kind.as_str(),
+                    source.id,
+                    source.locator,
+                    source.quote.trim()
+                ],
                 summary,
             )?
             .collect::<rusqlite::Result<_>>()?)
