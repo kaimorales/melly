@@ -33,6 +33,45 @@ pub struct ReaderPage {
 }
 
 #[derive(Serialize)]
+pub struct ReaderPosition {
+    page: u32,
+    locator: String,
+}
+
+#[tauri::command]
+pub fn reader_progress(
+    s: State<'_, AppState>,
+    project_id: String,
+    kind: String,
+    source_id: String,
+) -> Reply<Option<ReaderPosition>> {
+    s.engine
+        .store
+        .lock()
+        .unwrap()
+        .reader_position(&project_id, &kind, &source_id)
+        .map(|row| row.map(|(page, locator)| ReaderPosition { page, locator }))
+        .map_err(error)
+}
+
+#[tauri::command]
+pub fn set_reader_progress(
+    s: State<'_, AppState>,
+    project_id: String,
+    kind: String,
+    source_id: String,
+    page: u32,
+    locator: String,
+) -> Reply<()> {
+    s.engine
+        .store
+        .lock()
+        .unwrap()
+        .save_reader_position(&project_id, &kind, &source_id, page, &locator)
+        .map_err(error)
+}
+
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReaderHit {
     page: u32,
