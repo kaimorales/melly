@@ -113,6 +113,9 @@ impl Store {
                     input.expected_version == Some(old.summary.version),
                     "This note changed. Reopen it before saving"
                 );
+                if old.summary.question != question {
+                    tx.execute("DELETE FROM study_attempt_drafts WHERE note_id=?1", [&input.id])?;
+                }
                 tx.execute("UPDATE study_notes SET body=?1,question=?2,updated_at=max(updated_at+1,?3),version=version+1,
                     due_at=CASE WHEN ?2='' THEN NULL WHEN question!=?2 THEN ?3 ELSE due_at END,
                     interval_ms=CASE WHEN question!=?2 THEN 0 ELSE interval_ms END WHERE id=?4",

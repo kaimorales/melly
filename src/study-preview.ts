@@ -76,7 +76,7 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
       }
       case 'study_backlinks':{
         const src=args.source as StudySource;
-        return list().filter(n=>[n.source,...n.links].some(s=>samePlace(s,src))).slice(0,40).map(summarize);
+        return list().filter(n=>[n.source,...n.links].some(s=>samePlace(s,src) && (!src.quote || s.quote.includes(src.quote) || src.quote.includes(s.quote)))).slice(0,40).map(summarize);
       }
       case 'study_due':return list().filter(n=>n.dueAt!==null && n.dueAt<=Date.now()).sort((a,b)=>Number(a.dueAt)-Number(b.dueAt)).slice(0,100)
         .map(({id,question,version,dueAt})=>({id,question,version,dueAt}));

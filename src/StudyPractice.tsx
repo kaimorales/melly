@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { study, studyChanged } from './study-api';
-import { describeLocation, scheduleLabel, type AttemptDraft, type Rating, type StudyNote } from './study-types';
+import { describeLocation, scheduleLabel, type AttemptDraft, type Rating, type StudyNote, type StudySource } from './study-types';
 
-export function StudyPractice({ projectId, noteId, onBack, onNext }: { projectId: string; noteId: string; onBack: () => void; onNext: () => void }) {
+interface PracticeProps {
+  projectId: string;
+  noteId: string;
+  onBack: () => void;
+  onNext: () => void;
+  onAsk?: (source: StudySource, question: string) => void;
+}
+
+export function StudyPractice({ projectId, noteId, onBack, onNext, onAsk }: PracticeProps) {
   const [note, setNote] = useState<StudyNote | null>(null);
   const [answer, setAnswer] = useState('');
   const [hint, setHint] = useState(false);
+  const [changed, setChanged] = useState(false);
   const [compare, setCompare] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,20 +38,35 @@ export function StudyPractice({ projectId, noteId, onBack, onNext }: { projectId
     return pending;
   };
   useEffect(() => {
-    if (!note || completed || busy || (!answer && !hint)) return;
+    if (!note || completed || busy || !changed) return;
     const timeout = window.setTimeout(() => {
       void saveDraft(note.version, { answer, usedHint: hint }).catch(reason => { if (mounted.current) setError(String(reason)); });
     }, 450);
     return () => window.clearTimeout(timeout);
-  }, [answer, hint, note, completed, busy, projectId, noteId]);
+  }, [answer, hint, note, completed, busy, changed, projectId, noteId]);
 
   const finishLater = async () => {
     if (locked.current) return;
-    if (!note || completed || (!answer && !hint)) { onBack(); return; }
+    if (!note || completed || !changed) { onBack(); return; }
     locked.current = true; setBusy(true); setError('');
     try {
       await saveDraft(note.version, { answer, usedHint: hint });
       if (mounted.current) onBack();
+    } catch (reason) { if (mounted.current) setError(String(reason)); }
+    finally { locked.current = false; if (mounted.current) setBusy(false); }
+  };
+  const discuss = async () => {
+    if (!note || !onAsk || locked.current || !answer.trim()) return;
+    locked.current = true; setBusy(true); setError('');
+    try {
+      await saveDraft(note.version, { answer, usedHint: hint });
+      const prompt = [
+        'Help me check my reasoning against the selected passage.',
+        'Practice question: ' + note.question,
+        'My answer: ' + answer.trim(),
+        'Which parts are supported by the passage? Cite the relevant text, then ask one follow-up I can try.',
+      ].join('\n\n');
+      if (mounted.current) onAsk(note.source, prompt);
     } catch (reason) { if (mounted.current) setError(String(reason)); }
     finally { locked.current = false; if (mounted.current) setBusy(false); }
   };
@@ -68,7 +92,7 @@ export function StudyPractice({ projectId, noteId, onBack, onNext }: { projectId
       <div className="study-actions"><button className="button" onClick={onNext}>View due questions</button></div>
     </> : <>
       <p className="study-prompt">{note.question}</p>
-      <label className="study-field">Your answer<textarea rows={5} value={answer} autoFocus maxLength={4096} readOnly={compare} onChange={e => setAnswer(e.target.value)} placeholder="Explain it, make a prediction, or write what’s unclear…" /></label>
+      <label className="study-field">Your answer<textarea rows={5} value={answer} autoFocus maxLength={4096} readOnly={compare} onChange={e => { setAnswer(e.target.value); setChanged(true); }} placeholder="Explain it, make a prediction, or write what’s unclear…" /></label>
       {compare ? <>
         <h3>Compare with the passage</h3>
         <div className="study-provenance"><strong>{note.source.title}</strong><span>{describeLocation(note.source)}</span></div>
@@ -79,10 +103,12 @@ export function StudyPractice({ projectId, noteId, onBack, onNext }: { projectId
           {(['again', 'hard', 'good', 'easy'] as const).map(rating => <button className="button" disabled={busy} key={rating} onClick={() => { void rate(rating); }}>{rating[0].toUpperCase() + rating.slice(1)}</button>)}
         </div>
         <button className="text-action" disabled={busy} onClick={() => setCompare(false)}>Revise answer</button>
+        {onAsk && <div className="study-hint"><button className="text-action" disabled={busy} onClick={() => { void discuss(); }}>Discuss my reasoning</button>
+          <span>Opens a chat draft with your answer and the passage for you to review.</span></div>}
       </> : <>
-        {hint ? <div className="study-hint"><strong>Source clue · {note.source.title}</strong><span>{note.source.quote.split(/\s+/).slice(0, 10).join(' ')}…</span></div> :
-          <button className="text-action" onClick={() => setHint(true)}>Give me a hint</button>}
-        <div className="study-actions"><button className="button" onClick={() => { if (!answer.trim()) setAnswer('I’m not sure yet.'); setCompare(true); }}>{answer.trim() ? 'Compare with source' : 'I’m not sure yet'}</button></div>
+        {hint ? <div className="study-hint"><strong>Source clue · {note.source.title}</strong><span>{note.source.quote.trim().split(/\s+/).length > 12 ? note.source.quote.trim().split(/\s+/).slice(0, 8).join(' ') + '…' : describeLocation(note.source)}</span></div> :
+          <button className="text-action" onClick={() => { setHint(true); setChanged(true); }}>Give me a hint</button>}
+        <div className="study-actions"><button className="button" onClick={() => { if (!answer.trim()) { setAnswer('I’m not sure yet.'); setChanged(true); } setCompare(true); }}>{answer.trim() ? 'Compare with source' : 'I’m not sure yet'}</button></div>
       </>}
     </>)}
   </section>;
