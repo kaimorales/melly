@@ -435,11 +435,11 @@ export default function App() {
     requestAnimationFrame(() => textarea.current?.focus());
     return chat;
   };
-  const askAbout = async (passage: LearningSource) => {
+  const askAbout = async (passage: LearningSource, question?: string) => {
     const projectId = library.current.projectId;
     const sameChat = selectedChat && selectedChat.folderId === projectId && !running.has(selectedChat.id);
     const chat = sameChat ? selectedChat : await createChat(projectId);
-    await composer.setLearningFor(chat.id, {...(sameChat ? composer.learning : {}), passage});
+    await composer.setLearningFor(chat.id, {passage}, question);
     selectChat(chat);
     requestAnimationFrame(() => textarea.current?.focus());
   };
@@ -561,8 +561,10 @@ export default function App() {
     if (chat.folderId === folderId || running.has(chat.id) || movingIds.current.has(chat.id)) return;
     movingIds.current.add(chat.id); setMoving(new Set(movingIds.current));
     try {
+      await composer.flush();
       await backend.invoke('move_chat', { chatId: chat.id, folderId });
       setData((current) => current && { ...current, chats: current.chats.map((entry) => entry.id === chat.id ? { ...entry, folderId } : entry) });
+      composer.clearLearningAfterMove(chat.id);
       // A permission granted for the previous folder never follows a move.
       if (selectedRef.current === chat.id) setManualFolder(false);
       setNotice(`Moved “${chat.title}” to ${data?.folders.find((folder) => folder.id === folderId)?.title || 'Recent'}.`);
@@ -624,7 +626,7 @@ export default function App() {
       {view === 'library' ? <Suspense fallback={<div className="loading-state">Opening library…</div>}>
         <LearningWorkspace current={library.current} folders={data.folders} revision={libraryRevision} onBack={() => library.back(setView)} onVisit={library.visit} onReplace={library.replace}
           onProject={library.project} onFiles={setProjectFiles} onCreate={() => setNameAction({kind:'new-folder'})}
-          onAsk={passage => { void askAbout(passage).catch(reason => setNotice(errorText(reason))); }} />
+          onAsk={(passage,question) => { void askAbout(passage,question).catch(reason => setNotice(errorText(reason))); }} />
       </Suspense> : view === 'settings' ? <SettingsView data={data} theme={theme} onSettings={saveSettings} refresh={refresh} onSeed={seed} report={setNotice} /> : <>
         <div className="conversation-scroll" ref={scroll} onScroll={conversation.onScroll} onWheel={event => { if (event.deltaY < 0) conversation.pause(); }} onClickCapture={conversation.onInteract} onKeyDown={event => { if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) conversation.pause(); }}>
           <div ref={conversation.content} className={`conversation-content ${!items.length && !loading ? 'is-empty' : ''}`}>

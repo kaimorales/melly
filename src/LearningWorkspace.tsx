@@ -20,7 +20,7 @@ interface Props {
   onProject: (id: string | null) => void;
   onCreate: () => void;
   onFiles: (folder: Folder) => void;
-  onAsk: (source: LearningSource) => void;
+  onAsk: (source: LearningSource, question?: string) => void;
 }
 
 export default function LearningWorkspace({current, folders, revision, onVisit, onReplace, onBack, onProject, onCreate, onFiles, onAsk}: Props) {
