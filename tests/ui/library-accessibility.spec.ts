@@ -61,9 +61,71 @@ test('narrow offline library can search an installed pack and attach a note to t
   await expect(page.getByText('Copied this idea into my own words.',{exact:true}).first()).toBeVisible();
   await page.getByRole('button',{name:'Go back'}).click();
   await expect(page.getByRole('heading',{name:'Tidal locking',exact:true})).toBeVisible();
-  await page.getByRole('button',{name:/Select passage in/}).first().click();
+  const excerpt = page.getByLabel('Selected passage actions').locator('q');
+  await expect(excerpt).toContainText('Tidal locking');
+  const quote = await excerpt.textContent();
+  await page.getByText(/Notes on this article ·/).click();
+  await page.getByRole('button',{name:/Copied this idea into my own words/}).click();
+  await expect(page.getByRole('heading',{name:'Your note',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Go back'}).click();
+  await expect(excerpt).toHaveText(quote!);
   await page.getByRole('button',{name:'Connections',exact:true}).click();
   await expect(page.getByRole('button',{name:/Copied this idea/})).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   expect(unexpected).toEqual([]);
+});
+
+test('late project results stay out of the new project and idle reading stays offline', async ({page}) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'Try an example'}).click();
+  await page.evaluate(async () => {
+    const {mockBackend} = await import('/src/mock-backend.ts');
+    const original = mockBackend.invoke.bind(mockBackend);
+    const saved = window as unknown as {releaseFileSearch:()=>void; libraryCommands:string[]};
+    saved.libraryCommands = [];
+    mockBackend.invoke = async (command, args) => {
+      saved.libraryCommands.push(command);
+      if (command === 'library_find_files' && args?.query === 'old project') {
+        await new Promise<void>(resolve => { saved.releaseFileSearch = resolve; });
+        return [{title:'Old project passage',kind:'file',id:'older',locator:'lines:1-1',quote:'Old text'}];
+      }
+      return original(command, args);
+    };
+  });
+  await mainLibrary(page);
+  const project = page.getByRole('combobox',{name:'Library project'});
+  await project.selectOption({label:'Astronomy'});
+  const input = page.getByRole('searchbox',{name:'Search library'});
+  await input.fill('old project');
+  await page.waitForFunction(() => 'releaseFileSearch' in window);
+  await project.selectOption({label:'Writing'});
+  await input.fill('second project');
+  await page.evaluate(() => (window as unknown as {releaseFileSearch:()=>void}).releaseFileSearch());
+  await expect(page.getByText(/No matching passages/)).toBeVisible();
+  await expect(page.getByText('Old project passage',{exact:true})).toHaveCount(0);
+  await page.clock.install();
+  const reads = () => page.evaluate(() => (window as unknown as {libraryCommands:string[]}).libraryCommands.filter(c => c.startsWith('wiki_') || c.startsWith('library_')));
+  const atRest = await reads();
+  await page.clock.fastForward(60_000);
+  expect(await reads()).toEqual(atRest);
+  expect(atRest).not.toContain('wiki_catalog');
+});
+
+test('returning from a draft excerpt focuses its original button and leaves the question intact', async ({page}) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'Try an example'}).click();
+  await mainLibrary(page);
+  await page.getByRole('combobox',{name:'Library project'}).selectOption({label:'Astronomy'});
+  await page.getByRole('button',{name:/field-notes.md/}).first().click();
+  await page.getByRole('button',{name:/Select passage in/}).first().click();
+  await page.getByRole('button',{name:'Ask in chat'}).click();
+  const composer = page.getByRole('textbox',{name:'Message'});
+  await composer.fill('How does this relate to my paper?');
+  const chip = page.getByRole('button',{name:'Open selected passage in field-notes.md'});
+  await chip.focus(); await chip.press('Enter');
+  await expect(page.getByLabel('Selected passage actions')).toBeVisible();
+  await page.getByRole('button',{name:'Back',exact:true}).focus();
+  await page.keyboard.press('Enter');
+  await expect(chip).toBeFocused();
+  await expect(composer).toHaveValue('How does this relate to my paper?');
 });
