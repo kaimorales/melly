@@ -3,6 +3,9 @@ name = "melly-desktop"
 version = "1.0.0"
 edition = "2024"
 
+[features]
+native-smoke = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

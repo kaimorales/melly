@@ -242,3 +242,9 @@ Saved credentials mean configuration, not live verification. No API key or token
 ## Known limits
 
 Single ChatGPT account selection; old inaccessible Keychain namespaces are retained, and remote revocation is manual. Chat data is local SQLite with restricted file permissions, not separately encrypted. An abrupt process kill can lose the current uncommitted partial response; startup marks abandoned placeholders interrupted. Ordinary Quit returns immediately when idle; during rotating authorization work it can wait up to 65 seconds to save the result. A force quit or expired shutdown deadline cannot guarantee recovery of a remotely rotated token. The upstream `block 0.1.6` dependency used by AppKit secure input emits a future Rust compatibility notice; the current pinned build and Clippy checks pass.
+
+## Native learning workflow
+
+Run `npm run test:native` from a macOS window session. It builds a local signed smoke app in a temporary directory, opens the real WKWebView, and removes the bundle and profile after the run. The QA build uses a separate bundle identifier, ephemeral browser storage, and in-memory credentials. Use `npm run test:native -- "/path/to/Melly Smoke.app"` to repeat a measurement against the same QA binary.
+
+The test opens Library from the sidebar, creates a project and a recall note, and indexes 255 additional synthetic notes. It searches from the library, opens the result, answers the question, and grades the attempt. After exit, a separate read-only SQLite query verifies the note count, saved answer, rating and next review. Timings cover process entry to two rendered frames, first Library render, keystroke to search results including debounce, and 25 already-warm native full-text lookups. On this test profile, WebKit's clock reports integer milliseconds.

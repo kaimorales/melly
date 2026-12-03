@@ -1,0 +1,13 @@
+{
+  "productName": "Melly Smoke",
+  "identifier": "com.melly.desktop.smoke",
+  "app": {
+    "windows": [{
+      "label": "main", "title": "Melly Smoke", "width": 1200, "height": 820,
+      "minWidth": 760, "minHeight": 560, "dragDropEnabled": true,
+      "titleBarStyle": "Overlay", "hiddenTitle": true,
+      "trafficLightPosition": {"x": 18, "y": 21}, "backgroundColor": "#171717",
+      "incognito": true
+    }]
+  }
+}
