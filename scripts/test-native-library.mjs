@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +27,7 @@ try {
   try {
     const output = execFileSync(join(app, 'Contents/MacOS/melly-desktop'), [], {
       cwd: root, encoding: 'utf8', timeout: 45_000, killSignal: 'SIGKILL',
-      env: { ...process.env, MELLY_SMOKE_PROFILE: profile },
+      env: { ...process.env, MELLY_SMOKE_PROFILE: profile, ...(process.env.MELLY_SMOKE_SNAPSHOT ? {MELLY_SMOKE_WANT_SNAPSHOT: '1'} : {}) },
     });
     const report = output.split('\n').find(line => line.startsWith('MELLY_SMOKE '));
     if (!report) throw new Error('The native frontend did not complete the smoke test.');
@@ -40,6 +41,9 @@ try {
     {encoding: 'utf8'}).trim();
     if (persisted !== result.corpusSize + '|1') throw new Error('The indexed notes or review did not survive shutdown.');
     const launch = JSON.parse(await readFile(join(profile, 'startup-metric.json'), 'utf8'));
+    if (process.env.MELLY_SMOKE_SNAPSHOT) {
+      await copyFile(join(profile, 'library.png'), resolve(process.env.MELLY_SMOKE_SNAPSHOT), constants.COPYFILE_EXCL);
+    }
     console.log(JSON.stringify({ ...launch, ...result }, null, 2));
   } finally {
     await rm(profile, { recursive: true, force: true });

@@ -89,6 +89,9 @@
     await waitFor('saved review', () => [...document.querySelectorAll('h2')].find(e => e.textContent === 'Practice saved'));
     const remaining = await invoke('study_due', {projectId});
     if (remaining.length) throw new Error('Graded question remained in the due queue');
+    await click('Library');
+    await element('input[aria-label="Search library"]');
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     samples.sort((a, b) => a - b);
     await finish({ ok: true, firstLibraryMs, searchDisplayMs, lookupMedianMs: samples[12], lookupP95Ms: samples[23], samples: samples.length, corpusSize });
   } catch (error) {
