@@ -221,7 +221,7 @@ async fn real_catalog_download_index_and_search() {
         CancellationToken::new(),
         Arc::new(move |phase, done, total| {
             let mut prev = previous.lock().unwrap();
-            if &*prev != phase {
+            if *prev != phase {
                 eprintln!("{phase} at {:?} ({done}/{total})", started.elapsed());
                 *prev = phase.into();
             }
