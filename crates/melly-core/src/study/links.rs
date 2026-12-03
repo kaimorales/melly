@@ -19,7 +19,10 @@ impl Store {
         let terms = if query.trim().is_empty() {
             fts_query(&format!(
                 "{} {} {} {}",
-                note.summary.body, note.summary.question, note.source.title, note.source.quote
+                note.summary.body,
+                note.summary.question,
+                note.source.as_ref().map_or("", |s| &s.title),
+                note.source.as_ref().map_or("", |s| &s.quote)
             ))
         } else {
             fts_query(query)
@@ -46,10 +49,9 @@ impl Store {
             })
         })? {
             let s = row?;
-            if !(s.kind == note.source.kind
-                && s.id == note.source.id
-                && s.locator == note.source.locator)
-                && !note.links.contains(&s)
+            if !note.source.as_ref().is_some_and(|origin| {
+                origin.kind == s.kind && origin.id == s.id && origin.locator == s.locator
+            }) && !note.links.contains(&s)
                 && !found.contains(&s)
             {
                 found.push(s);
@@ -64,7 +66,10 @@ impl Store {
     pub fn study_link(&self, project_id: &str, note_id: &str, target: &StudySource) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         let note = self.study_note(project_id, note_id)?;
-        ensure!(target != &note.source, "This is the note’s original source");
+        ensure!(
+            note.source.as_ref() != Some(target),
+            "This is the note’s original source"
+        );
         if note.links.contains(target) {
             return Ok(());
         }
