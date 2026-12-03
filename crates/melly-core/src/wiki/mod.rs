@@ -87,3 +87,6 @@ pub struct WikiProgress {
 }
 
 pub type Progress<'a> = &'a (dyn Fn(&str, u64, u64) + Send + Sync);
+
+#[cfg(test)]
+mod tests;
