@@ -231,3 +231,153 @@ fn archives_and_deletions_leave_no_orphaned_learning_data() {
         assert_eq!(count, 0);
     }
 }
+
+#[test]
+fn backup_restores_original_passages_reviews_and_drafts_under_fresh_scoped_ids() {
+    use crate::{
+        learning::{ReadingKind, ReadingLocation, ReadingSelection},
+        portable::Backup,
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let db = Store::open(&directory.path().join("source.sqlite")).unwrap();
+    let p = db.create_project("Observations").unwrap().id;
+    let chat = db.create_chat(Some(&p)).unwrap();
+    let mut n = input();
+    // A removed external file keeps the note's original excerpt without granting a future filesystem path.
+    n.source = indexed(
+        &db,
+        &p,
+        "external.md",
+        "Tycho’s crater rim was still visible.",
+    );
+    let external_id = n.source.id.clone();
+    db.study_save_note(&p, &n).unwrap();
+    db.conn
+        .execute("DELETE FROM project_files WHERE id=?1", [&external_id])
+        .unwrap();
+    let bytes = b"Tycho appears in the sketches.";
+    let managed = ProjectFile {
+        id: Uuid::new_v4().to_string(),
+        folder_id: p.clone(),
+        name: "paper.md".into(),
+        bytes: bytes.len() as u64,
+        revision: crate::linked::revision(bytes),
+        linked_path: None,
+    };
+    let file_dir = crate::projects::project_directory(&db.project_root().unwrap(), &p)
+        .unwrap()
+        .join(&managed.id);
+    std::fs::create_dir(&file_dir).unwrap();
+    std::fs::write(file_dir.join(&managed.name), bytes).unwrap();
+    db.index_project_file(
+        &managed,
+        &text_passages(std::str::from_utf8(bytes).unwrap(), None),
+    )
+    .unwrap();
+    let dest = StudySource {
+        kind: SourceKind::File,
+        id: managed.id.clone(),
+        locator: "lines:1-1".into(),
+        title: managed.name.clone(),
+        quote: "Tycho appears".into(),
+    };
+    db.study_link(&p, &n.id, &dest).unwrap();
+    let attempt = ReviewInput {
+        id: Uuid::new_v4().to_string(),
+        expected_version: 1,
+        answer: "The viewing orientation stays similar.".into(),
+        rating: Rating::Good,
+        used_hint: false,
+    };
+    let reviewed = db.study_review(&p, &n.id, &attempt).unwrap();
+    db.study_save_draft(
+        &p,
+        &n.id,
+        reviewed.summary.version,
+        &AttemptDraft {
+            answer: "I wonder whether phases affect this.".into(),
+            used_hint: true,
+        },
+    )
+    .unwrap();
+    let own_note = db.study_references(&chat.id, "Tycho").unwrap().remove(0);
+    let selection = |s: &StudySource| {
+        ReadingSelection {
+            location: ReadingLocation {
+                kind: ReadingKind::File,
+                id: s.id.clone(),
+                locator: s.locator.clone(),
+            },
+            quote: s.quote.clone(),
+            title: s.title.clone(),
+        }
+        .into_source()
+        .unwrap()
+    };
+    let citations = [own_note, selection(&dest), selection(&n.source)];
+    let msg = db
+        .insert_message(&chat.id, "assistant", "", "streaming", None, None, None)
+        .unwrap();
+    db.finish_message(
+        &msg.id,
+        &format!("See [my note](melly-source:{})", n.id),
+        "complete",
+        &citations,
+    )
+    .unwrap();
+    let backup = db
+        .backup(Some(&p), |p| Ok(std::fs::read(p)?))
+        .unwrap()
+        .bytes()
+        .unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let target = Store::open(&other.path().join("target.sqlite")).unwrap();
+    let result = target
+        .restore_backup(Backup::from_bytes(&backup).unwrap())
+        .unwrap();
+    assert_eq!(result.study_notes, 1);
+    let project = target.folders().unwrap()[0].id.clone();
+    let note_id = target
+        .study_notes(&project, "", None)
+        .unwrap()
+        .items
+        .remove(0)
+        .id;
+    let note = target.study_note(&project, &note_id).unwrap();
+    assert_ne!(note_id, n.id);
+    assert_ne!(note.source.id, external_id);
+    assert_eq!(note.source.quote, n.source.quote);
+    let new_file = &target.project_files(&project).unwrap()[0];
+    assert_eq!(note.links[0].id, new_file.id);
+    assert_eq!(note.summary.due_at, reviewed.summary.due_at);
+    assert_eq!(
+        target.study_history(&project, &note_id).unwrap()[0].answer,
+        attempt.answer
+    );
+    assert!(
+        target
+            .study_attempt_draft(&project, &note_id)
+            .unwrap()
+            .unwrap()
+            .used_hint
+    );
+    let messages = target
+        .messages(&target.chats().unwrap()[0].id, None)
+        .unwrap();
+    let m = &messages[0];
+    assert_eq!(m.sources[0].id, note_id);
+    assert!(m.content.contains(&format!("melly-source:{note_id}")));
+    assert_eq!(m.sources[1].reading.as_ref().unwrap().id, new_file.id);
+    assert!(m.sources[2].reading.is_none());
+    assert_eq!(m.sources[2].kind, "unavailable");
+    assert_eq!(m.sources[2].snippet, n.source.quote);
+    let mut legacy: serde_json::Value = serde_json::from_slice(&backup).unwrap();
+    legacy.as_object_mut().unwrap().remove("study");
+    assert_eq!(
+        Backup::from_bytes(&serde_json::to_vec(&legacy).unwrap())
+            .unwrap()
+            .summary()
+            .study_notes,
+        0
+    );
+}
