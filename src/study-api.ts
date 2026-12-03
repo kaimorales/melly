@@ -2,6 +2,7 @@ import { backend } from './backend';
 import type { AttemptDraft, DueQuestion, NoteCursor, NoteInput, NotePage, NoteSummary, Review, ReviewInput, StudyNote, StudySource } from './study-types';
 
 export const study = {
+  exportMarkdown: (projectId: string) => backend.invoke<boolean>('study_export_markdown', {projectId}),
   notes: (projectId: string, queryText = '', before: NoteCursor | null = null) => backend.invoke<NotePage>('study_notes', { projectId, queryText, before }),
   note: (projectId: string, noteId: string) => backend.invoke<StudyNote>('study_note', { projectId, noteId }),
   save: (projectId: string, input: NoteInput) => backend.invoke<StudyNote>('study_save_note', { projectId, input }),

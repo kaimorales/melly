@@ -511,3 +511,50 @@ fn migrating_passage_only_profiles_preserves_questions_links_history_and_fts() -
     );
     Ok(())
 }
+
+#[test]
+fn markdown_export_keeps_unicode_provenance_and_excludes_machine_paths_and_other_projects()
+-> anyhow::Result<()> {
+    let db = Store::memory()?;
+    let p = db.create_folder("学習 — Lune")?;
+    let other = db.create_folder("Private")?;
+    assert_eq!(
+        db.study_markdown(&p.id)?,
+        "# 学習 — Lune — Notes\n\nNo notes in this project.\n"
+    );
+    let mut hidden = input();
+    hidden.body = "OTHER_PROJECT_MARKER".into();
+    db.study_save_note(&other.id, &hidden)?;
+    let mut n = input();
+    n.body = "La Lune paraît immobile. 🌙".into();
+    n.question = "Pourquoi revient-elle ici ?".into();
+    let mut source = wiki();
+    source.quote = "Première ligne.\n月光".into();
+    n.source = Some(source.clone());
+    db.study_save_note(&p.id, &n)?;
+    let mut local = indexed(&db, &p.id, "sketches.md", "Two sketches agree.");
+    local.title = "/private/synthetic-owner/papers/sketches.md".into();
+    local.locator = "lines:5-7".into();
+    db.study_link(&p.id, &n.id, &local)?;
+    let markdown = db.study_markdown(&p.id)?;
+    for text in [
+        "La Lune paraît immobile. 🌙",
+        "Pourquoi revient-elle ici ?",
+        "**Original passage** · Moon · Orbit",
+        "> Première ligne.\n> 月光",
+        "**Connected passage** · sketches.md · Lines 5–7",
+        "> Two sketches agree.",
+    ] {
+        assert!(markdown.contains(text), "Missing {text}");
+    }
+    for hidden in [
+        &local.id,
+        &source.id,
+        &n.id,
+        "private/synthetic-owner",
+        "OTHER_PROJECT_MARKER",
+    ] {
+        assert!(!markdown.contains(hidden));
+    }
+    Ok(())
+}

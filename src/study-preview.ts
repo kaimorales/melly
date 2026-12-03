@@ -29,6 +29,7 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
   const list=()=>[...notes.values()].sort((a,b)=>b.updatedAt-a.updatedAt || b.id.localeCompare(a.id));
   const run = (): unknown => {
     switch (command) {
+      case 'study_export_markdown': throw new Error('Open the desktop app to export notes to a Markdown file.');
       case 'study_notes': {
         const query=String(args.queryText??'').trim().toLocaleLowerCase();
         const before=args.before as NoteCursor | null;
