@@ -119,12 +119,15 @@ fn current_time() -> i64 {
 }
 
 fn bounded(value: &str, limit: usize, label: &str) -> anyhow::Result<()> {
-    anyhow::ensure!(value.len() <= limit && !value.contains('\0'), "{label} is too long or contains a null character");
+    anyhow::ensure!(
+        value.len() <= limit && !value.contains('\0'),
+        "{label} is too long or contains a null character"
+    );
     Ok(())
 }
-mod search;
 mod links;
 mod practice;
+mod search;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -141,3 +144,6 @@ pub struct AttemptDraft {
     pub answer: String,
     pub used_hint: bool,
 }
+
+#[cfg(test)]
+mod tests;
