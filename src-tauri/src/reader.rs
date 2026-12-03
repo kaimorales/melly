@@ -355,3 +355,60 @@ pub async fn reader_find(
     .map_err(|_| "Could not search the document")?
     .map_err(error)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use melly_core::{
+        linked,
+        projects::{ProjectFile, text_passages},
+    };
+    #[test]
+    fn selected_file_passage_is_checked_against_project_location_and_current_revision() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(&temp.path().join("reader.sqlite")).unwrap();
+        let project = store.create_folder("Reading").unwrap();
+        let other = store.create_folder("Another library").unwrap();
+        let root = temp.path().join("sources");
+        std::fs::create_dir(&root).unwrap();
+        let data = "Two evenings.\nFirst crater.\n\nSame crater; new shadow.\n";
+        std::fs::write(root.join("observations.md"), data).unwrap();
+        let link = store.set_project_link(&project.id, &root).unwrap();
+        let file = ProjectFile {
+            id: uuid::Uuid::new_v4().to_string(),
+            folder_id: project.id.clone(),
+            name: "observations.md".into(),
+            linked_path: Some("observations.md".into()),
+            bytes: data.len() as u64,
+            revision: linked::revision(data.as_bytes()),
+        };
+        let id = file.id.clone();
+        store
+            .replace_linked_index(&link, &[(file, text_passages(data, None))], "Ready")
+            .unwrap();
+        let store = Arc::new(Mutex::new(store));
+        let quote = "Same crater; new shadow.";
+        assert_eq!(
+            resolve_passage(&store, &project.id, &id, "lines:4-4", quote)
+                .unwrap()
+                .1,
+            quote
+        );
+        assert!(resolve_passage(&store, &other.id, &id, "lines:4-4", quote).is_err());
+        assert!(resolve_passage(&store, &project.id, &id, "lines:1-2", quote).is_err());
+        assert!(resolve_passage(&store, &project.id, &id, "lines:4-4", "invented").is_err());
+        let doc = load(&store, &project.id, &id).unwrap();
+        let blocks = doc.blocks(1);
+        assert_eq!(blocks[1].locator, "lines:4-4");
+        assert_eq!(
+            select_page(&doc, None, Some("lines:1-2"), Some(quote)),
+            (1, false)
+        );
+        assert_eq!(
+            select_page(&doc, None, Some("lines:1-2"), Some("Missing fact")),
+            (1, true)
+        );
+        std::fs::write(root.join("observations.md"), "Replaced.").unwrap();
+        assert!(resolve_passage(&store, &project.id, &id, "lines:4-4", quote).is_err());
+    }
+}
