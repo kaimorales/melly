@@ -1,0 +1,7 @@
+.learning-scope-options { display:grid; gap:12px; margin:18px 0; }
+.learning-scope-options label { display:flex; align-items:flex-start; gap:10px; font-size:14px; }
+.learning-scope-options small { display:block; color:var(--secondary); font-size:12px; margin-top:2px; }
+.learning-passage-chip { display:inline-flex; align-items:center; max-width:100%; background:var(--panel); border:1px solid var(--rule); border-radius:8px; padding:2px 4px; }
+.learning-passage-chip .source { display:flex; align-items:center; gap:6px; color:var(--ink); padding:3px; min-width:0; }
+.learning-passage-chip .source span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.learning-passage-chip .icon { width:13px; height:13px; }

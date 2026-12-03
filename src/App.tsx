@@ -1,3 +1,4 @@
+import './learning-controls.css';
 import { lazy, Suspense } from 'react';
 import { useLibraryNavigation } from './useLibraryNavigation';
 import { LearningSourceButton, SelectedPassage } from './LearningSources';
