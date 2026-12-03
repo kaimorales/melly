@@ -485,20 +485,30 @@ impl Store {
             }
         }
         for (file, passages) in files {
-            ensure!(file.folder_id == link.folder_id, "File belongs to another project");
-            let path = file.linked_path.as_deref().context("Missing relative path")?;
+            ensure!(
+                file.folder_id == link.folder_id,
+                "File belongs to another project"
+            );
+            let path = file
+                .linked_path
+                .as_deref()
+                .context("Missing relative path")?;
             let file_id = if let Some(old) = existing.get(path) {
                 if old.revision == file.revision {
                     continue;
                 }
-                tx.execute("UPDATE project_files SET bytes=?2,revision=?3 WHERE id=?1",
-                    params![old.id,file.bytes,file.revision])?;
+                tx.execute(
+                    "UPDATE project_files SET bytes=?2,revision=?3 WHERE id=?1",
+                    params![old.id, file.bytes, file.revision],
+                )?;
                 tx.execute("DELETE FROM project_chunks WHERE file_id=?1", [&old.id])?;
                 &old.id
             } else {
                 self.add_project_file(file)?;
-                tx.execute("INSERT INTO project_file_locations(file_id,relative_path) VALUES(?1,?2)",
-                    params![file.id,path])?;
+                tx.execute(
+                    "INSERT INTO project_file_locations(file_id,relative_path) VALUES(?1,?2)",
+                    params![file.id, path],
+                )?;
                 &file.id
             };
             for passage in passages {
