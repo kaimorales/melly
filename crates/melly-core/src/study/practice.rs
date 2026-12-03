@@ -7,7 +7,7 @@ const MINUTE: i64 = 60_000;
 const DAY: i64 = 24 * 60 * MINUTE;
 
 impl Rating {
-    fn key(self) -> &'static str {
+    pub(super) fn key(self) -> &'static str {
         match self {
             Self::Again => "again",
             Self::Hard => "hard",
@@ -143,10 +143,25 @@ impl Store {
         Ok(self.conn.prepare("SELECT a.id,a.question,a.answer,a.rating,a.used_hint,a.reviewed_at,a.next_due_at
             FROM study_attempts a JOIN study_notes n ON n.id=a.note_id WHERE n.project_id=?1 AND n.id=?2
             ORDER BY a.reviewed_at DESC,a.rowid DESC LIMIT 30")?
-            .query_map([project_id,note_id],|r|{
-                let rating=match r.get::<_,String>(3)?.as_str(){
-                  "again"=>Rating::Again,"hard"=>Rating::Hard,"good"=>Rating::Good,"easy"=>Rating::Easy,_=>return Err(rusqlite::Error::InvalidQuery)};
-                Ok(Review{id:r.get(0)?,question:r.get(1)?,answer:r.get(2)?,rating,used_hint:r.get(4)?,reviewed_at:r.get(5)?,next_due_at:r.get(6)?})
-            })?.collect::<rusqlite::Result<_>>()?)
+            .query_map([project_id,note_id],read_review)?.collect::<rusqlite::Result<_>>()?)
     }
+}
+
+pub(super) fn read_review(row: &rusqlite::Row<'_>) -> rusqlite::Result<Review> {
+    let rating = match row.get::<_, String>(3)?.as_str() {
+        "again" => Rating::Again,
+        "hard" => Rating::Hard,
+        "good" => Rating::Good,
+        "easy" => Rating::Easy,
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    };
+    Ok(Review {
+        id: row.get(0)?,
+        question: row.get(1)?,
+        answer: row.get(2)?,
+        rating,
+        used_hint: row.get(4)?,
+        reviewed_at: row.get(5)?,
+        next_due_at: row.get(6)?,
+    })
 }
