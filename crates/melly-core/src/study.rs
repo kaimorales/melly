@@ -90,7 +90,7 @@ pub struct ReviewInput {
     pub used_hint: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
     pub id: String,

@@ -33,7 +33,7 @@ pub(super) fn source(row: &Row<'_>, offset: usize) -> rusqlite::Result<StudySour
     })
 }
 
-pub(super) fn check_source(store: &Store, project_id: &str, s: &StudySource) -> Result<()> {
+pub(super) fn validate_snapshot(s: &StudySource) -> Result<()> {
     bounded(&s.id, 4096, "Source identifier")?;
     bounded(&s.locator, 1024, "Passage location")?;
     bounded(&s.title, 2048, "Source title")?;
@@ -42,6 +42,11 @@ pub(super) fn check_source(store: &Store, project_id: &str, s: &StudySource) -> 
         !s.id.trim().is_empty() && !s.title.trim().is_empty() && !s.quote.trim().is_empty(),
         "Select a source passage first"
     );
+    Ok(())
+}
+
+pub(super) fn check_source(store: &Store, project_id: &str, s: &StudySource) -> Result<()> {
+    validate_snapshot(s)?;
     if s.kind == SourceKind::File {
         let file = store.project_file(&s.id)?;
         ensure!(
