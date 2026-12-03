@@ -82,6 +82,7 @@ pub struct Engine {
     plan_vault: RwLock<Arc<dyn SecretStore>>,
     transport: Arc<dyn Transport>,
     active: Mutex<HashMap<String, CancellationToken>>,
+    learning: Option<Arc<dyn crate::learning::LearningLookup>>,
 }
 #[derive(Default)]
 struct Output {
@@ -110,6 +111,7 @@ struct Turn {
     search_query: Option<String>,
     project_sources: Vec<Source>,
     project_query: String,
+    learning_scope: crate::learning::LearningScope,
     coding: Option<Arc<dyn crate::coding::CodingTools>>,
 }
 #[derive(serde::Deserialize)]
@@ -173,8 +175,14 @@ impl Engine {
             vault,
             transport,
             active: Mutex::new(HashMap::new()),
+            learning: None,
         }
     }
+    pub fn with_learning(mut self, lookup: Arc<dyn crate::learning::LearningLookup>) -> Self {
+        self.learning = Some(lookup);
+        self
+    }
+
     /// One immutable credential namespace for an entire plan operation.
     pub fn plan_vault(&self) -> Arc<dyn SecretStore> {
         self.plan_vault.read().unwrap().clone()
@@ -472,6 +480,25 @@ impl Engine {
         sink: UpdateSink,
         coding: Option<Arc<dyn crate::coding::CodingTools>>,
     ) -> Result<Message> {
+        self.start_with_learning(
+            input,
+            attachment,
+            attachment_ids,
+            sink,
+            coding,
+            Default::default(),
+        )
+    }
+
+    pub fn start_with_learning(
+        self: &Arc<Self>,
+        input: SendInput,
+        attachment: Option<&TextAttachment>,
+        attachment_ids: &[String],
+        sink: UpdateSink,
+        coding: Option<Arc<dyn crate::coding::CodingTools>>,
+        scope: crate::learning::LearningScope,
+    ) -> Result<Message> {
         ensure!(
             !input.retry || attachment_ids.is_empty(),
             "Retry uses the original attachments"
@@ -531,6 +558,16 @@ impl Engine {
         );
         let store = self.store.lock().unwrap();
         let chat = store.chat(&input.chat_id)?;
+        let scope = if input.retry {
+            store.last_learning_scope(&chat.id)?
+        } else {
+            scope
+        };
+        scope.validate(chat.folder_id.as_deref())?;
+        ensure!(
+            scope.is_empty() || self.learning.is_some(),
+            "The local learning library is unavailable"
+        );
         if let Some(folder) = &chat.folder_id {
             store.ensure_active_project(folder)?;
         }
@@ -587,8 +624,12 @@ impl Engine {
                 ),
             ));
         }
-        let mut project_sources = if input.folder_context {
-            store.project_references(&input.chat_id, &content)?
+        let mut project_sources = if input.folder_context || scope.files {
+            let mut sources = store.project_references(&input.chat_id, &content)?;
+            if !input.folder_context {
+                sources.retain(|source| source.kind == "file");
+            }
+            sources
         } else {
             vec![]
         };
@@ -612,6 +653,9 @@ impl Engine {
             TOOL_POLICY,
             store.summary_reference(&input.chat_id)?
         );
+        if !scope.is_empty() {
+            prompt.push_str("\nFor questions about the selected learning materials, support claims with passage citations. Identify missing or conflicting evidence. Distinguish your own explanation from the user's notes.");
+        }
         let edit_link = chat
             .folder_id
             .as_deref()
@@ -670,15 +714,7 @@ impl Engine {
         } else if input.retry {
             store.retry_user_message(&input.chat_id)?;
         } else {
-            let user = store.insert_message(
-                &input.chat_id,
-                "user",
-                &content,
-                "complete",
-                None,
-                None,
-                None,
-            )?;
+            let user = store.insert_learning_question(&input.chat_id, &content, &scope)?;
             store.attach_to_message(&user.id, attachment_ids)?;
         }
         if chat.title == "New chat" {
@@ -746,6 +782,7 @@ impl Engine {
             search_query,
             project_sources,
             project_query: content,
+            learning_scope: scope,
             coding,
         };
         let engine = self.clone();
@@ -802,8 +839,68 @@ impl Engine {
             data.sources.clone(),
         );
     }
+    async fn add_learning_sources(&self, turn: &mut Turn) -> Result<()> {
+        if turn.learning_scope.is_empty() {
+            return Ok(());
+        }
+        let lookup = self
+            .learning
+            .clone()
+            .context("Learning library is unavailable")?;
+        let project = self
+            .store
+            .lock()
+            .unwrap()
+            .chat(&turn.input.chat_id)?
+            .folder_id;
+        let scope = turn.learning_scope.clone();
+        let query = turn.project_query.clone();
+        let chat_id = turn.input.chat_id.clone();
+        let cancel = turn.cancel.clone();
+        emit(turn, "tool", "Reading learning sources", vec![]);
+        let mut found = tokio::task::spawn_blocking(move || {
+            lookup.retrieve(&chat_id, project.as_deref(), &scope, &query, &cancel)
+        })
+        .await??;
+        ensure!(!turn.cancel.is_cancelled(), "Request cancelled");
+        if let Some(selected) = &turn.learning_scope.passage {
+            ensure!(
+                found.first().and_then(|s| s.reading.as_ref()) == Some(&selected.location),
+                "The selected passage is no longer available. Reopen its source to select it again."
+            );
+        }
+        let mut ranked = Vec::new();
+        // Leave room for both the library and the project in the smallest local context.
+        let ordinary = std::mem::take(&mut turn.project_sources);
+        let mut ordinary = ordinary.into_iter();
+        let mut learning = found.drain(..);
+        loop {
+            let a = learning.next();
+            let b = ordinary.next();
+            if a.is_none() && b.is_none() {
+                break;
+            }
+            for source in [a, b].into_iter().flatten() {
+                if !ranked.iter().any(|s: &Source| s.id == source.id) {
+                    ranked.push(source);
+                }
+            }
+        }
+        let local = turn.connection.provider_id == "ollama-local";
+        ranked.truncate(if local { 5 } else { 10 });
+        for source in &mut ranked {
+            source.snippet = source
+                .snippet
+                .chars()
+                .take(if local { 600 } else { 1800 })
+                .collect();
+        }
+        turn.project_sources = ranked;
+        Ok(())
+    }
+
     async fn prepare_project_sources(&self, turn: &mut Turn, output: &Mutex<Output>) -> Result<()> {
-        if turn.input.folder_context
+        if (turn.input.folder_context || turn.learning_scope.files)
             && turn
                 .project_sources
                 .iter()
@@ -819,11 +916,14 @@ impl Engine {
             .await??;
             ensure!(!turn.cancel.is_cancelled(), "Request cancelled");
             if refreshed {
-                let fresh = self
+                let mut fresh = self
                     .store
                     .lock()
                     .unwrap()
                     .project_references(&turn.input.chat_id, &turn.project_query)?;
+                if !turn.input.folder_context {
+                    fresh.retain(|source| source.kind == "file");
+                }
                 turn.project_sources.retain(|source| source.kind != "file");
                 append_sources(&mut turn.project_sources, &fresh);
                 if turn.connection.provider_id == "ollama-local" {
@@ -863,14 +963,27 @@ impl Engine {
                 .retain(|source| source.kind != "file" || valid.contains(&source.id));
         }
 
+        self.add_learning_sources(turn).await?;
+
         // Optional references must fit alongside the user's message.
         while !turn.project_sources.is_empty() {
             let mut messages = turn.request.messages.clone();
-            add_reference(
-                &mut messages,
-                "Project files and past chats selected by Melly",
-                json!(turn.project_sources),
-            )?;
+            if turn.learning_scope.is_empty() {
+                add_reference(
+                    &mut messages,
+                    "Project files and past chats selected by Melly",
+                    json!(turn.project_sources),
+                )?;
+            } else {
+                let evidence: Vec<_> = turn.project_sources.iter().map(|source| json!({
+                    "id": source.id, "kind": source.kind, "title": source.title, "snippet": source.snippet
+                })).collect();
+                add_reference(
+                    &mut messages,
+                    "Passages from the selected learning sources",
+                    json!(evidence),
+                )?;
+            }
             if bound_history(
                 &mut messages,
                 &turn.request.system_prompt,
@@ -888,7 +1001,19 @@ impl Engine {
                 emit(turn, "sources", "", turn.project_sources.clone());
                 break;
             }
+            if turn.project_sources.len() == 1 && turn.learning_scope.passage.is_some() {
+                bail!(
+                    "The selected passage does not fit in this model's remaining context. Shorten the question or select a smaller passage."
+                );
+            }
             turn.project_sources.pop();
+        }
+        if !turn.learning_scope.is_empty() && turn.project_sources.is_empty() {
+            add_reference(
+                &mut turn.request.messages,
+                "No matching learning sources available for this question",
+                json!([]),
+            )?;
         }
         Ok(())
     }

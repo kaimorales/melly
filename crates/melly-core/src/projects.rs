@@ -208,6 +208,8 @@ pub struct FilePassage {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileSource {
+    pub first_line: u32,
+    pub last_line: u32,
     pub file_id: String,
     pub title: String,
     pub page: Option<u32>,
@@ -284,7 +286,12 @@ impl Store {
             .chat(chat_id)?
             .folder_id
             .context("This chat has no project")?;
-        self.ensure_active_project(&folder)?;
+        self.search_library_files(&folder, query)
+    }
+
+    /// Interactive project-library search. Model-facing callers still derive the folder from their chat.
+    pub fn search_library_files(&self, folder: &str, query: &str) -> Result<Vec<Source>> {
+        self.ensure_active_project(folder)?;
         let query = crate::storage::fts_query(query);
         if query.is_empty() {
             return Ok(vec![]);
@@ -316,7 +323,7 @@ impl Store {
         self.conn.query_row("SELECT f.id,f.name,c.page,c.first_line,c.last_line,c.content FROM project_chunks c JOIN project_files f ON f.id=c.file_id WHERE c.id=?1", [id], |r| {
             let name:String = r.get(1)?;
             let page = r.get(2)?;
-            Ok(FileSource {file_id:r.get(0)?,title:passage_title(&name,page,r.get(3)?,r.get(4)?),page,text:r.get(5)?})
+            Ok(FileSource {first_line:r.get(3)?,last_line:r.get(4)?,file_id:r.get(0)?,title:passage_title(&name,page,r.get(3)?,r.get(4)?),page,text:r.get(5)?})
         }).optional()?.context("This file citation is no longer available")
     }
 }

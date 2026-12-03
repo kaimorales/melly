@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from 'react';
+import { onStudyChanged, study } from './study-api';
+import { StudyPractice } from './StudyPractice';
+import { StudyNoteDetail } from './StudyNoteDetail';
+import type { DueQuestion, NotePage, NoteSummary, StudySource } from './study-types';
+import './study.css';
+
+export { StudyCapture } from './StudyCapture';
+export type { StudySource } from './study-types';
+
+interface PanelProps {
+  projectId: string;
+  onOpenSource: (source: StudySource) => void;
+  onClose?: () => void;
+  initialNoteId?: string | null;
+  initialView?: 'notes' | 'review';
+}
+type Screen = { view: 'notes' | 'review' } | { view: 'detail' | 'practice'; id: string };
+
+export function StudyPanel(props: PanelProps) {
+  return <Panel key={[props.projectId, props.initialNoteId, props.initialView].join('/')} {...props} />;
+}
+
+function Panel({ projectId, initialNoteId, initialView, onOpenSource, onClose }: PanelProps) {
+  const [screen, setScreen] = useState<Screen>(() => initialNoteId ? {view:'detail',id:initialNoteId} : {view:initialView ?? 'notes'});
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState<NotePage | null>(null);
+  const [due, setDue] = useState<DueQuestion[]>([]);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const generation = useRef(0);
+  const paging = useRef(false);
+  useEffect(() => onStudyChanged(projectId, () => setRefresh(n => n + 1)), [projectId]);
+  useEffect(() => {
+    let live = true;
+    study.due(projectId).then(rows => { if (live) setDue(rows); }).catch(reason => { if (live) setError(String(reason)); });
+    return () => { live = false; };
+  }, [projectId, refresh, screen.view]);
+  useEffect(() => {
+    const current = ++generation.current;
+    paging.current = false; setLoadingMore(false);
+    setPage(null); setError('');
+    const timer = window.setTimeout(() => {
+      void study.notes(projectId, search).then(result => { if (generation.current === current) setPage(result); })
+        .catch(reason => { if (generation.current === current) setError(String(reason)); });
+    }, search ? 120 : 0);
+    return () => { ++generation.current; window.clearTimeout(timer); };
+  }, [projectId, search, refresh]);
+  const more = async () => {
+    if (!page?.next || paging.current) return;
+    const current = generation.current; paging.current = true; setLoadingMore(true);
+    try {
+      const following = await study.notes(projectId,search,page.next);
+      if (generation.current === current) setPage(previous => ({items:[...(previous?.items || []), ...following.items],next:following.next}));
+    } catch (reason) { if (generation.current === current) setError(String(reason)); }
+    finally { if (generation.current === current) { paging.current = false; setLoadingMore(false); } }
+  };
+  if (screen.view === 'detail') return <StudyNoteDetail key={screen.id} noteId={screen.id} projectId={projectId} onOpen={onOpenSource}
+    onPractice={() => setScreen({view:'practice',id:screen.id})} onBack={() => setScreen({view:'notes'})} />;
+  if (screen.view === 'practice') return <StudyPractice key={screen.id} noteId={screen.id} projectId={projectId}
+    onBack={() => setScreen({view:'notes'})} onNext={() => setScreen({view:'review'})} />;
+  return <section className="study-surface" aria-label="Project study notes">
+    {onClose && <div className="study-toolbar"><button className="text-action" onClick={onClose}>Back</button></div>}
+    <h2>Notes and practice</h2>
+    <div className="study-tabs" role="group" aria-label="Study views">
+      <button aria-pressed={screen.view==='notes'} onClick={() => setScreen({view:'notes'})}>Notes</button>
+      <button aria-pressed={screen.view==='review'} onClick={() => setScreen({view:'review'})}>Review{due.length ? ' · '+due.length : ''}</button>
+    </div>
+    {error && <p className="dialog-error" role="alert">{error}</p>}
+    {screen.view==='notes' ? <>
+      <input type="search" className="study-search" aria-label="Find a note" value={search} maxLength={128} placeholder="Find a note or passage…" onChange={e => setSearch(e.target.value)} />
+      {page && page.items.map(n => <button className="study-list-row" key={n.id} onClick={() => setScreen({view:'detail',id:n.id})}>
+        <span>{n.body || n.question}</span><small>{n.title}</small></button>)}
+      {page && !page.items.length && <p className="study-muted">{search ? 'No matching notes.' : 'Select a passage in a paper, wiki page or project file to save your first note.'}</p>}
+      {page?.next && <button className="text-action" disabled={loadingMore} onClick={() => { void more(); }}>{loadingMore ? 'Loading…' : 'Show more notes'}</button>}
+    </> : <>
+      <h3>Ready to practice</h3>
+      {due.length ? due.map(q => <button className="study-list-row" key={q.id} onClick={() => setScreen({view:'practice',id:q.id})}>
+        <span>{q.question}</span><small>Try it yourself</small></button>) : <p className="study-muted">You’re caught up. Add a question to a note to practice it here.</p>}
+    </>}
+  </section>;
+}
+
+export function StudyBacklinks({ projectId, source, onOpenNote }: { projectId: string; source: StudySource; onOpenNote: (id: string) => void }) {
+  const [notes, setNotes] = useState<NoteSummary[]>([]);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const { kind, id, locator } = source;
+  useEffect(() => onStudyChanged(projectId, () => setRevision(i => i + 1)), [projectId]);
+  useEffect(() => {
+    let alive = true; setNotes([]); setError('');
+    study.backlinks(projectId,{kind,id,locator,title:'',quote:''}).then(rows => { if (alive) setNotes(rows); }).catch(reason => { if (alive) setError(String(reason)); });
+    return () => { alive = false; };
+  }, [projectId, kind, id, locator, revision]);
+  if (error) return <p role="alert" className="dialog-error">{error}</p>;
+  if (!notes.length) return null;
+  return <section className="study-backlinks"><h3>Notes linked here</h3>
+    {notes.map(n => <button className="study-list-row" key={n.id} onClick={() => onOpenNote(n.id)}>
+      <span>{n.body || n.question}</span><small>{n.title}</small></button>)}</section>;
+}

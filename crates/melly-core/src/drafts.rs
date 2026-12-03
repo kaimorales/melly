@@ -11,11 +11,20 @@ pub struct Draft {
     #[serde(default)]
     pub attachment_ids: Vec<String>,
     pub editing_message_id: Option<String>,
+    #[serde(default)]
+    pub learning: crate::learning::LearningScope,
 }
 
 impl Store {
     pub(crate) fn initialize_drafts(&self) -> Result<()> {
         self.conn.execute_batch("CREATE TABLE IF NOT EXISTS composer_drafts(key TEXT PRIMARY KEY,chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,content TEXT NOT NULL,attachments TEXT NOT NULL,editing_message_id TEXT REFERENCES messages(id) ON DELETE SET NULL);")?;
+        let migrated: bool = self.conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('composer_drafts') WHERE name='learning')", [], |row| row.get(0))?;
+        if !migrated {
+            self.conn.execute_batch(
+                "ALTER TABLE composer_drafts ADD COLUMN learning TEXT NOT NULL DEFAULT '{}';",
+            )?;
+        }
+        self.conn.execute_batch("CREATE TRIGGER IF NOT EXISTS learning_draft_project_changed AFTER UPDATE OF folder_id ON chats WHEN old.folder_id IS NOT new.folder_id BEGIN UPDATE composer_drafts SET learning='{}' WHERE chat_id=new.id; END;")?;
         Ok(())
     }
     pub fn composer_draft(&self, chat: Option<&str>) -> Result<Draft> {
@@ -25,7 +34,7 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT content,attachments,editing_message_id FROM composer_drafts WHERE key=?1",
+                "SELECT content,attachments,editing_message_id,learning FROM composer_drafts WHERE key=?1",
                 [chat.unwrap_or("new")],
                 |row| {
                     Ok(Draft {
@@ -33,6 +42,7 @@ impl Store {
                         attachment_ids: serde_json::from_str(&row.get::<_, String>(1)?)
                             .unwrap_or_default(),
                         editing_message_id: row.get(2)?,
+                        learning: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
                     })
                 },
             )
@@ -40,9 +50,11 @@ impl Store {
             .unwrap_or_default())
     }
     pub fn save_composer_draft(&self, chat: Option<&str>, draft: &Draft) -> Result<()> {
-        if let Some(chat) = chat {
-            self.chat(chat)?;
-        }
+        let project = chat
+            .map(|id| self.chat(id))
+            .transpose()?
+            .and_then(|c| c.folder_id);
+        draft.learning.validate(project.as_deref())?;
         ensure!(
             draft.content.len() <= 32_000 && !draft.content.contains('\0'),
             "Drafts support up to 32,000 bytes"
@@ -60,13 +72,14 @@ impl Store {
         if draft.content.is_empty()
             && draft.attachment_ids.is_empty()
             && draft.editing_message_id.is_none()
+            && draft.learning.is_empty()
         {
             self.conn.execute(
                 "DELETE FROM composer_drafts WHERE key=?1",
                 [chat.unwrap_or("new")],
             )?;
         } else {
-            self.conn.execute("INSERT INTO composer_drafts(key,chat_id,content,attachments,editing_message_id) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET content=excluded.content,attachments=excluded.attachments,editing_message_id=excluded.editing_message_id",params![chat.unwrap_or("new"),chat,draft.content,serde_json::to_string(&draft.attachment_ids)?,draft.editing_message_id])?;
+            self.conn.execute("INSERT INTO composer_drafts(key,chat_id,content,attachments,editing_message_id,learning) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(key) DO UPDATE SET content=excluded.content,attachments=excluded.attachments,editing_message_id=excluded.editing_message_id,learning=excluded.learning",params![chat.unwrap_or("new"),chat,draft.content,serde_json::to_string(&draft.attachment_ids)?,draft.editing_message_id,serde_json::to_string(&draft.learning)?])?;
         }
         Ok(())
     }

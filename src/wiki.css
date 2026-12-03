@@ -1,0 +1,30 @@
+.wiki-section-head,.wiki-packs-actions,.wiki-progress-line,.wiki-pack-actions,.wiki-scope{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wiki-section-head{justify-content:space-between;margin:8px 0 16px}
+.wiki-section-head :is(h2,h3){margin:0;font-size:16px;font-weight:500}
+.wiki-muted,.wiki-empty p,.wiki-pack-row small,.wiki-result small{color:var(--secondary);font-size:12px;line-height:1.55}
+.wiki-empty p,.wiki-muted{margin:8px 0}
+.wiki-browser,.wiki-packs{min-width:0}
+.wiki-search-field,.wiki-catalog-query{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:9px;background:var(--panel);border:1px solid var(--rule)}
+.wiki-search-field input,.wiki-catalog-query input{font:inherit;color:var(--ink);border:0;min-width:0;flex:1;background:transparent}
+.wiki-search-field .icon,.wiki-catalog-query .icon{width:16px;height:16px;color:var(--secondary)}
+.wiki-scope{margin:12px 0;color:var(--secondary);font-size:12px}
+.wiki-scope select{max-width:100%;background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:7px;padding:3px 6px}
+.wiki-result{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 3px;border-bottom:1px solid var(--rule);text-align:left;color:var(--ink)}
+.wiki-result:hover{background:var(--hover)}
+.wiki-result strong{font-size:14px;line-height:1.45;font-weight:500}
+.wiki-result span{color:var(--secondary);font-size:13px;line-height:1.5}
+.wiki-result :is(strong,span,small),.wiki-pack-row strong,.wiki-pack-row small{overflow-wrap:anywhere}
+.wiki-error{color:var(--danger);font-size:13px;line-height:1.4}
+.wiki-packs-actions{margin:12px 0 16px}
+.wiki-pack-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 3px;border-bottom:1px solid var(--rule)}
+.wiki-pack-row>div:first-child{min-width:0}
+.wiki-pack-row strong,.wiki-pack-row small{display:block}
+.wiki-pack-row strong{font-size:14px;font-weight:500}
+.wiki-pack-row p{margin:2px 0;color:var(--secondary);font-size:13px;line-height:1.5}
+.wiki-pack-actions{justify-content:flex-end}
+.wiki-progress{margin:10px 0}
+.wiki-progress-line{justify-content:space-between;font-size:13px}
+.wiki-progress progress{width:100%;height:4px;accent-color:var(--ink)}
+.wiki-catalog-query{margin:15px 0 8px}
+.wiki-catalog-list{max-height:330px;overflow:auto;overscroll-behavior:contain}
+@media(max-width:580px){.wiki-pack-row{align-items:flex-start;flex-direction:column}.wiki-pack-actions{justify-content:flex-start}.wiki-result,.wiki-pack-actions button{min-height:38px}}

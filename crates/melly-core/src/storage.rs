@@ -137,6 +137,7 @@ impl Store {
             project_root: None,
         };
         store.initialize_projects()?;
+        store.initialize_study()?;
         store.initialize_file_history()?;
         store.initialize_coding_resume()?;
         store.initialize_compaction()?;
@@ -144,6 +145,8 @@ impl Store {
         store.initialize_attachments()?;
         store.initialize_usage()?;
         store.initialize_semantic()?;
+        store.initialize_learning_turns()?;
+        store.initialize_reading_history()?;
         Ok(store)
     }
     fn timestamp(&self) -> Result<i64> {
@@ -314,6 +317,7 @@ impl Store {
             let next_id = Uuid::new_v4().to_string();
             tx.execute("INSERT INTO messages(id,chat_id,role,content,status,sources,created_at,provider_id,model_id,billing_route,reasoning,attachments) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)", params![next_id,branch.id,message.role,message.content,if message.status == "streaming" {"interrupted"} else {&message.status},serde_json::to_string(&message.sources)?,start+index as i64,message.provider_id,message.model_id,message.billing_route,message.reasoning,serde_json::to_string(&message.attachments)?])?;
             tx.execute("INSERT INTO attachment_messages SELECT attachment_id,?1 FROM attachment_messages WHERE message_id=?2", params![next_id,message.id])?;
+            tx.execute("INSERT INTO learning_turns(message_id,project_id,scope) SELECT ?1,project_id,scope FROM learning_turns WHERE message_id=?2", params![next_id,message.id])?;
         }
         tx.execute(
             "UPDATE chats SET updated_at=?1 WHERE id=?2",
@@ -332,6 +336,39 @@ impl Store {
         provider: Option<&str>,
         model: Option<&str>,
         route: Option<&str>,
+    ) -> Result<Message> {
+        self.insert_message_with_scope(chat_id, role, content, status, provider, model, route, None)
+    }
+
+    pub fn insert_learning_question(
+        &self,
+        chat_id: &str,
+        content: &str,
+        scope: &crate::learning::LearningScope,
+    ) -> Result<Message> {
+        self.insert_message_with_scope(
+            chat_id,
+            "user",
+            content,
+            "complete",
+            None,
+            None,
+            None,
+            Some(scope),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_message_with_scope(
+        &self,
+        chat_id: &str,
+        role: &str,
+        content: &str,
+        status: &str,
+        provider: Option<&str>,
+        model: Option<&str>,
+        route: Option<&str>,
+        scope: Option<&crate::learning::LearningScope>,
     ) -> Result<Message> {
         ensure!(matches!(role, "user" | "assistant"), "Invalid message role");
         let msg = Message {
@@ -354,6 +391,14 @@ impl Store {
             "UPDATE chats SET updated_at=?1 WHERE id=?2",
             params![msg.created_at, chat_id],
         )?;
+        if let Some(scope) = scope.filter(|s| !s.is_empty()) {
+            let folder = self.chat(chat_id)?.folder_id;
+            scope.validate(folder.as_deref())?;
+            tx.execute(
+                "INSERT INTO learning_turns(message_id,project_id,scope) VALUES(?1,?2,?3)",
+                params![msg.id, folder, serde_json::to_string(scope)?],
+            )?;
+        }
         tx.commit()?;
         Ok(msg)
     }
@@ -502,6 +547,7 @@ impl Store {
                 let id: String = r.get(0)?;
                 let snippet: String = r.get(3)?;
                 Ok(Source {
+                    reading: None,
                     id: format!("chat:{id}"),
                     kind: "chat".into(),
                     title: r.get(2)?,
