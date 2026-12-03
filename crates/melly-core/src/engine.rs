@@ -111,6 +111,7 @@ struct Turn {
     search_query: Option<String>,
     project_sources: Vec<Source>,
     project_query: String,
+    learning_scope: crate::learning::LearningScope,
     coding: Option<Arc<dyn crate::coding::CodingTools>>,
 }
 #[derive(serde::Deserialize)]
@@ -479,6 +480,25 @@ impl Engine {
         sink: UpdateSink,
         coding: Option<Arc<dyn crate::coding::CodingTools>>,
     ) -> Result<Message> {
+        self.start_with_learning(
+            input,
+            attachment,
+            attachment_ids,
+            sink,
+            coding,
+            Default::default(),
+        )
+    }
+
+    pub fn start_with_learning(
+        self: &Arc<Self>,
+        input: SendInput,
+        attachment: Option<&TextAttachment>,
+        attachment_ids: &[String],
+        sink: UpdateSink,
+        coding: Option<Arc<dyn crate::coding::CodingTools>>,
+        scope: crate::learning::LearningScope,
+    ) -> Result<Message> {
         ensure!(
             !input.retry || attachment_ids.is_empty(),
             "Retry uses the original attachments"
@@ -538,6 +558,16 @@ impl Engine {
         );
         let store = self.store.lock().unwrap();
         let chat = store.chat(&input.chat_id)?;
+        let scope = if input.retry {
+            store.last_learning_scope(&chat.id)?
+        } else {
+            scope
+        };
+        scope.validate(chat.folder_id.as_deref())?;
+        ensure!(
+            scope.is_empty() || self.learning.is_some(),
+            "The local learning library is unavailable"
+        );
         if let Some(folder) = &chat.folder_id {
             store.ensure_active_project(folder)?;
         }
@@ -677,15 +707,7 @@ impl Engine {
         } else if input.retry {
             store.retry_user_message(&input.chat_id)?;
         } else {
-            let user = store.insert_message(
-                &input.chat_id,
-                "user",
-                &content,
-                "complete",
-                None,
-                None,
-                None,
-            )?;
+            let user = store.insert_learning_question(&input.chat_id, &content, &scope)?;
             store.attach_to_message(&user.id, attachment_ids)?;
         }
         if chat.title == "New chat" {
@@ -753,6 +775,7 @@ impl Engine {
             search_query,
             project_sources,
             project_query: content,
+            learning_scope: scope,
             coding,
         };
         let engine = self.clone();
