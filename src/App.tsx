@@ -1,7 +1,7 @@
 import './learning-controls.css';
 import { lazy, Suspense } from 'react';
 import { useLibraryNavigation } from './useLibraryNavigation';
-import { LearningSourceButton, SelectedPassage } from './LearningSources';
+import { LearningSourceButton, LearningScopeSummary, SelectedPassage } from './LearningSources';
 import type { LibraryPage } from './learning-navigation';
 import type { LearningScope, LearningTarget } from './learning-source';
 import { ResponseReferences } from './ResponseReferences';
@@ -643,6 +643,7 @@ export default function App() {
           {draggingFiles && <div className="file-drop-overlay" aria-hidden="true"><Icon name="plus" /><span>Add files to this conversation</span><small>Shared when you send</small></div>}
           {selectedFolder && folderContext && <div className="folder-consent"><span>Project files and matching chats may be sent to {provider ? providerName(provider) : 'the selected provider'}.</span></div>}
           {!selectedFolder && explicitFolder && <div className="folder-consent"><Icon name="folder" /><span>Move this chat into a project to use its files and other chats.</span></div>}
+          {composer.learning && <LearningScopeSummary scope={composer.learning} provider={provider && providerName(provider)} />}
           {editing && <div className="editing-note"><span>Editing in a new branch</span><button onClick={() => { clearAttachment(); setEditing(null); setDraft(''); }}>Cancel</button></div>}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             {composer.learning?.passage && <SelectedPassage source={composer.learning.passage} disabled={starting} onOpen={() => openLibrary(selectedFolder?.id || null, {screen:'reader',source:composer.learning!.passage!})} onRemove={() => composer.setLearning(old => ({...old,passage:null}))} />}
