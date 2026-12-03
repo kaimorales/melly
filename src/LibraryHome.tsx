@@ -12,6 +12,7 @@ interface Props {
   project: Folder | undefined;
   folders: Folder[];
   query: string;
+  onAsk: (question?: string) => void;
   onQuery: (next: string) => void;
   onProject: (id: string | null) => void;
   onCreate: () => void;
@@ -34,7 +35,7 @@ export function ProjectChoice({folders, projectId, onProject, onCreate}: {
   </div>;
 }
 
-export function LibraryHome({project, folders, query, onQuery, onProject, onCreate, onFiles, onVisit, revision}: Props) {
+export function LibraryHome({project, folders, query, onQuery, onAsk, onProject, onCreate, onFiles, onVisit, revision}: Props) {
   const projectId = project?.id ?? null;
   const [files, setFiles] = useState<ProjectFile[]>([]);
   const [recent, setRecent] = useState<LearningTarget[]>([]);
@@ -56,6 +57,7 @@ export function LibraryHome({project, folders, query, onQuery, onProject, onCrea
   return <div className="library-page">
     <div className="library-title"><h2>Library</h2><ProjectChoice folders={folders} projectId={projectId} onProject={onProject} onCreate={onCreate} /></div>
     <label className="library-search"><Icon name="search" /><input value={query} type="search" maxLength={250} aria-label="Search library" placeholder={projectId ? 'Search articles, files, and notes' : 'Search offline articles'} onChange={e => onQuery(e.target.value)} /></label>
+    <div className="library-ask"><button className="text-action" onClick={() => onAsk(term || undefined)}><Icon name="message" />{term ? 'Ask about “' + term + '”' : 'Ask the library'}</button></div>
     {error && <p role="alert" className="dialog-error">{error}</p>}
     {term ? <LibrarySearch key={JSON.stringify([projectId,term])} query={term} projectId={projectId} onRead={read} onNote={id => onVisit({screen:'notes', noteId:id})} /> :
       <>

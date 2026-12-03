@@ -3,7 +3,7 @@ import { lazy, Suspense } from 'react';
 import { useLibraryNavigation } from './useLibraryNavigation';
 import { LearningSourceButton, SelectedPassage } from './LearningSources';
 import type { LibraryPage } from './learning-navigation';
-import type { LearningSource, LearningTarget } from './learning-source';
+import type { LearningScope, LearningTarget } from './learning-source';
 import { ResponseReferences } from './ResponseReferences';
 import { useComposerDraft } from './useComposerDraft';
 import { useConversationScroll } from './useConversationScroll';
@@ -436,11 +436,11 @@ export default function App() {
     requestAnimationFrame(() => textarea.current?.focus());
     return chat;
   };
-  const askAbout = async (passage: LearningSource, question?: string) => {
+  const askAbout = async (scope: LearningScope, question?: string) => {
     const projectId = library.current.projectId;
     const sameChat = selectedChat && selectedChat.folderId === projectId && !running.has(selectedChat.id);
     const chat = sameChat ? selectedChat : await createChat(projectId);
-    await composer.setLearningFor(chat.id, {passage}, question);
+    await composer.setLearningFor(chat.id, scope, question);
     selectChat(chat);
     requestAnimationFrame(() => textarea.current?.focus());
   };
@@ -627,7 +627,7 @@ export default function App() {
       {view === 'library' ? <Suspense fallback={<div className="loading-state">Opening library…</div>}>
         <LearningWorkspace current={library.current} folders={data.folders} revision={libraryRevision} onBack={() => library.back(setView)} onVisit={library.visit} onReplace={library.replace}
           onProject={library.project} onFiles={setProjectFiles} onCreate={() => setNameAction({kind:'new-folder'})}
-          onAsk={(passage,question) => { void askAbout(passage,question).catch(reason => setNotice(errorText(reason))); }} />
+          onChat={(scope,question) => { void askAbout(scope,question).catch(reason => setNotice(errorText(reason))); }} />
       </Suspense> : view === 'settings' ? <SettingsView onPacks={() => openLibrary(selectedFolder?.id || null, {screen:'packs'})} data={data} theme={theme} onSettings={saveSettings} refresh={refresh} onSeed={seed} report={setNotice} /> : <>
         <div className="conversation-scroll" ref={scroll} onScroll={conversation.onScroll} onWheel={event => { if (event.deltaY < 0) conversation.pause(); }} onClickCapture={conversation.onInteract} onKeyDown={event => { if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) conversation.pause(); }}>
           <div ref={conversation.content} className={`conversation-content ${!items.length && !loading ? 'is-empty' : ''}`}>

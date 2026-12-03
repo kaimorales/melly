@@ -5,7 +5,7 @@ import { StudyPanel, StudyCapture, StudyBacklinks } from './StudyPanel';
 import { WikiPacks, WikiBrowser } from './WikiPacks';
 import { wikiTarget } from './reader-types';
 import type { LibraryLocation, LibraryPage } from './learning-navigation';
-import type { LearningSource, LearningTarget } from './learning-source';
+import type { LearningScope, LearningSource, LearningTarget } from './learning-source';
 import type { Folder } from './types';
 import type { WikiHit } from './wiki-types';
 import './learning.css';
@@ -20,13 +20,14 @@ interface Props {
   onProject: (id: string | null) => void;
   onCreate: () => void;
   onFiles: (folder: Folder) => void;
-  onAsk: (source: LearningSource, question?: string) => void;
+  onChat: (scope: LearningScope, question?: string) => void;
 }
 
-export default function LearningWorkspace({current, folders, revision, onVisit, onReplace, onBack, onProject, onCreate, onFiles, onAsk}: Props) {
+export default function LearningWorkspace({current, folders, revision, onVisit, onReplace, onBack, onProject, onCreate, onFiles, onChat}: Props) {
   const {projectId, page} = current;
   const project = folders.find(folder => folder.id === projectId);
   const read = (source: LearningTarget) => onVisit({screen:'reader',source});
+  const onAsk = (source: LearningSource, question?: string) => onChat({passage:source}, question);
   const article = (hit: WikiHit) => read(wikiTarget(hit.packId, hit.path, hit.title));
   const back = <button className="library-back text-action" onClick={onBack}><Icon name="chevron" />Back</button>;
   if (page.screen === 'reader') return <SourceReader projectId={projectId || ''} source={page.source} onBack={onBack} onNavigate={read} onAsk={onAsk}
@@ -34,7 +35,7 @@ export default function LearningWorkspace({current, folders, revision, onVisit, 
     onPractice={source => onVisit({screen:'capture', mode:'practice', source})}
     onConnections={source => onVisit({screen:'connections', source})} />;
   if (page.screen === 'home') return <div className="library-scroll"><LibraryHome project={project} folders={folders} query={page.query || ''}
-    onQuery={query => onReplace({...page,query})} onVisit={onVisit} onProject={onProject} onCreate={onCreate} revision={revision} onFiles={() => project && onFiles(project)} /></div>;
+    onAsk={question => onChat({wiki:true,files:!!project,notes:!!project,passage:null}, question)} onQuery={query => onReplace({...page,query})} onVisit={onVisit} onProject={onProject} onCreate={onCreate} revision={revision} onFiles={() => project && onFiles(project)} /></div>;
   if (page.screen === 'packs' || page.screen === 'wiki') return <div className="library-scroll"><div className="library-page">
     {back}{page.screen === 'packs' ? <WikiPacks onOpen={article} /> : <WikiBrowser onOpen={article} onManage={() => onVisit({screen:'packs'})} />}
   </div></div>;
