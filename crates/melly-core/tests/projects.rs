@@ -382,3 +382,40 @@ fn edited_linked_sources_keep_the_file_but_replace_its_passage_ids() {
     store.replace_linked_index(&link, &[], "ready").unwrap();
     assert!(store.project_file(&id).is_err());
 }
+
+#[test]
+fn wiki_reading_positions_survive_restart_without_a_project() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("progress.sqlite");
+    let store = Store::open(&path).unwrap();
+    let project = store.create_folder("Study").unwrap();
+    store
+        .save_reader_position("", "wiki", "abc", 1, "heading-global")
+        .unwrap();
+    store
+        .save_reader_position(&project.id, "wiki", "abc", 1, "heading-project")
+        .unwrap();
+    assert!(
+        store
+            .save_reader_position("", "file", "abc", 1, "")
+            .is_err()
+    );
+    drop(store);
+    let reopened = Store::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .reader_position("", "wiki", "abc")
+            .unwrap()
+            .unwrap()
+            .1,
+        "heading-global"
+    );
+    assert_eq!(
+        reopened
+            .reader_position(&project.id, "wiki", "abc")
+            .unwrap()
+            .unwrap()
+            .1,
+        "heading-project"
+    );
+}
