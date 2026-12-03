@@ -1,5 +1,8 @@
 //! Offline reference archives owned by the user's local Melly profile.
 mod archive;
+mod library;
+pub use library::WikiLibrary;
+
 mod index;
 
 mod article;
