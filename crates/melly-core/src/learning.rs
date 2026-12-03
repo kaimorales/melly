@@ -128,3 +128,15 @@ impl crate::storage::Store {
         Ok(scope)
     }
 }
+
+/// Implemented by the desktop's local readers. Called on a blocking worker,
+/// with project identity obtained from the active chat and no model-supplied path.
+pub trait LearningLookup: Send + Sync {
+    fn retrieve(
+        &self,
+        project_id: Option<&str>,
+        scope: &LearningScope,
+        query: &str,
+        cancel: &tokio_util::sync::CancellationToken,
+    ) -> Result<Vec<crate::models::Source>>;
+}

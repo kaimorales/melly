@@ -82,6 +82,7 @@ pub struct Engine {
     plan_vault: RwLock<Arc<dyn SecretStore>>,
     transport: Arc<dyn Transport>,
     active: Mutex<HashMap<String, CancellationToken>>,
+    learning: Option<Arc<dyn crate::learning::LearningLookup>>,
 }
 #[derive(Default)]
 struct Output {
@@ -173,8 +174,14 @@ impl Engine {
             vault,
             transport,
             active: Mutex::new(HashMap::new()),
+            learning: None,
         }
     }
+    pub fn with_learning(mut self, lookup: Arc<dyn crate::learning::LearningLookup>) -> Self {
+        self.learning = Some(lookup);
+        self
+    }
+
     /// One immutable credential namespace for an entire plan operation.
     pub fn plan_vault(&self) -> Arc<dyn SecretStore> {
         self.plan_vault.read().unwrap().clone()
