@@ -236,3 +236,16 @@ pub async fn wiki_image(s: State<'_, WikiState>, pack_id: String, path: String) 
     let library = s.library.clone();
     blocking(move || library.image(&pack_id, &path)).await
 }
+
+#[tauri::command]
+pub async fn wiki_index(
+    app: tauri::AppHandle,
+    s: State<'_, WikiState>,
+    pack_id: String,
+) -> Reply<WikiPack> {
+    let task = s.start(&pack_id, &app)?;
+    let library = s.library.clone();
+    let token = task.token.clone();
+    let progress = task.reporter();
+    blocking(move || library.index(&pack_id, &token, &*progress)).await
+}
