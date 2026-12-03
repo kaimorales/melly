@@ -51,17 +51,18 @@ function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, 
   const {projectId, page} = current;
   const project = folders.find(folder => folder.id === projectId);
   const read = (source: LearningTarget) => onVisit({screen:'reader',source});
+  const leavePassage = (source: LearningSource, destination: LibraryPage) => {
+    onReplace({screen:'reader', source});
+    onVisit(destination);
+  };
   const onAsk = (source: LearningSource, question?: string) => onChat({passage:source}, question);
   const article = (hit: WikiHit) => read(wikiTarget(hit.packId, hit.path, hit.title));
   const back = <button data-library-entry className="library-back text-action" onClick={onBack}><Icon name="chevron" />Back</button>;
   if (page.screen === 'reader') return <SourceReader projectId={projectId || ''} source={page.source} onBack={onBack} onNavigate={read} onAsk={onAsk}
-    onOpenNote={(noteId, source) => {
-      onReplace({screen:'reader', source});
-      onVisit({screen:'notes', noteId});
-    }}
-    onNote={source => onVisit({screen:'capture', mode:'note', source})}
-    onPractice={source => onVisit({screen:'capture', mode:'practice', source})}
-    onConnections={source => onVisit({screen:'connections', source})} />;
+    onOpenNote={(noteId, source) => leavePassage(source, {screen:'notes', noteId})}
+    onNote={source => leavePassage(source, {screen:'capture', mode:'note', source})}
+    onPractice={source => leavePassage(source, {screen:'capture', mode:'practice', source})}
+    onConnections={source => leavePassage(source, {screen:'connections', source})} />;
   if (page.screen === 'home') return <div className="library-scroll"><LibraryHome key={projectId || ''} project={project} folders={folders} query={page.query || ''}
     onAsk={question => onChat({wiki:true,files:!!project,notes:!!project,passage:null}, question)} onQuery={query => onReplace({...page,query})} onVisit={onVisit} onProject={onProject} onCreate={onCreate} revision={revision} onFiles={() => project && onFiles(project)} /></div>;
   if (page.screen === 'packs' || page.screen === 'wiki') return <div className="library-scroll"><div className="library-page">
