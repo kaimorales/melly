@@ -42,6 +42,7 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
   const viewport = useRef<HTMLDivElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const initial = useRef(true);
+  const remembered = useRef(false);
   const jump = useRef<{ locator: string; quote: string } | null>(null);
   const [articleVersion, setArticleVersion] = useState(0);
   const wikiCache = useRef<ReaderWiki | null>(null);
@@ -97,6 +98,14 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         }
         setWiki(data); setFile(null);
         if (locator && found) updatePosition(1, locator);
+      }
+      if (!remembered.current) {
+        remembered.current = true;
+        void backend.invoke('library_remember', {
+          projectId: projectId || null,
+          location: { kind: source.kind, id: source.id, locator },
+          title: targetTitle,
+        }).catch(() => {});
       }
       if (found && quote && locator) setSelected({ kind: source.kind, id: source.id, title: targetTitle, locator, quote });
       if (!found && (quote || locator)) setMissing(true);
