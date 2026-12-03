@@ -44,7 +44,8 @@ export function WikiBrowser({ onOpen, onManage, initialPackId = '' }: {
         value={query} placeholder="Search offline articles…" onChange={event => setQuery(event.target.value)} /></div>
         <label className="wiki-scope">Search in <select value={pack} onChange={event => setPack(event.target.value)}>
           <option value="">All installed packs</option>{packs.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </select></label></>}
+        </select></label>
+        {packs.some(p => (!pack || pack === p.id) && !p.searchReady) && <small className="wiki-muted">Article titles are available. Full-text results grow as indexing finishes.</small>}</>}
       <div aria-busy={busy} className="wiki-results">
         {busy && !error && <p className="wiki-muted" role="status">Searching on this Mac…</p>}
         {!busy && !error && !results.length && <p className="wiki-muted">No matching articles.</p>}

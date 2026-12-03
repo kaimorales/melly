@@ -179,22 +179,90 @@ async fn real_catalog_download_index_and_search() {
         .filter(|e| e.bytes > 0 && e.bytes <= 35 * 1024 * 1024)
         .min_by_key(|e| e.bytes)
         .expect("Select a catalog term with an edition smaller than 35 MiB");
+    use std::{
+        sync::{Arc, Mutex},
+        time::Instant,
+    };
     eprintln!("Testing {} ({})", entry.title, entry.edition);
     let tmp = tempdir().unwrap();
-    let library = std::sync::Arc::new(WikiLibrary::new(tmp.path().join("packs")));
+    let folder = tmp.path().join("packs");
+    let library = Arc::new(WikiLibrary::new(folder.clone()));
+    let pause = CancellationToken::new();
+    let stop = pause.clone();
+    let started = Instant::now();
+    let err = download(
+        library.clone(),
+        entry.clone(),
+        pause,
+        Arc::new(move |phase, done, _| {
+            if phase == "downloading" && done >= 2 * 1024 * 1024 {
+                stop.cancel();
+            }
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(err.to_string().contains("cancelled"));
+    drop(library);
+    let library = Arc::new(WikiLibrary::new(folder.clone()));
+    let paused = library.paused_downloads().unwrap().pop().unwrap();
+    assert!(paused.completed >= 2 * 1024 * 1024 && paused.completed < paused.total);
+    eprintln!(
+        "Paused with {} of {} bytes. Restarting.",
+        paused.completed, paused.total
+    );
+    let restored = catalog_entry(&paused.id).await.unwrap();
+    let previous = Mutex::new(String::new());
+    let first_offset = Arc::new(std::sync::OnceLock::new());
+    let offset = first_offset.clone();
     let pack = download(
         library.clone(),
-        entry,
+        restored,
         CancellationToken::new(),
-        std::sync::Arc::new(|_, _, _| {}),
+        Arc::new(move |phase, done, total| {
+            let mut prev = previous.lock().unwrap();
+            if &*prev != phase {
+                eprintln!("{phase} at {:?} ({done}/{total})", started.elapsed());
+                *prev = phase.into();
+            }
+            if phase == "downloading" {
+                let _ = offset.set(done);
+            }
+        }),
     )
     .await
     .unwrap();
+    assert_eq!(
+        first_offset.get(),
+        Some(&paused.completed),
+        "mirror must resume the retained bytes"
+    );
+    assert!(library.paused_downloads().unwrap().is_empty());
     assert!(pack.articles > 0);
+    eprintln!(
+        "Indexed in {:?}. Archive {} B, index {} B.",
+        started.elapsed(),
+        pack.bytes,
+        std::fs::metadata(folder.join(&pack.id).join("index.sqlite3"))
+            .unwrap()
+            .len()
+    );
+    drop(library);
+    let cold = Instant::now();
+    let library = WikiLibrary::new(folder);
+    assert!(library.packs().unwrap()[0].search_ready);
+    let discovery = cold.elapsed();
+    let lookup = Instant::now();
     let results = library.references(&term, Some(&pack.id), 3).unwrap();
     assert!(!results.is_empty());
     let hit = &results[0];
+    let query_elapsed = lookup.elapsed();
+    let open = Instant::now();
     let article = library.article(&hit.pack_id, &hit.path).unwrap();
+    eprintln!(
+        "New instance: list {discovery:?}, offline evidence {query_elapsed:?}, article {:?}",
+        open.elapsed()
+    );
     assert!(
         article
             .sections
