@@ -15,6 +15,7 @@ mod ocr;
 mod pdf;
 mod portable;
 mod project_files;
+mod reader;
 mod secure_input;
 mod usage;
 use melly_core::{
@@ -677,6 +678,8 @@ fn main() {
             project_files::archive_project,
             project_files::delete_project,
             project_files::file_source,
+            reader::reader_file_page,
+            reader::reader_find,
             project_files::open_pdf_source,
             project_files::project_files,
             project_files::import_project_file,
