@@ -280,7 +280,12 @@ impl Store {
             .chat(chat_id)?
             .folder_id
             .context("This chat has no project")?;
-        self.ensure_active_project(&folder)?;
+        self.search_library_files(&folder, query)
+    }
+
+    /// Interactive project-library search. Model-facing callers still derive the folder from their chat.
+    pub fn search_library_files(&self, folder: &str, query: &str) -> Result<Vec<Source>> {
+        self.ensure_active_project(folder)?;
         let query = crate::storage::fts_query(query);
         if query.is_empty() {
             return Ok(vec![]);
