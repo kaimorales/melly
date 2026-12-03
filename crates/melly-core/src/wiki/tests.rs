@@ -221,7 +221,7 @@ async fn real_catalog_download_index_and_search() {
         CancellationToken::new(),
         Arc::new(move |phase, done, total| {
             let mut prev = previous.lock().unwrap();
-            if &*prev != phase {
+            if *prev != phase {
                 eprintln!("{phase} at {:?} ({done}/{total})", started.elapsed());
                 *prev = phase.into();
             }
@@ -310,4 +310,20 @@ fn titles_open_and_indexing_resumes_after_restart() {
         reopened.references("Tycho", None, 1).unwrap()[0].section_id,
         "Motion"
     );
+}
+
+#[test]
+fn startup_reclaims_abandoned_imports_but_preserves_active_stages() {
+    let temp = tempdir().unwrap();
+    let base = temp.path().to_owned();
+    let library = WikiLibrary::new(base.clone());
+    let stage = library.stage().unwrap();
+    let orphan = base.join(".staging-crashed");
+    fs::create_dir(&orphan).unwrap();
+    fs::write(orphan.join("stage.lock"), []).unwrap();
+    fs::write(orphan.join("archive.zim"), [0; 32]).unwrap();
+    let reopened = WikiLibrary::new(base);
+    assert!(reopened.packs().unwrap().is_empty());
+    assert!(stage.path().exists());
+    assert!(!orphan.exists());
 }
