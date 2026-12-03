@@ -55,6 +55,10 @@ function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, 
   const article = (hit: WikiHit) => read(wikiTarget(hit.packId, hit.path, hit.title));
   const back = <button data-library-entry className="library-back text-action" onClick={onBack}><Icon name="chevron" />Back</button>;
   if (page.screen === 'reader') return <SourceReader projectId={projectId || ''} source={page.source} onBack={onBack} onNavigate={read} onAsk={onAsk}
+    onOpenNote={(noteId, source) => {
+      onReplace({screen:'reader', source});
+      onVisit({screen:'notes', noteId});
+    }}
     onNote={source => onVisit({screen:'capture', mode:'note', source})}
     onPractice={source => onVisit({screen:'capture', mode:'practice', source})}
     onConnections={source => onVisit({screen:'connections', source})} />;
