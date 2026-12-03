@@ -94,3 +94,7 @@ impl LearningLookup for LocalLearning {
         Ok(sources)
     }
 }
+
+#[cfg(test)]
+#[path = "learning_chat_tests.rs"]
+mod tests;
