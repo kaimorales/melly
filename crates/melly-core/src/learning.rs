@@ -40,3 +40,21 @@ impl ReadingSelection {
         Ok(())
     }
 }
+
+impl ReadingSelection {
+    /// Short public handles keep model-generated links independent of archive path length.
+    pub fn into_source(self) -> Result<crate::models::Source> {
+        use sha2::{Digest, Sha256};
+        self.validate()?;
+        let bytes = serde_json::to_vec(&(&self.location, &self.quote))?;
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        Ok(crate::models::Source {
+            id: format!("read:{}", &digest[..24]),
+            kind: "reading".into(),
+            reading: Some(self.location),
+            title: self.title,
+            snippet: self.quote,
+            ..Default::default()
+        })
+    }
+}
