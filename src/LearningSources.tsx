@@ -41,5 +41,5 @@ export function LearningScopeSummary({scope, provider}: {scope:LearningScope; pr
 }
 
 export function SelectedPassage({source,disabled,onOpen,onRemove}: {source:LearningSource;disabled:boolean;onOpen:()=>void;onRemove:()=>void}) {
-  return <div className="learning-passage-chip"><button type="button" className="source" title={source.quote} onClick={onOpen}><Icon name="book" /><span>{source.title}</span><Icon name="right" /></button><button type="button" className="icon-button" disabled={disabled} aria-label="Remove selected passage" onClick={onRemove}><Icon name="close" /></button></div>;
+  return <div className="learning-passage-chip"><button type="button" className="source" aria-label={'Open selected passage in ' + source.title} title={source.quote} onClick={onOpen}><Icon name="book" /><span>{source.title}</span><Icon name="right" /></button><button type="button" className="icon-button" disabled={disabled} aria-label="Remove selected passage" onClick={onRemove}><Icon name="close" /></button></div>;
 }
