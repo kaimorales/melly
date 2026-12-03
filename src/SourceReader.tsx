@@ -271,7 +271,9 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
         {file && !loading && <ReaderPagination data={file} go={page=>setPlace({page})} />}
         {wiki && !loading && <ArticleContents article={wiki} go={locator=>setPlace({locator})} />}
       </div>
-      {loading ? <p className="reader-state" role="status">Opening source…</p> : error ? <p className="reader-error" role="alert">{error}</p> : <>
+      {loading ? <p className="reader-state" role="status">Opening source…</p> : error ? <div className="reader-recovery"><p className="reader-error" role="alert">{error}</p>
+        {source.quote && <><h3>Saved excerpt</h3><blockquote>{source.quote}</blockquote></>}
+      </div> : <>
         {missing && <p className="reader-state" role="status">The saved passage is no longer at this location. Select its current text to continue.</p>}
         {file && <FilePageBody data={file} textMode={textMode} selection={selected} onSelect={pick} />}
         {wiki && <WikiPageBody article={wiki} selection={selected} onSelect={pick} onNavigate={onNavigate}

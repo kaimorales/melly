@@ -2,6 +2,9 @@
   display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0;
   color: var(--ink); background: var(--canvas); font-family: inherit; container-type: inline-size;
 }
+.reader-recovery { width:min(100%,700px); padding-inline:22px; margin-inline:auto; }
+.reader-recovery h3 { font-size:13px; font-weight:550; color:var(--secondary); }
+.reader-recovery blockquote { white-space:pre-wrap; overflow-wrap:anywhere; border-left:2px solid var(--rule); padding-left:12px; margin-inline:0; }
 .reader-bar, .reader-right, .reader-pagination, .reader-action-row, .reader-finder form, .reader-back, .reader-mode { display: flex; align-items: center; }
 .reader-bar { flex: none; gap: 12px; padding: 10px clamp(14px, 3.5%, 36px); border-bottom: 1px solid var(--rule); min-height: 48px; }
 .reader-bar .icon-button, .reader-pagination .icon-button { flex: none; }
