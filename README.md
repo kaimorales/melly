@@ -1,6 +1,6 @@
 # Melly
 
-A quiet, fast Mac app for local and cloud conversations. Tauri uses the system WebKit view; Rust owns streaming, cancellation, SQLite history/search, provider protocols, tool permissions, and Keychain credentials. Local inference runs in an explicitly configured local server, including OpenAI-compatible engines and Ollama. Melly does not bundle Chromium, a Node server, a model runtime, a coding host, or model downloads.
+Melly is a digital learning harness for Mac. Read offline Wikipedia and your own files, discuss the evidence with a model, and keep notes and practice questions alongside your sources. Tauri uses the system WebKit view; Rust owns streaming, cancellation, SQLite history/search, provider protocols, tool permissions, and Keychain credentials. Local inference runs in an explicitly configured local server, including OpenAI-compatible engines and Ollama. Melly does not bundle Chromium, a Node server, a model runtime, a coding host, or model downloads.
 
 ## Run
 
@@ -24,6 +24,14 @@ npm test          # Rust + browser UI suites
 Install the UI test browser once with `npx playwright install chromium`. `npm run web` is an explicitly labeled browser mock preview; it is not the desktop backend. `npm run test:core` runs the credential-free Rust suite alone. `npm run perf` runs a synthetic 10,000-message SQLite probe.
 
 The bundled CLI supports `melly`, `--help`, `--version`, `--update`, and `--upgrade`. Both update aliases delegate to Homebrew for a Homebrew-managed install; source builds give the local update instructions. The Homebrew cask template and checksum generator are prepared, but the tap and releases are not published. See [installation and updates](docs/updates.md). The local installer links `~/.local/bin/melly`; Homebrew will link the command in its own prefix.
+
+## Learn in Melly
+
+1. Open **Library → Manage packs → Find packs**. Choose a Wikipedia edition to download while online, or use **Import .zim…** for an archive you already have. Open **Offline Wikipedia** to browse it. Downloads can be resumed and text search can finish after reading becomes available.
+2. Choose a project in **Library**. **Project files** lets you add a paper or link a Finder folder. Click a filename to open it in Melly. PDFs retain their page layout and have a text view. Text files reopen at the cited lines.
+3. Select a passage and choose **Ask in chat**. Review the selected model and send your question. A citation in the answer takes you back to its source. **Ask the library** searches the installed packs, project files, and notes selected in the composer. For offline inference, configure a local model server in Settings before going offline.
+4. Choose **Add note** on a passage, or **Notes and connections → New note** for a thought of your own. In a note, search for a related passage and choose **Connect passage** to add it to the map. **Export notes…** writes a readable Markdown copy.
+5. Use **Try it myself** on a passage or add a question to a note. Answer from memory, compare with the source or your explanation, and rate the attempt. **Library → Practice** brings back due questions. Review works offline without a model.
 
 ## Projects and local models
 

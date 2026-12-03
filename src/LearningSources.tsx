@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './icons';
 import { Dialog } from './dialogs';
 import { hasLearningSources, type LearningScope, type LearningSource } from './learning-source';
@@ -14,21 +15,22 @@ interface Props {
 
 export function LearningSourceButton({scope, projectName, providerName, disabled, onChange, onLibrary}: Props) {
   const [open, setOpen] = useState(false);
+  const fieldId = useId();
   const options = [
     { key: 'wiki', name: 'Offline Wikipedia', detail: 'Search the packs downloaded on this Mac.' },
     { key: 'files', name: 'Project files', detail: projectName ? 'Read matching passages in '+projectName+'.' : 'Open a project chat to include its files.' },
     { key: 'notes', name: 'My notes', detail: projectName ? 'Search your explanations and questions in '+projectName+'.' : 'Open a project chat to include its notes.' },
   ] as const;
   return <>
-    <button type="button" className="round-control" aria-label="Learning sources" title="Learning sources" aria-pressed={hasLearningSources(scope)} disabled={disabled} onClick={()=>setOpen(true)}><Icon name="book" /></button>
-    {open && <Dialog title="Learning sources" onClose={()=>setOpen(false)}>
+    <button type="button" className="round-control" aria-label="Learning sources" title="Learning sources" aria-haspopup="dialog" aria-expanded={open} aria-pressed={hasLearningSources(scope)} disabled={disabled} onClick={()=>setOpen(true)}><Icon name="book" /></button>
+    {open && createPortal(<Dialog title="Learning sources" onClose={()=>setOpen(false)}>
       <p>Include matching passages with your next question. {providerName ? 'They will be sent to '+providerName+'.' : 'Choose a model before sending.'}</p>
       <div className="learning-scope-options">{options.map(({key,name,detail})=><label key={key}>
-        <input type="checkbox" checked={!!scope[key]} disabled={disabled || (!projectName && key!=='wiki')} onChange={e=>onChange({...scope,[key]:e.target.checked})} />
-        <span>{name}<small>{detail}</small></span>
+        <input type="checkbox" aria-labelledby={fieldId + key} aria-describedby={fieldId + key + '-help'} data-autofocus={key === 'wiki' ? true : undefined} checked={!!scope[key]} disabled={disabled || (!projectName && key!=='wiki')} onChange={e=>onChange({...scope,[key]:e.target.checked})} />
+        <span><span id={fieldId + key}>{name}</span><small id={fieldId + key + '-help'}>{detail}</small></span>
       </label>)}</div>
-      <div className="dialog-actions"><button className="button quiet" onClick={()=>{setOpen(false);onLibrary();}}>Open library</button><button className="button primary" onClick={()=>setOpen(false)}>Done</button></div>
-    </Dialog>}
+      <div className="dialog-actions"><button type="button" className="button quiet" onClick={()=>{setOpen(false);onLibrary();}}>Open library</button><button type="button" className="button primary" onClick={()=>setOpen(false)}>Done</button></div>
+    </Dialog>, document.body)}
   </>;
 }
 
