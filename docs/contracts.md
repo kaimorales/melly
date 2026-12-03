@@ -51,6 +51,16 @@ Denied model tool calls return a bounded denial with no data. Operational extern
 
 Frontend browser-only preview/test mode uses src/mock-backend.ts implementing same command/event contract and clearly labeled Mock; never claims Rust integration tests cover browser shim. Real app always invokes Rust. All configured/live states truthful; Key saved is not Live verified. No keys/tokens in React state/DOM/fixtures.
 
+## Learning workspace
+
+The Library is loaded on demand. `wiki_packs`, `wiki_search`, `wiki_article` and `wiki_image` operate on installed archives. The catalog and download commands access Kiwix when requested. A wiki source stores the pack UUID, article path and section identifier. Multiple editions can coexist.
+
+`reader_file_page` and `reader_find` take a project ID and file ID. The native reader resolves them to the active project and verifies the file revision. PDF references carry a one-based page. Text references carry an inclusive one-based line range. `reader_progress` and `set_reader_progress` retain reading position. `library_recent` returns up to 12 unique sources per project or personal library. `library_find_files` returns matching text windows with reader coordinates.
+
+`start_chat` accepts an optional `learning` object with independent `wiki`, `files` and `notes` switches and an optional selected `passage`. Ordinary chats default to all switches off. The project comes from the chat. Rust checks the selected quote against the archived section or current file before inference, combines bounded results and sends them to the chosen provider. Each learning citation retains its exact local address separately from the short ID the model uses. Composer drafts and retries retain the selected scope. Moving a chat clears its draft scope and requires a fresh source choice for questions grounded in the original project.
+
+Study notes have an optional origin and a list of passages the learner explicitly connected. Candidates from `study_suggestions` become links through `study_link`. The reader queries `study_annotations` once per visible document region. `study_review` accepts a unique attempt ID, the expected note version, the learner's answer and a self-rating. It persists the answer and next due time together. Project backups restore notes, links and reviews alongside managed files. Markdown export produces a readable copy through a native save dialog.
+
 ## Sidebar organization and code display
 
 Sidebar pointer gestures, row menus and the header menu all use the existing Rust `move_chat` and `delete_chat` commands. Dragging is internal to the app; no chat title or ID is written to the system drag clipboard, and external drops cannot move chats. Folder destinations spring open after 450 ms; dropping on Recent removes the folder assignment. The selected chat/draft stays in place, and moving it revokes its per-turn folder permission. Rust rejects mutation of an active chat. The UI changes location only after persistence succeeds.
