@@ -39,3 +39,39 @@ fn independently_selected_passages_get_stable_distinct_citations() {
     assert_eq!(source.reading.as_ref(), Some(&a.location));
     assert!(source.url.is_none());
 }
+
+#[test]
+fn blank_or_oversized_selected_text_cannot_be_grounding() {
+    let mut selection = passage();
+    selection.quote = " ".into();
+    assert!(selection.validate().is_err());
+    selection.quote = "字".repeat(5500);
+    assert!(selection.validate().is_err());
+}
+
+#[test]
+fn wiki_is_available_outside_projects_while_files_and_notes_require_one() {
+    let scope = LearningScope {
+        wiki: true,
+        ..Default::default()
+    };
+    assert!(scope.validate(None).is_ok());
+    for scope in [
+        LearningScope {
+            files: true,
+            ..scope.clone()
+        },
+        LearningScope {
+            notes: true,
+            ..scope
+        },
+    ] {
+        assert!(scope.validate(None).is_err());
+        assert!(scope.validate(Some("selected")).is_ok());
+    }
+    assert!(
+        serde_json::from_str::<LearningScope>("{}")
+            .unwrap()
+            .is_empty()
+    );
+}
