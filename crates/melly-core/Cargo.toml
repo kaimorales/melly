@@ -5,6 +5,9 @@ edition = "2024"
 
 [dependencies]
 zim = "0.5"
+xz2 = "0.1"
+zstd = "0.13"
+
 scraper = { version = "0.26", default-features = false }
 percent-encoding = "2"
 roxmltree = "0.20"

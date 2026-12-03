@@ -1,5 +1,7 @@
 //! Offline reference archives owned by the user's local Melly profile.
 mod article;
+mod cluster;
+
 
 use serde::{Deserialize, Serialize};
 
