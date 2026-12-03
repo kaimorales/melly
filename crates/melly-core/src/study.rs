@@ -122,3 +122,4 @@ fn bounded(value: &str, limit: usize, label: &str) -> anyhow::Result<()> {
     anyhow::ensure!(value.len() <= limit && !value.contains('\0'), "{label} is too long or contains a null character");
     Ok(())
 }
+mod search;

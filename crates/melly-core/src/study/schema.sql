@@ -38,3 +38,20 @@ CREATE TABLE IF NOT EXISTS study_attempts (
     next_due_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS study_attempts_note ON study_attempts(note_id, reviewed_at DESC);
+CREATE VIRTUAL TABLE IF NOT EXISTS study_notes_fts USING fts5(
+    body,question,source_title,source_quote, content='study_notes',content_rowid='rowid'
+);
+CREATE TRIGGER IF NOT EXISTS study_notes_ai AFTER INSERT ON study_notes BEGIN
+    INSERT INTO study_notes_fts(rowid,body,question,source_title,source_quote)
+        VALUES(new.rowid,new.body,new.question,new.source_title,new.source_quote);
+END;
+CREATE TRIGGER IF NOT EXISTS study_notes_ad AFTER DELETE ON study_notes BEGIN
+    INSERT INTO study_notes_fts(study_notes_fts,rowid,body,question,source_title,source_quote)
+        VALUES('delete',old.rowid,old.body,old.question,old.source_title,old.source_quote);
+END;
+CREATE TRIGGER IF NOT EXISTS study_notes_au AFTER UPDATE OF body,question ON study_notes BEGIN
+    INSERT INTO study_notes_fts(study_notes_fts,rowid,body,question,source_title,source_quote)
+        VALUES('delete',old.rowid,old.body,old.question,old.source_title,old.source_quote);
+    INSERT INTO study_notes_fts(rowid,body,question,source_title,source_quote)
+        VALUES(new.rowid,new.body,new.question,new.source_title,new.source_quote);
+END;
