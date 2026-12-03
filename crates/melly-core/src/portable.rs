@@ -153,7 +153,11 @@ impl Backup {
                 message.sources.iter().all(|s| s.snippet.len() <= 16000
                     && s.title.len() <= 1000
                     && s.id.len() <= 300
-                    && s.url.as_ref().is_none_or(|u| u.len() <= 4096)),
+                    && s.url.as_ref().is_none_or(|u| u.len() <= 4096)
+                    && s.reading.as_ref().is_none_or(|r| !r.id.is_empty()
+                        && r.id.len() <= 4096
+                        && !r.locator.is_empty()
+                        && r.locator.len() <= 1024)),
                 "Invalid reference in backup"
             );
             total += message.content.len()
@@ -484,11 +488,55 @@ impl Store {
                 .map(|f| (f.id.as_str(), f.folder.as_str()))
                 .collect();
             crate::study::portable::restore_study(&tx, &backup.study, &map, &file_owners)?;
+            let note_owners: HashMap<_, _> = backup
+                .study
+                .iter()
+                .map(|n| (n.id.as_str(), n.project_id.as_str()))
+                .collect();
+            let chat_projects: HashMap<_, _> = backup
+                .chats
+                .iter()
+                .map(|c| (c.id.as_str(), c.folder_id.as_deref()))
+                .collect();
             for message in &backup.messages {
                 let mut sources = message.sources.clone();
                 let mut content = message.content.clone();
                 for source in &mut sources {
                     let old = source.id.clone();
+                    let project = chat_projects
+                        .get(message.chat_id.as_str())
+                        .copied()
+                        .flatten();
+                    if source.kind == "study" {
+                        if let Some(mapped) = map.get(&source.id).filter(|_| {
+                            note_owners
+                                .get(source.id.as_str())
+                                .copied()
+                                .is_some_and(|owner| Some(owner) == project)
+                        }) {
+                            source.id = mapped.clone();
+                        } else {
+                            source.kind = "unavailable".into();
+                            source.id = format!("unavailable:{}", uuid::Uuid::new_v4());
+                        }
+                    }
+                    if let Some(location) = source.reading.as_mut()
+                        && location.kind == crate::learning::ReadingKind::File
+                    {
+                        if let Some(new_id) = map.get(&location.id).filter(|_| {
+                            file_owners
+                                .get(location.id.as_str())
+                                .copied()
+                                .is_some_and(|owner| Some(owner) == project)
+                        }) {
+                            location.id = new_id.clone();
+                        } else {
+                            source.reading = None;
+                            source.kind = "unavailable".into();
+                            source.id = format!("unavailable:{}", uuid::Uuid::new_v4());
+                        }
+                    }
+
                     if let Some(id) = source.id.strip_prefix("file:") {
                         source.id =
                             map.get(id)
