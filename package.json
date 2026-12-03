@@ -15,6 +15,7 @@
     "test:core": "node scripts/rust.mjs test -p melly-core",
     "launch": "node scripts/launch.mjs",
     "install:local": "npm run build && node scripts/install-local.mjs",
+    "test:native": "node scripts/test-native-library.mjs",
     "test:install": "node --test scripts/test-install-local.mjs",
     "prepare:homebrew": "node scripts/prepare-homebrew.mjs",
     "perf": "node scripts/rust.mjs run --release -p melly-core --example performance",
