@@ -393,3 +393,121 @@ fn backup_restores_original_passages_reviews_and_drafts_under_fresh_scoped_ids()
         0
     );
 }
+
+#[test]
+fn a_standalone_question_can_be_found_linked_reviewed_and_restored_without_an_origin()
+-> anyhow::Result<()> {
+    use crate::portable::Backup;
+    let root = tempfile::tempdir()?;
+    let db = Store::open(&root.path().join("source.sqlite"))?;
+    let project = db.create_project("Spring ideas")?;
+    let chat = db.create_chat(Some(&project.id))?;
+    let mut note = input();
+    note.source = None;
+    note.body = "The spring oscillates about equilibrium.".into();
+    note.question = "What is the equilibrium point?".into();
+    assert!(db.study_save_note(&project.id, &note)?.source.is_none());
+    let references = db.study_references(&chat.id, "oscillates")?;
+    assert_eq!(references[0].title, "Project note");
+    assert_eq!(references[0].id, note.id);
+    let quote = wiki();
+    db.study_link(&project.id, &note.id, &quote)?;
+    assert_eq!(db.study_backlinks(&project.id, &quote)?[0].id, note.id);
+    let attempt = ReviewInput {
+        id: Uuid::new_v4().to_string(),
+        expected_version: 1,
+        answer: "Where net restoring force is zero.".into(),
+        rating: Rating::Good,
+        used_hint: false,
+    };
+    db.study_review(&project.id, &note.id, &attempt)?;
+    note.expected_version = Some(2);
+    note.body.push_str(" I used a diagram.");
+    db.study_save_note(&project.id, &note)?;
+    let bytes = db
+        .backup(Some(&project.id), |p| Ok(std::fs::read(p)?))?
+        .bytes()?;
+    let imported = db.restore_backup(Backup::from_bytes(&bytes)?)?;
+    assert_eq!(imported.study_notes, 1);
+    let restored_project = db
+        .folders()?
+        .into_iter()
+        .find(|p| p.id != project.id)
+        .unwrap()
+        .id;
+    let result = db
+        .study_notes(&restored_project, "diagram", None)?
+        .items
+        .remove(0);
+    let restored = db.study_note(&restored_project, &result.id)?;
+    assert!(restored.source.is_none());
+    assert_eq!(restored.links, vec![quote]);
+    assert_eq!(restored.summary.body, note.body);
+    assert_eq!(
+        db.study_history(&restored_project, &result.id)?[0].answer,
+        attempt.answer
+    );
+    Ok(())
+}
+
+#[test]
+fn migrating_passage_only_profiles_preserves_questions_links_history_and_fts() -> anyhow::Result<()>
+{
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("older.sqlite");
+    let db = Store::open(&path)?;
+    let p = db.create_project("Migrated")?;
+    // Install the prior table layout. Its mandatory source kind triggers the actual upgrade on reopen.
+    db.conn.execute_batch(
+        "DROP TABLE study_links; DROP TABLE study_attempts; DROP TABLE study_attempt_drafts;
+        DROP TRIGGER study_notes_ai; DROP TRIGGER study_notes_au; DROP TRIGGER study_notes_ad;
+        DROP TABLE study_notes_fts; DROP TABLE study_notes;",
+    )?;
+    let prior = include_str!("schema.sql")
+        .replace("source_kind TEXT CHECK", "source_kind TEXT NOT NULL CHECK");
+    db.conn.execute_batch(&prior)?;
+    let n = input();
+    db.study_save_note(&p.id, &n)?;
+    let link = indexed(&db, &p.id, "moon.pdf", "Tidal locking is discussed here.");
+    db.study_link(&p.id, &n.id, &link)?;
+    let review = ReviewInput {
+        id: Uuid::new_v4().to_string(),
+        expected_version: 1,
+        answer: "It rotated once per revolution.".into(),
+        rating: Rating::Hard,
+        used_hint: true,
+    };
+    db.study_review(&p.id, &n.id, &review)?;
+    db.study_save_draft(
+        &p.id,
+        &n.id,
+        2,
+        &AttemptDraft {
+            answer: "My next attempt".into(),
+            used_hint: false,
+        },
+    )?;
+    drop(db);
+    let db = Store::open(&path)?;
+    assert_eq!(db.study_notes(&p.id, "Tycho", None)?.items[0].id, n.id);
+    let note = db.study_note(&p.id, &n.id)?;
+    assert_eq!(note.source, n.source);
+    assert_eq!(note.links, vec![link]);
+    assert_eq!(db.study_history(&p.id, &n.id)?[0].id, review.id);
+    assert_eq!(
+        db.study_attempt_draft(&p.id, &n.id)?.unwrap().answer,
+        "My next attempt"
+    );
+    let mut fresh = input();
+    fresh.source = None;
+    db.study_save_note(&p.id, &fresh)?;
+    assert_eq!(
+        db.conn
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r
+                .get::<_, i64>(
+                0
+            ))?,
+        0
+    );
+    Ok(())
+}

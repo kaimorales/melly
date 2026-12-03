@@ -150,8 +150,8 @@ impl Backup {
                 "Missing attachment in backup"
             );
             ensure!(
-                message.sources.iter().all(|s| s.snippet.len() <= 16000
-                    && s.title.len() <= 1000
+                message.sources.iter().all(|s| s.snippet.len() <= 16_384
+                    && s.title.len() <= 2_056
                     && s.id.len() <= 300
                     && s.url.as_ref().is_none_or(|u| u.len() <= 4096)
                     && s.reading.as_ref().is_none_or(|r| !r.id.is_empty()
