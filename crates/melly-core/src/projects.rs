@@ -313,6 +313,46 @@ impl Store {
             })?
             .collect::<rusqlite::Result<_>>()?)
     }
+    /// Retrieve the matching window in each chunk, in one query. FTS inserts no
+    /// highlighting markup so the quote can be reopened against the source text.
+    pub fn library_passages(
+        &self,
+        folder: &str,
+        query: &str,
+    ) -> Result<Vec<crate::learning::ReadingSelection>> {
+        use crate::learning::{ReadingKind, ReadingLocation, ReadingSelection};
+        self.ensure_active_project(folder)?;
+        let terms = crate::storage::fts_query(query);
+        if terms.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut statement = self.conn.prepare(
+            "SELECT f.id,f.name,c.page,c.first_line,c.last_line,snippet(project_chunks_fts,0,'','','',32)
+             FROM project_chunks_fts JOIN project_chunks c ON c.rowid=project_chunks_fts.rowid
+             JOIN project_files f ON f.id=c.file_id WHERE project_chunks_fts MATCH ?1 AND f.folder_id=?2
+             ORDER BY bm25(project_chunks_fts),c.rowid LIMIT 5")?;
+        Ok(statement
+            .query_map(params![terms, folder], |row| {
+                let page: Option<u32> = row.get(2)?;
+                let first: u32 = row.get(3)?;
+                let last: u32 = row.get(4)?;
+                let quote: String = row.get(5)?;
+                Ok(ReadingSelection {
+                    location: ReadingLocation {
+                        kind: ReadingKind::File,
+                        id: row.get(0)?,
+                        locator: page.map_or_else(
+                            || format!("lines:{first}-{last}"),
+                            |p| format!("page:{p}"),
+                        ),
+                    },
+                    title: row.get(1)?,
+                    quote: quote.trim().chars().take(1000).collect(),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn file_source(&self, source_id: &str) -> Result<FileSource> {
         let id = source_id
             .strip_prefix("file:")
