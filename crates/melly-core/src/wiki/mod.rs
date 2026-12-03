@@ -25,6 +25,10 @@ pub struct WikiPack {
     pub language: String,
     pub bytes: u64,
     pub articles: u64,
+    #[serde(default)]
+    pub search_ready: bool,
+    #[serde(default)]
+    pub indexed_articles: u64,
 }
 
 #[derive(Clone, Debug, Serialize)]
