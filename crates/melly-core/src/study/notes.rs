@@ -114,7 +114,10 @@ impl Store {
                     "This note changed. Reopen it before saving"
                 );
                 if old.summary.question != question {
-                    tx.execute("DELETE FROM study_attempt_drafts WHERE note_id=?1", [&input.id])?;
+                    tx.execute(
+                        "DELETE FROM study_attempt_drafts WHERE note_id=?1",
+                        [&input.id],
+                    )?;
                 }
                 tx.execute("UPDATE study_notes SET body=?1,question=?2,updated_at=max(updated_at+1,?3),version=version+1,
                     due_at=CASE WHEN ?2='' THEN NULL WHEN question!=?2 THEN ?3 ELSE due_at END,
@@ -123,7 +126,12 @@ impl Store {
             }
         } else {
             ensure!(
-                input.expected_version.is_none(),
+                input.expected_version.is_none()
+                    && !tx.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM study_removed_notes WHERE id=?1)",
+                        [&input.id],
+                        |r| r.get::<_, bool>(0)
+                    )?,
                 "The note has been removed"
             );
             check_source(self, project_id, &input.source)?;
@@ -139,13 +147,19 @@ impl Store {
 
     pub fn study_delete_note(&self, project_id: &str, id: &str, version: i64) -> Result<()> {
         self.ensure_active_project(project_id)?;
+        let tx = self.conn.unchecked_transaction()?;
         ensure!(
-            self.conn.execute(
+            tx.execute(
                 "DELETE FROM study_notes WHERE project_id=?1 AND id=?2 AND version=?3",
                 params![project_id, id, version]
             )? == 1,
             "This note changed or is no longer available"
         );
+        tx.execute(
+            "INSERT INTO study_removed_notes(id, project_id) VALUES(?1, ?2)",
+            params![id, project_id],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 }

@@ -67,6 +67,8 @@ fn notes_survive_restart_and_report_stale_edits() {
     assert!(db.study_delete_note(&p, &n.id, 1).is_err());
     db.study_delete_note(&p, &n.id, 2).unwrap();
     assert!(db.study_save_note(&p, &n).is_err());
+    n.expected_version = None;
+    assert!(db.study_save_note(&p, &n).is_err());
 }
 
 #[test]
