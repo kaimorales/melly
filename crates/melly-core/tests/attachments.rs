@@ -122,7 +122,7 @@ fn composer_attachments_survive_restart_until_the_draft_is_discarded() -> anyhow
         &melly_core::drafts::Draft {
             content: "Unsent".into(),
             attachment_ids: vec![file.id.clone()],
-            editing_message_id: None,
+            ..Default::default()
         },
     )?;
     drop(store);
