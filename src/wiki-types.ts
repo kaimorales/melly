@@ -1,0 +1,25 @@
+export interface WikiPack {
+  id: string;
+  title: string;
+  language: string;
+  bytes: number;
+  articles: number;
+}
+export interface WikiHit { packId: string; path: string; title: string; snippet: string }
+export interface WikiCatalogEntry {
+  id: string;
+  title: string;
+  description: string;
+  language: string;
+  date: string;
+  edition: string;
+  bytes: number;
+}
+export interface WikiProgress { id: string; phase: string; completed: number; total: number }
+
+export function wikiSize(bytes: number) {
+  if (!bytes) return 'Size unavailable';
+  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KiB`;
+  if (bytes < 1024 ** 3) return `${Math.ceil(bytes / 1024 ** 2)} MiB`;
+  return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+}
