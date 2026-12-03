@@ -33,3 +33,32 @@ test('write before opening a source, recall from an explanation, then connect a 
   await page.getByRole('button',{name:'Connections',exact:true}).click();
   await expect(page.getByRole('button',{name:/Tycho stayed/})).toBeVisible();
 });
+
+test('find a PDF annotation without selecting text, open its note, and return to the quoted page', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', {name:'Try an example'}).click();
+  await page.getByRole('button', {name:'Project options for Astronomy'}).click();
+  await page.getByRole('menuitem', {name:'Open library'}).click();
+  await page.getByRole('button', {name:/Tracking lunar craters.pdf/}).click();
+  await page.getByRole('button', {name:'Next page'}).click();
+  await page.getByRole('button', {name:'Text',exact:true}).click();
+  await page.locator('[data-passage-text]').first().click();
+  await page.getByRole('button', {name:'Add note'}).click();
+  await page.getByLabel('Your note').fill('The second drawing kept Tycho in view.');
+  await page.getByRole('button', {name:'Save note',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Your note'})).toBeVisible();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByRole('button',{name:'Previous page'}).click();
+  await expect(page.getByRole('img',{name:/Page 1 of/})).toBeVisible();
+  await expect(page.getByText(/Notes on this page/)).toHaveCount(0);
+  await page.getByRole('button',{name:'Next page'}).click();
+  await expect(page.getByLabel('Selected passage actions')).toHaveCount(0);
+  const annotations=page.locator('summary').filter({hasText:'Notes on this page'});
+  await annotations.focus();
+  await annotations.press('Enter');
+  await page.getByRole('button',{name:/The second drawing kept Tycho in view.*Tycho appeared/}).click();
+  await expect(page.getByRole('heading',{name:'Your note'})).toBeVisible();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(page.getByRole('img',{name:/Page 2 of/})).toBeVisible();
+  await expect(page.getByLabel('Selected passage actions')).toContainText('Tycho appeared');
+});

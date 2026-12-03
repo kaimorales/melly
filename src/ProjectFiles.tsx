@@ -61,6 +61,7 @@ export function FileCitation({ source, onClose, onRead }: { source: Source; onCl
   }, [source.id]);
   return <Dialog title={passage?.title || source.title} onClose={onClose} className="project-dialog">
     {error && <p className="dialog-error" role="alert">{error}</p>}
+    {error && source.snippet && <><h3 className="project-section-title">Saved excerpt</h3><pre className="file-passage">{source.snippet}</pre></>}
     {passage && <><pre className="file-passage">{passage.text}</pre><div className="dialog-actions"><button className="button" onClick={() => { void backend.invoke(passage.page ? 'open_pdf_source' : 'open_project_file', passage.page ? { sourceId: source.id } : { fileId: passage.fileId }).catch((reason) => setError(String(reason))); }}>{passage.page ? 'View PDF page' : 'Open file'}</button><button className="button primary" onClick={() => onRead({kind:'file', id:passage.fileId, title:passage.title, locator:passage.page ? 'page:' + passage.page : 'lines:' + passage.firstLine + '-' + passage.lastLine, quote:passage.text.slice(0,400)})}>Read in Melly</button></div></>}
   </Dialog>;
 }

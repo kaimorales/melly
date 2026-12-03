@@ -12,7 +12,7 @@ import { advanceStream, flushStream, queueStream, type StreamSchedule } from './
 import { MarkdownAnswer } from './MarkdownAnswer';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { backend, nativeApp } from './backend';
-import { NameDialog, SearchDialog } from './dialogs';
+import { Dialog, NameDialog, SearchDialog } from './dialogs';
 import { ArchivedProjects, DeleteProject, FileCitation, ProjectFiles } from './ProjectFiles';
 import { ChatList } from './ChatList';
 import { Thinking } from './Thinking';
@@ -77,6 +77,7 @@ function MessageView({ message, activity, codingActivity, theme, highlight, onSo
 export default function App() {
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [deleteProject, setDeleteProject] = useState<Folder | null>(null);
+  const [unavailableSource, setUnavailableSource] = useState<Source | null>(null);
   const [fileCitation, setFileCitation] = useState<Source | null>(null);
   const [projectFiles, setProjectFiles] = useState<Folder | null>(null);
   const [data, setData] = useState<Bootstrap | null>(null); const [bootError, setBootError] = useState('');
@@ -507,6 +508,7 @@ export default function App() {
     finally { sendingRef.current = false; setStarting(false); }
   };
   const source = async (value: Source) => {
+    if (value.kind === 'unavailable') { setUnavailableSource(value); return; }
     if (value.kind === 'reading' && value.reading) {
       openLibrary(selectedFolder?.id ?? null, {screen:'reader', source:{...value.reading, title:value.title, quote:value.snippet}});
       return;
@@ -678,8 +680,17 @@ export default function App() {
     </main>
     {archivedOpen && <ArchivedProjects onClose={() => setArchivedOpen(false)} onChanged={refresh} onDelete={setDeleteProject} />}
     {deleteProject && <DeleteProject project={deleteProject} onClose={() => setDeleteProject(null)} onChanged={() => projectChanged(deleteProject.id)} />}
+    {unavailableSource && <Dialog title={unavailableSource.title} onClose={() => setUnavailableSource(null)}>
+      <p>The original source is unavailable in this project.</p>
+      {unavailableSource.snippet && <blockquote className="file-passage">{unavailableSource.snippet}</blockquote>}
+    </Dialog>}
     {fileCitation && <FileCitation onRead={(source:LearningTarget) => { setFileCitation(null); openLibrary(selectedFolder?.id || null, {screen:'reader',source}); }} source={fileCitation} onClose={() => setFileCitation(null)} />}
-    {projectFiles && <ProjectFiles project={projectFiles} onClose={() => { setProjectFiles(null); setLibraryRevision(n => n + 1); }} onRead={file => { openLibrary(projectFiles.id, {screen:'reader',source:{kind:'file',id:file.id,title:file.name}}); setProjectFiles(null); }} />}
+    {projectFiles && <ProjectFiles project={projectFiles} onClose={() => { setProjectFiles(null); setLibraryRevision(n => n + 1); }} onRead={file => {
+      const page = {screen:'reader',source:{kind:'file',id:file.id,title:file.name}} as const;
+      if (view === 'library' && library.current.projectId === projectFiles.id) library.visit(page);
+      else openLibrary(projectFiles.id, page);
+      setProjectFiles(null);
+    }} />}
     {searchOpen && <SearchDialog folders={data.folders} onClose={() => setSearchOpen(false)} onSelect={selectChat} />}
     {nameAction && <NameDialog title={nameAction.kind === 'new-folder' ? 'New project' : nameAction.kind === 'rename-folder' ? 'Rename project' : 'Rename chat'} initial={nameAction.title} action={nameAction.kind === 'new-folder' ? 'Create' : 'Save'} onClose={() => setNameAction(null)} onSave={nameSave} />}
     {deleteTarget && <DeleteChatDialog chat={deleteTarget} busy={running.has(deleteTarget.id) || moving.has(deleteTarget.id)} onClose={() => setDeleteTarget(null)} onDelete={deleteChat} />}
