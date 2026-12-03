@@ -1482,6 +1482,7 @@ pub struct ContextPreviewRequest<'a> {
     pub draft: &'a str,
     pub attachment_ids: &'a [String],
     pub folder_context: bool,
+    pub learning: Option<&'a crate::learning::LearningScope>,
     pub draft_context: Option<crate::context::ContextLimit>,
 }
 
@@ -1497,6 +1498,7 @@ impl Engine {
             draft,
             attachment_ids,
             folder_context,
+            learning,
             draft_context,
         } = request;
         ensure!(
@@ -1566,11 +1568,21 @@ impl Engine {
             }
             sources.extend(earlier);
         }
+        if let Some(selected) = learning.and_then(|scope| scope.passage.as_ref()) {
+            sources.insert(0, selected.clone().into_source()?);
+        }
         if !sources.is_empty() && !draft.trim().is_empty() {
             add_reference(
                 &mut messages,
-                "Project files and past chats selected by Melly",
-                json!(sources),
+                "Context preview",
+                json!(
+                    sources
+                        .iter()
+                        .map(
+                            |s| json!({"id":s.id,"kind":s.kind,"title":s.title,"snippet":s.snippet})
+                        )
+                        .collect::<Vec<_>>()
+                ),
             )?;
         }
         let system = format!(
