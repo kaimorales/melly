@@ -13,6 +13,8 @@ mod learning_chat;
 mod library;
 mod linked_projects;
 mod login_state;
+#[cfg(feature = "native-smoke")]
+mod native_smoke;
 mod ocr;
 mod pdf;
 mod portable;
@@ -25,7 +27,7 @@ mod wiki;
 use melly_core::{
     auth,
     auth_namespace::AuthNamespaces,
-    credentials::{KeychainStore, SecretStore},
+    credentials::SecretStore,
     engine::{Engine, SEARCH_KEY_ID},
     models::*,
     providers,
@@ -45,6 +47,7 @@ struct AppState {
     muse_attachment: Mutex<attachments::DraftAttachment>,
     file_drop: Mutex<chat_files::PendingDrop>,
     pending_restore: Mutex<Option<(String, melly_core::portable::Backup)>>,
+    profile_dir: std::path::PathBuf,
     started: std::time::Instant,
     startup_recorded: std::sync::atomic::AtomicBool,
     shutdown_requested: std::sync::atomic::AtomicBool,
@@ -52,7 +55,7 @@ struct AppState {
 }
 type Reply<T> = Result<T, String>;
 #[tauri::command]
-async fn frontend_ready(app: tauri::AppHandle, s: State<'_, AppState>) -> Reply<()> {
+async fn frontend_ready(_app: tauri::AppHandle, s: State<'_, AppState>) -> Reply<()> {
     if !s
         .startup_recorded
         .swap(true, std::sync::atomic::Ordering::Relaxed)
@@ -62,10 +65,13 @@ async fn frontend_ready(app: tauri::AppHandle, s: State<'_, AppState>) -> Reply<
             "Melly startup: {} ms from process entry to rendered UI",
             elapsed
         );
-        if let Ok(dir) = app.path().app_data_dir() {
-            let metric = serde_json::json!({"processToRenderedUiMs":elapsed,"debugBuild":cfg!(debug_assertions)});
-            let _ = std::fs::write(dir.join("startup-metric.json"), metric.to_string());
-        }
+        let metric = serde_json::json!({"processToRenderedUiMs":elapsed,"debugBuild":cfg!(debug_assertions)});
+        let _ = std::fs::write(
+            s.profile_dir.join("startup-metric.json"),
+            metric.to_string(),
+        );
+        #[cfg(feature = "native-smoke")]
+        native_smoke::run(&_app).map_err(error)?;
     }
     Ok(())
 }
@@ -610,6 +616,9 @@ fn main() {
             }
         }))
         .setup(move |app| {
+            #[cfg(feature = "native-smoke")]
+            let dir = native_smoke::profile(app)?;
+            #[cfg(not(feature = "native-smoke"))]
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             #[cfg(unix)]
@@ -620,7 +629,12 @@ fn main() {
             let store = Arc::new(Mutex::new(Store::open(&dir.join("melly.sqlite3"))?));
             let wiki = wiki::WikiState::new(dir.join("wikipedia"));
             app.manage(wiki.clone());
-            let vault: Arc<dyn SecretStore> = Arc::new(KeychainStore::new());
+            #[cfg(not(feature = "native-smoke"))]
+            let vault: Arc<dyn SecretStore> =
+                Arc::new(melly_core::credentials::KeychainStore::new());
+            #[cfg(feature = "native-smoke")]
+            let vault: Arc<dyn SecretStore> =
+                Arc::new(melly_core::credentials::MemorySecrets::default());
             let lookup = learning_chat::LocalLearning {
                 store: store.clone(),
                 wiki,
@@ -640,6 +654,7 @@ fn main() {
                 muse_attachment: Mutex::new(attachments::DraftAttachment::default()),
                 file_drop: Mutex::new(chat_files::PendingDrop::default()),
                 pending_restore: Mutex::new(None),
+                profile_dir: dir,
                 started,
                 startup_recorded: std::sync::atomic::AtomicBool::new(false),
                 shutdown_requested: std::sync::atomic::AtomicBool::new(false),
