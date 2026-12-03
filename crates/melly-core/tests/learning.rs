@@ -14,6 +14,33 @@ fn passage() -> ReadingSelection {
 }
 
 #[test]
+fn recent_reading_keeps_project_order_and_reopens_the_latest_position() -> anyhow::Result<()> {
+    use melly_core::storage::Store;
+    let directory = tempfile::tempdir()?;
+    let db = directory.path().join("recent.sqlite");
+    let store = Store::open(&db)?;
+    let project = store.create_folder("Reading")?;
+    let mut source = passage().location;
+    for number in 0..14 {
+        source.id = format!("article-{number}");
+        store.remember_reading(Some(&project.id), &source, &format!("Article {number}"))?;
+    }
+    source.id = "article-3".into();
+    store.remember_reading(Some(&project.id), &source, "Third article")?;
+    store.save_reader_position(&project.id, "wiki", &source.id, 1, "Another_section")?;
+    drop(store);
+    let store = Store::open(&db)?;
+    let recent = serde_json::to_value(store.recent_reading(Some(&project.id))?)?;
+    let items = recent.as_array().unwrap();
+    assert_eq!(items.len(), 12);
+    assert_eq!(items[0]["title"], "Third article");
+    assert_eq!(items[0]["locator"], "Another_section");
+    assert_eq!(items[1]["id"], "article-13");
+    assert!(store.recent_reading(None)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn old_citations_load_without_a_reader_location() {
     let value =
         serde_json::json!({"id":"old","kind":"chat","title":"Past work","snippet":"evidence"});
