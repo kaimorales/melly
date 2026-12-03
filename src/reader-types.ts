@@ -60,14 +60,32 @@ export function selectedPassage(container: HTMLElement): {quote: string; locator
   const range = selection.getRangeAt(0);
   const start = locate(range.startContainer), end = locate(range.endContainer);
   if (!start || !end || !container.contains(start) || !container.contains(end)) return null;
-  const quote = selection.toString().trim();
-  if (!quote || new TextEncoder().encode(quote).length > 8192) return null;
   let locator = start.getAttribute('data-reader-locator') || '';
   const last = end.getAttribute('data-reader-locator') || '';
-  if (locator !== last) {
-    const left = /^lines:(\d+)-\d+$/.exec(locator), right = /^lines:\d+-(\d+)$/.exec(last);
-    if (!left || !right) return null;
-    locator = 'lines:' + left[1] + '-' + right[1];
+  const left = /^lines:(\d+)-\d+$/.exec(locator), right = /^lines:(\d+)-\d+$/.exec(last);
+  if (locator !== last && (!left || !right)) return null;
+  // Between two paragraphs the DOM can contain line numbers, menus or other
+  // controls. Read only the selected source nodes; preserve breaks in PDF text.
+  const elements = start === end ? [start] : [...container.querySelectorAll('[data-reader-locator]')].filter(node => range.intersectsNode(node));
+  const clips = elements.map(node => {
+    const clip = document.createRange();
+    clip.selectNodeContents(node);
+    if (node === start) clip.setStart(range.startContainer, range.startOffset);
+    if (node === end) clip.setEnd(range.endContainer, range.endOffset);
+    return clip.toString();
+  });
+  const quote = clips.join('\n').trim();
+  if (!quote || new TextEncoder().encode(quote).length > 8192) return null;
+  if (left && right) {
+    const before = document.createRange();
+    before.selectNodeContents(start);
+    before.setEnd(range.startContainer, range.startOffset);
+    const firstLine = Number(left[1]) + (before.toString() + (clips[0].match(/^\s*/u)?.[0] || '')).split('\n').length - 1;
+    const through = document.createRange();
+    through.selectNodeContents(end);
+    through.setEnd(range.endContainer, range.endOffset);
+    const lastLine = Number(right[1]) + through.toString().trimEnd().split('\n').length - 1;
+    locator = 'lines:' + firstLine + '-' + Math.max(firstLine, lastLine);
   }
   return {quote, locator};
 }
