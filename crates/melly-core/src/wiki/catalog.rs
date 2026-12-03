@@ -102,6 +102,10 @@ pub(super) async fn metadata_xml(url: Url) -> Result<String> {
         .await?
         .error_for_status()?;
     ensure!(
+        response.status().is_success(),
+        "Kiwix returned an unsupported catalog redirect"
+    );
+    ensure!(
         response.content_length().unwrap_or(0) <= 4 * 1024 * 1024,
         "Catalog response is too large"
     );
@@ -119,7 +123,7 @@ pub(super) async fn metadata_xml(url: Url) -> Result<String> {
 }
 pub async fn search_catalog(query: &str) -> Result<Vec<CatalogEntry>> {
     ensure!(query.len() <= 256, "Catalog search is too long");
-    let mut url = Url::parse("https://library.kiwix.org/catalog/v2/entries")?;
+    let mut url = Url::parse("https://opds.library.kiwix.org/catalog/v2/entries")?;
     {
         let mut params = url.query_pairs_mut();
         params
