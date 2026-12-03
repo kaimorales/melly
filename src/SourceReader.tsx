@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
 import { FilePageBody, WikiPageBody } from './SourceReaderPage';
+import { ArticleContents, ReaderPagination } from './SourceReaderNavigation';
 import {
   collapseWhitespace, containsLocation, locationLabel, selectedPassage, wikiAddress,
   type FileReaderPage, type ReaderBlock, type ReaderHit, type ReaderPosition, type ReaderReference, type ReaderTarget, type ReaderWiki,
@@ -213,11 +214,8 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
     {searchError && <p className="reader-error" role="alert">{searchError}</p>}
     <div ref={viewport} className="reader-viewport" onPointerUp={capture} onKeyUp={capture}>
       <div className="reader-page-head"><h1>{title}</h1>
-        {file && !loading && <div className="reader-pagination">
-          <button className="icon-button" aria-label="Previous page" disabled={file.page <= 1} onClick={() => setPlace({ page: file.page - 1 })}><Icon name="chevron" /></button>
-          <span>{file.format === 'pdf' ? 'Page' : 'Part'} {file.page} of {file.pageCount}</span>
-          <button className="icon-button" aria-label="Next page" disabled={file.page >= file.pageCount} onClick={() => setPlace({ page: file.page + 1 })}><Icon name="chevron" /></button>
-        </div>}
+        {file && !loading && <ReaderPagination data={file} go={page=>setPlace({page})} />}
+        {wiki && !loading && <ArticleContents article={wiki} go={locator=>setPlace({locator})} />}
       </div>
       {loading ? <p className="reader-state" role="status">Opening source…</p> : error ? <p className="reader-error" role="alert">{error}</p> : <>
         {missing && <p className="reader-state" role="status">The saved passage is no longer at this location. Select its current text to continue.</p>}
