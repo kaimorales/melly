@@ -40,3 +40,31 @@ pub async fn library_find_files(
     .map_err(|_| "Library search interrupted")?
     .map_err(error)
 }
+
+#[tauri::command]
+pub async fn library_recent(
+    s: State<'_, AppState>,
+    project_id: Option<String>,
+) -> Reply<Vec<melly_core::reading_history::RecentReading>> {
+    s.engine
+        .store
+        .lock()
+        .unwrap()
+        .recent_reading(project_id.as_deref())
+        .map_err(error)
+}
+
+#[tauri::command]
+pub async fn library_remember(
+    s: State<'_, AppState>,
+    project_id: Option<String>,
+    location: ReadingLocation,
+    title: String,
+) -> Reply<()> {
+    s.engine
+        .store
+        .lock()
+        .unwrap()
+        .remember_reading(project_id.as_deref(), &location, &title)
+        .map_err(error)
+}

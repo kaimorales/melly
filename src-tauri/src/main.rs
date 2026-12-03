@@ -644,6 +644,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             library::library_find_files,
+            library::library_recent,
+            library::library_remember,
             portable::export_data,
             portable::prepare_restore,
             portable::finish_restore,
