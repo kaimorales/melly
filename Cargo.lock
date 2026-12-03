@@ -2550,6 +2550,7 @@ dependencies = [
  "block",
  "cocoa",
  "libc",
+ "md-5 0.10.6",
  "melly-core",
  "objc",
  "open",
@@ -2563,6 +2564,7 @@ dependencies = [
  "tokio-util",
  "url",
  "uuid",
+ "zstd",
 ]
 
 [[package]]

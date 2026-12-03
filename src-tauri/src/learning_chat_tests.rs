@@ -198,3 +198,70 @@ async fn a_live_local_model_cites_the_selected_file_passage() -> Result<()> {
     )
     .await
 }
+
+#[path = "../../crates/melly-core/tests/fixtures/night_sky.rs"]
+mod night_sky;
+
+#[test]
+fn offline_archive_and_personal_notes_return_independently_openable_evidence() -> Result<()> {
+    use melly_core::study::NoteInput;
+    let root = tempfile::tempdir()?;
+    let db = Store::open(&root.path().join("profile.sqlite"))?;
+    let project = db.create_project("Observations")?;
+    let chat = db.create_chat(Some(&project.id))?;
+    let note = db.study_save_note(
+        &project.id,
+        &NoteInput {
+            id: Uuid::new_v4().to_string(),
+            expected_version: None,
+            source: None,
+            body: "My telescope sketch uses Tycho as a landmark.".into(),
+            question: String::new(),
+        },
+    )?;
+    let wiki = WikiState::new(root.path().join("packs"));
+    let archive = root.path().join("sky.zim");
+    night_sky::fixture(&archive);
+    let cancel = CancellationToken::new();
+    let pack = wiki.library.import(&archive, &cancel, &|_, _, _| {})?;
+    wiki.library.index(&pack.id, &cancel, &|_, _, _| {})?;
+    let lookup = LocalLearning {
+        store: Arc::new(Mutex::new(db)),
+        wiki,
+    };
+    let scope = LearningScope {
+        wiki: true,
+        notes: true,
+        ..Default::default()
+    };
+    let evidence = lookup.retrieve(&chat.id, Some(&project.id), &scope, "Tycho", &cancel)?;
+    let article = evidence
+        .iter()
+        .find(|s| s.kind == "reading")
+        .context("Missing archive evidence")?;
+    let location = article.reading.as_ref().unwrap();
+    let exact = lookup.resolve(
+        Some(&project.id),
+        &ReadingSelection {
+            location: location.clone(),
+            title: article.title.clone(),
+            quote: article.snippet.clone(),
+        },
+    )?;
+    assert_eq!(exact.id, article.id);
+    assert!(exact.snippet.contains("Tycho"));
+    assert!(
+        evidence
+            .iter()
+            .any(|s| s.kind == "study" && s.id == note.summary.id)
+    );
+    let other = {
+        let store = lookup.store.lock().unwrap();
+        let p = store.create_project("Separate observations")?;
+        (store.create_chat(Some(&p.id))?, p)
+    };
+    let independent = lookup.retrieve(&other.0.id, Some(&other.1.id), &scope, "Tycho", &cancel)?;
+    assert!(independent.iter().any(|s| s.id == article.id));
+    assert!(!independent.iter().any(|s| s.kind == "study"));
+    Ok(())
+}
