@@ -14,6 +14,11 @@ CREATE TABLE IF NOT EXISTS study_notes (
     due_at INTEGER,
     interval_ms INTEGER NOT NULL DEFAULT 0
 );
+-- Keep only the generated ID so a delayed create retry cannot recreate a deleted note.
+CREATE TABLE IF NOT EXISTS study_removed_notes (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS study_notes_project ON study_notes(project_id, updated_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS study_notes_due ON study_notes(project_id, due_at, id) WHERE due_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS study_notes_source ON study_notes(project_id, source_kind, source_id, locator);

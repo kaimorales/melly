@@ -3,6 +3,7 @@ import type { AttemptDraft, NoteCursor, NoteInput, NoteSummary, Review, ReviewIn
 
 interface FixtureNote extends StudyNote { interval: number; history: Review[]; draft: AttemptDraft | null }
 const projects = new Map<string,Map<string,FixtureNote>>();
+const removed = new Map<string,Set<string>>();
 const day = 86_400_000;
 const summarize = (n: StudyNote): NoteSummary => ({
   id:n.id, body:n.body.slice(0,320), question:n.question, title:n.title,
@@ -12,7 +13,7 @@ const detail = (n: StudyNote): StudyNote => ({...summarize(n), body:n.body, sour
 const samePlace = (a: StudySource,b: StudySource) => a.kind===b.kind && a.id===b.id && a.locator===b.locator;
 const samePassage = (a: StudySource,b: StudySource) => samePlace(a,b) && a.quote===b.quote;
 
-export function clearStudyPreview(projectId: string) { projects.delete(projectId); }
+export function clearStudyPreview(projectId: string) { projects.delete(projectId); removed.delete(projectId); }
 
 export function studyPreview<T = unknown>(command: string, args: Record<string,unknown>, filePassages: StudySource[] = []): T {
   const projectId=String(args.projectId??'');
@@ -49,7 +50,7 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
           Object.assign(old,{body,question,updatedAt:Math.max(Date.now(),old.updatedAt+1),version:old.version+1});
           return detail(old);
         }
-        if(input.expectedVersion!==null)throw new Error('The note has been removed.');
+        if(input.expectedVersion!==null || removed.get(projectId)?.has(input.id))throw new Error('The note has been removed.');
         const now=Date.now();
         const newNote:FixtureNote={id:input.id,body,question,title:input.source.title,source:structuredClone(input.source),links:[],
           updatedAt:now,version:1,dueAt:question?now:null,interval:0,history:[],draft:null};
@@ -57,7 +58,8 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
       }
       case 'study_delete_note':{
         const n=get(args.noteId);if(n.version!==args.version)throw new Error('This note changed.');
-        notes.delete(n.id);return;
+        if(!removed.has(projectId))removed.set(projectId,new Set());
+        removed.get(projectId)!.add(n.id);notes.delete(n.id);return;
       }
       case 'study_suggestions':{
         const n=get(args.noteId);
