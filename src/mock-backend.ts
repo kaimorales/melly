@@ -81,7 +81,7 @@ function seed() {
   ];
   return snapshot();
 }
-function start(input: SendInput) {
+function start(input: SendInput, learning?: LearningScope) {
   const chat = findChat(input.chatId);
   if (runs.has(chat.id)) throw new Error('A response is already running in this chat.');
   if (input.providerId !== 'mock') throw new Error('Connect a provider in the native desktop app. Browser preview only runs the synthetic Demo.');
@@ -107,10 +107,14 @@ function start(input: SendInput) {
     const message = example && messages.find((entry) => entry.chatId === example.id && entry.role === 'user');
     if (example && message) references.push({ id: id(), kind: 'chat', title: example.title, url: null, chatId: example.id, messageId: message.id, snippet: message.content.slice(0, 800) });
   }
+  const passage = learning?.passage;
+  if (passage) references.unshift({id:'read:sample',kind:'reading',title:passage.title,snippet:passage.quote,
+    reading:{kind:passage.kind,id:passage.id,locator:passage.locator},url:null,chatId:null,messageId:null});
   if (input.webSearch) references.push({ id: id(), kind: 'web', title: 'Interview guide · example', url: 'https://example.com/interview-guide', chatId: null, messageId: null, snippet: 'Synthetic search result. Browser preview makes no search request.' });
   let answer = references.some((source) => source.kind === 'chat')
     ? `Your transit project is the strongest example.\n\nYou turned a messy ridership dataset into a clear recommendation. Tell the story around the question, your analysis, and what changed.\n\nKeep it focused on one result and one thing you learned. A short, specific story gives the interviewer something to build on.\n\nThis is a synthetic demo, using only example material from ${folders.find((folder) => folder.id === chat.folderId)?.title}.`
     : `This is a synthetic demo, so no provider has been contacted.\n\n${previous.length > 1 ? `Building on your earlier message, “${previous[previous.length - 2].content.slice(0, 100)}”, ` : ''}Start with one clear question, choose a specific example, and explain what changed. Keep the next step small enough to act on.\n\nConnect a provider in Settings to have a real conversation.`;
+  if (passage) answer = 'This synthetic response refers to your selected passage in [' + passage.title + '](melly-source:read:sample).\n\n' + passage.quote;
   if (/code|python/i.test(content)) answer += '\n\n```python\ndef summarize(items):\n    return [item.strip() for item in items if item.strip()]\n```';
   if (/demonstrate latex/i.test(content)) answer = String.raw`This is a synthetic math preview. The identity $e^{i\pi}+1=0$ fits inline.
 
@@ -271,7 +275,7 @@ export const mockBackend: Backend = {
       case 'connect_chatgpt': case 'disconnect_chatgpt': throw new Error('ChatGPT sign-in is available in the native desktop app. Browser preview cannot connect a plan.');
       case 'disconnect_local': { const local = providers.find((p) => p.id === 'ollama-local')!; local.configured = false; break; }
       case 'models': { if (args.providerId !== 'mock') throw new Error('Model discovery runs in the native desktop app after connecting a provider. You can still enter a model ID.'); result = [{ id: 'melly-demo', name: 'Demo' }]; break; }
-      case 'start_chat': result = start(args.input as SendInput); break;
+      case 'start_chat': result = start(args.input as SendInput, args.learning as LearningScope | undefined); break;
       case 'stop_chat': { const run = runs.get(args.chatId as string); if (run) { clearTimeout(run.timer); runs.delete(args.chatId as string); run.message.status = 'stopped'; stream(run.message, 'stopped'); } break; }
       case 'open_source': { const source = args.source as Source; if (!source.url || !source.url.startsWith('https://example.com/')) throw new Error('This preview opens only its synthetic example citations.'); window.open(source.url, '_blank', 'noopener,noreferrer'); break; }
       case 'demo_seed': result = seed(); break;
