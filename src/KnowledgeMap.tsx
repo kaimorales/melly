@@ -79,6 +79,8 @@ export function KnowledgeMap({ projectId, focus = '', source, noteId, onBack, on
     {error && <p role="alert" className="dialog-error">{error}</p>}
     {!focus && <>
       {(source || noteId) && <p>Choose a concept to link to {noteId ? 'your note' : 'this passage'}.</p>}
+      {area?.next && !query && <button className="study-list-row" onClick={() => onFocus(area.next!.name)}>
+        <strong>Up next · {area.next.name}</strong><small>{area.next.reason}</small></button>}
       <input className="study-search" type="search" aria-label="Find a concept" maxLength={96} placeholder="Find or add a concept…" value={query} onChange={e => setQuery(e.target.value)} />
       {area && area.concepts.length > 0 && !query && <div className="study-tabs" role="group" aria-label="Map view">
         <button aria-pressed={!diagram} onClick={() => setDiagram(false)}>List</button>

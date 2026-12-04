@@ -111,7 +111,21 @@ export function knowledgePreview<T>(command:string,args:Record<string,unknown>):
         const concepts=[...g.nodes.values()].filter(n=>(!focus || neighbors.has(key(n.concept.name))) && key(n.concept.name).includes(query))
           .map(summary).sort((a,b)=>Number(b.lastAttemptAt)-Number(a.lastAttemptAt)||a.name.localeCompare(b.name)).slice(0,60);
         const names=new Set(concepts.map(c=>key(c.name)));
-        return {concepts,edges:g.edges.filter(e=>names.has(key(e.from))&&names.has(key(e.to))).slice(0,240)};
+        let next;
+        if (!focus && !query) {
+          const all = [...g.nodes.values()].map(summary);
+          const due = all.filter(c=>c.dueAt!==null && c.dueAt<=Date.now()).sort((a,b)=>a.dueAt!-b.dueAt!)[0];
+          const learning = all.filter(c=>c.state==='learning').sort((a,b)=>(a.lastAttemptAt ?? 0)-(b.lastAttemptAt ?? 0))[0];
+          const reachable = all.find(c=>{
+            if(c.state!=='unexplored' && c.state!=='encountered')return false;
+            const parents=g.edges.filter(e=>key(e.to)===key(c.name) && e.relation==='prerequisite' && !e.suggested);
+            return parents.length>0 && parents.every(e=>['demonstrated','retained'].includes(g.nodes.get(key(e.from))!.concept.state));
+          });
+          if(due)next={name:due.name,reason:'A linked question is due for review.'};
+          else if(learning)next={name:learning.name,reason:'Revisit the reasoning from your last attempts.'};
+          else if(reachable)next={name:reachable.name,reason:'You have demonstrated its confirmed prerequisites.'};
+        }
+        return {concepts,next,edges:g.edges.filter(e=>names.has(key(e.from))&&names.has(key(e.to))).slice(0,240)};
       }
       case 'knowledge_connect':case 'knowledge_disconnect':{
         const edge=args.edge as ConceptEdge;

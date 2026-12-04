@@ -162,7 +162,16 @@ impl Store {
         let edges=self.conn.prepare("SELECT parent,child,relation,reason,suggested FROM concept_edges
             WHERE project=?1 AND parent IN (SELECT value FROM json_each(?2)) AND child IN (SELECT value FROM json_each(?2))
             ORDER BY suggested,parent,child,relation LIMIT 240")?.query_map([p,&names],edge)?.collect::<rusqlite::Result<_>>()?;
-        Ok(Neighborhood { concepts, edges })
+        let next = if focus.is_empty() && query.is_empty() && !concepts.is_empty() {
+            super::next::next_concept(&self.conn, p, current_time())?
+        } else {
+            None
+        };
+        Ok(Neighborhood {
+            concepts,
+            edges,
+            next,
+        })
     }
     pub fn knowledge_detail(&self, p: &str, name: &str) -> Result<ConceptDetail> {
         self.ensure_active_project(p)?;

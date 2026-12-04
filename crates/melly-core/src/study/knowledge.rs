@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 mod map;
+mod next;
 pub(crate) mod portable;
 pub(crate) mod references;
 #[cfg(test)]
@@ -115,6 +116,7 @@ pub enum LearningState {
 }
 #[derive(Debug, Serialize)]
 pub struct Neighborhood {
+    pub next: Option<next::NextConcept>,
     pub concepts: Vec<Concept>,
     pub edges: Vec<ConceptEdge>,
 }
