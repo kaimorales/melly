@@ -1,6 +1,9 @@
 #import <AppKit/AppKit.h>
 #import <AVFoundation/AVFoundation.h>
 #import <Speech/Speech.h>
+#ifdef MELLY_MODERN_SPEECH
+#import "MellySpeech.h"
+#endif
 
 // Rust supplies an NSURL selected with a native panel. Everything below remains on this Mac.
 typedef void (*LectureCompletion)(void *, int, const char *);
@@ -21,6 +24,9 @@ static MellyLecture *activeLecture;
 @property(nonatomic, strong) SFSpeechRecognitionTask *task;
 @property(nonatomic, strong) NSMutableString *transcript;
 @property(nonatomic) NSUInteger generation;
+#ifdef MELLY_MODERN_SPEECH
+@property(nonatomic, strong) MellyFileTranscriber *modern API_AVAILABLE(macos(26.0));
+#endif
 @end
 
 @implementation MellyLecture
@@ -34,6 +40,10 @@ static MellyLecture *activeLecture;
     [self.clock invalidate];
     self.recorder.delegate = nil;
     [self.recorder stop];
+#ifdef MELLY_MODERN_SPEECH
+    if (@available(macOS 26.0, *)) { [self.modern cancel]; self.modern = nil; }
+#endif
+    if (self.panel.attachedSheet) [self.panel endSheet:self.panel.attachedSheet returnCode:NSModalResponseCancel];
     [self.task cancel];
     self.task = nil;
     [self.panel close];
@@ -56,6 +66,7 @@ static MellyLecture *activeLecture;
     [self finish:-1 text:@"Audio encoding stopped. Check the microphone and available storage."];
 }
 - (void)showControls:(BOOL)recording {
+    if (self.panel) return;
     self.panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 320, 102)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskUtilityWindow
         backing:NSBackingStoreBuffered defer:NO];
@@ -97,7 +108,7 @@ static MellyLecture *activeLecture;
                 [self finish:-1 text:@"Could not start the microphone. Check the input device and storage."]; return;
             }
             [self showControls:YES];
-            self.clock = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) {
+            self.clock = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(__unused NSTimer *timer) {
                 NSInteger seconds = (NSInteger)self.recorder.currentTime;
                 self.status.stringValue = [NSString stringWithFormat:@"Recording · %ld:%02ld", seconds / 60, seconds % 60];
             }];
@@ -105,6 +116,49 @@ static MellyLecture *activeLecture;
     }];
 }
 - (void)transcribe {
+#ifdef MELLY_MODERN_SPEECH
+    if (@available(macOS 26.0, *)) {
+        [self showControls:NO];
+        [self transcribeModern:NO];
+        return;
+    }
+#endif
+    [self transcribeLegacy];
+}
+
+#ifdef MELLY_MODERN_SPEECH
+- (void)transcribeModern:(BOOL)allowDownload API_AVAILABLE(macos(26.0)) {
+    self.modern = [[MellyFileTranscriber alloc] init];
+    __weak MellyLecture *weakSelf = self;
+    [self.modern startAtURL:self.url language:self.locale.localeIdentifier allowDownload:allowDownload
+        progress:^(NSString *status) {
+            if (weakSelf.complete) weakSelf.status.stringValue = status;
+        } completion:^(NSInteger code, NSString *text) {
+            MellyLecture *session = weakSelf;
+            if (!session.complete) return;
+            session.modern = nil;
+            if (code == 2) {
+                [session transcribeLegacy];
+            } else if (code == 3) {
+                NSAlert *alert = [[NSAlert alloc] init];
+                alert.messageText = @"Download a speech language?";
+                NSString *name = [NSLocale.currentLocale localizedStringForLocaleIdentifier:session.locale.localeIdentifier] ?: session.locale.localeIdentifier;
+                alert.informativeText = [NSString stringWithFormat:@"Apple’s %@ speech model is needed to transcribe on this Mac. Your audio stays on this Mac.", name];
+                [alert addButtonWithTitle:@"Download language"];
+                [alert addButtonWithTitle:@"Cancel"];
+                [alert beginSheetModalForWindow:session.panel completionHandler:^(NSModalResponse response) {
+                    if (!session.complete) return;
+                    if (response == NSAlertFirstButtonReturn) [session transcribeModern:YES];
+                    else [session finish:0 text:@""];
+                }];
+            } else {
+                [session finish:(int)code text:text];
+            }
+        }];
+}
+#endif
+
+- (void)transcribeLegacy {
     self.recognizer = [[SFSpeechRecognizer alloc] initWithLocale:self.locale];
     if (!self.recognizer.supportsOnDeviceRecognition) {
         [self finish:-1 text:@"On-device speech recognition is unavailable for this language. Your audio stays on disk. Try an installed speech language or paste a transcript."];
