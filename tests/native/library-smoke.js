@@ -35,7 +35,7 @@
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  async function saveOneWikipediaArticle() {
+  async function checkWikipediaSelection(previewOnly) {
     const title = 'Computer architecture';
     const name = 'Architecture notebook';
     await click('Download Wikipedia packs');
@@ -47,6 +47,10 @@
     if (result.getAttribute('role') === 'alert') throw new Error('Article search failed: ' + result.textContent);
     result.click();
     type(dialog.querySelector('label.field input'), name);
+    if (previewOnly) {
+      await labeledButton('Save 1 article');
+      return {selected:1};
+    }
     await click('Save 1 article');
     const shelf = await waitFor('new single-article pack', () =>
       document.querySelector('.wiki-browser h3')?.textContent === name || dialog.querySelector('[role="alert"]'), 25000);
@@ -172,8 +176,8 @@
     } else {
       await click('Library');
       await element('input[aria-label="Search library"]');
-      if (window.__MELLY_SMOKE_SURFACE__ === 'selection') {
-        articleSelection = await saveOneWikipediaArticle();
+      if (['selection','picker'].includes(window.__MELLY_SMOKE_SURFACE__)) {
+        articleSelection = await checkWikipediaSelection(window.__MELLY_SMOKE_SURFACE__ === 'picker');
       } else if (['catalog', 'editions'].includes(window.__MELLY_SMOKE_SURFACE__)) {
         await click('Download Wikipedia packs');
         const subjectSearch = await element('input[aria-label="Find a Wikipedia pack"]');
