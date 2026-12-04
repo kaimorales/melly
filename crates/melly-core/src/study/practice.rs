@@ -93,7 +93,7 @@ impl Store {
                 note.source.as_ref() == Some(&a.source) || note.links.contains(&a.source),
                 "Assessment source does not match this note"
             );
-            Self::record_assessment(&tx, project_id, a, current_time())?;
+            Self::record_assessment(&tx, project_id, a, current_time(), || Ok(()))?;
             tx.execute(
                 "INSERT OR IGNORE INTO concept_notes VALUES(?1,?2,?3)",
                 params![project_id, a.concept, note_id],

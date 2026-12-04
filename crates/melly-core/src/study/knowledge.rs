@@ -247,9 +247,10 @@ impl Store {
     }
     fn record_at(&self, project: &str, input: &Assessment, at: i64) -> Result<()> {
         self.ensure_active_project(project)?;
-        check_source(self, project, &input.source)?;
         let tx = self.conn.unchecked_transaction()?;
-        Self::record_assessment(&tx, project, input, at)?;
+        Self::record_assessment(&tx, project, input, at, || {
+            check_source(self, project, &input.source)
+        })?;
         tx.commit()?;
         Ok(())
     }
@@ -258,6 +259,7 @@ impl Store {
         project: &str,
         input: &Assessment,
         at: i64,
+        verify_new_source: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
         input.validate()?;
         let serialized = serde_json::to_string(input)?;
@@ -277,6 +279,7 @@ impl Store {
             return Ok(());
         }
 
+        verify_new_source()?;
         map::offer_neighbors(tx, project, &input.concept)?;
         ensure_concept(tx, project, &input.concept, true)?;
         attach(tx, project, &input.concept, &input.source)?;

@@ -90,6 +90,7 @@ pub(crate) fn validate(
             ensure!(has(&e.from) && has(&e.to), "Unknown concept connection");
             count += 1;
         }
+        validate_prerequisites(&g.edges)?;
         for a in &g.attempts {
             a.input.validate()?;
             ensure!(
@@ -119,6 +120,44 @@ pub(crate) fn validate(
         total += serde_json::to_vec(g)?.len();
     }
     Ok(total)
+}
+// Restores obey the same acyclic confirmed-prerequisite rule as interactive edits.
+// Walk once, so a deep curriculum does not recurse or perform a search per edge.
+fn validate_prerequisites(edges: &[ConceptEdge]) -> Result<()> {
+    let mut dependents = HashMap::<String, Vec<String>>::new();
+    let mut pending = HashMap::<String, usize>::new();
+    for edge in edges
+        .iter()
+        .filter(|e| !e.suggested && e.relation == Relation::Prerequisite)
+    {
+        let from = edge.from.to_ascii_lowercase();
+        let to = edge.to.to_ascii_lowercase();
+        pending.entry(from.clone()).or_default();
+        *pending.entry(to.clone()).or_default() += 1;
+        dependents.entry(from).or_default().push(to);
+    }
+    let mut ready: Vec<_> = pending
+        .iter()
+        .filter(|(_, count)| **count == 0)
+        .map(|(name, _)| name.clone())
+        .collect();
+    let mut visited = 0;
+    while let Some(name) = ready.pop() {
+        visited += 1;
+        for next in dependents.remove(&name).unwrap_or_default() {
+            if let Some(count) = pending.get_mut(&next) {
+                *count -= 1;
+                if *count == 0 {
+                    ready.push(next);
+                }
+            }
+        }
+    }
+    ensure!(
+        visited == pending.len(),
+        "Knowledge backup contains a prerequisite cycle"
+    );
+    Ok(())
 }
 fn collect<T: Serialize>(
     rows: impl Iterator<Item = rusqlite::Result<T>>,

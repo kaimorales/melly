@@ -395,6 +395,11 @@ fn archived_learning_evidence_restores_scoped_files_and_external_snapshots_on_re
         std::fs::read_to_string(target.managed_file_path(&file.id)?)?,
         source_text
     );
+    db.set_project_archived(&p, false)?;
+    db.unlink_project(&p)?;
+    db.knowledge_record(&p, &work)?;
+    work.id = uuid::Uuid::new_v4().to_string();
+    assert!(db.knowledge_record(&p, &work).is_err());
     Ok(())
 }
 
@@ -422,5 +427,27 @@ fn restoring_a_real_pre_evidence_backup_keeps_ratings_separate() -> Result<()> {
         db.study_note(&project, &note.id)?.source.unwrap().locator,
         "Refraction"
     );
+    Ok(())
+}
+
+#[test]
+fn restored_prerequisites_have_the_same_cycle_guard_as_interactive_edits() -> Result<()> {
+    let db = Store::memory()?;
+    let p = db.create_folder("Course")?.id;
+    let edge = ConceptEdge {
+        from: "Light".into(),
+        to: "Refraction".into(),
+        relation: Relation::Prerequisite,
+        reason: "Refraction changes the direction of a ray of light.".into(),
+        suggested: false,
+    };
+    db.knowledge_connect(&p, &edge)?;
+    let raw = db.backup(Some(&p), |_| unreachable!())?.bytes()?;
+    let mut edited: serde_json::Value = serde_json::from_slice(&raw)?;
+    let edges = edited["knowledge"][0]["edges"].as_array_mut().unwrap();
+    edges.push(serde_json::json!({"from":"Refraction","to":"LIGHT","relation":"prerequisite","reason":"Proposed in reverse","suggested":false}));
+    assert!(crate::portable::Backup::from_bytes(&serde_json::to_vec(&edited)?).is_err());
+    edited["knowledge"][0]["edges"][1]["suggested"] = true.into();
+    crate::portable::Backup::from_bytes(&serde_json::to_vec(&edited)?)?;
     Ok(())
 }
