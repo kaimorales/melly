@@ -137,13 +137,35 @@
     } else {
       await click('Library');
       await element('input[aria-label="Search library"]');
-      if (window.__MELLY_SMOKE_SURFACE__ === 'catalog') {
+      if (['catalog', 'editions'].includes(window.__MELLY_SMOKE_SURFACE__)) {
         await click('Download Wikipedia packs');
         await waitFor('live Kiwix catalog', () => document.querySelector('.wiki-collection'), 20000);
         if (!document.querySelector('.wiki-language summary')?.textContent.includes('All languages'))
           throw new Error('The catalog opened with a language restriction.');
         if (!document.querySelector('.wiki-catalog-filters > small')?.textContent.match(/[1-9]/))
           throw new Error('Missing the public catalog edition count.');
+        if (window.__MELLY_SMOKE_SURFACE__ === 'editions') {
+          (await element('.wiki-language summary')).click();
+          const english = await waitFor('English language filter', () =>
+            [...document.querySelectorAll('.wiki-language-options button')].find(button => button.querySelector('small')?.textContent === 'eng'), 20000);
+          english.click();
+          (await element('.wiki-complete input')).click();
+          const card = await waitFor('full English Wikipedia', () => {
+            const results = document.querySelector('.wiki-catalog-list[aria-busy="false"]');
+            return [...(results?.querySelectorAll('.wiki-collection') || [])].find(item =>
+              item.querySelector('strong')?.textContent === 'Wikipedia · English');
+          }, 20000);
+          card.querySelector('.wiki-edition summary').click();
+          const illustrated = await waitFor('illustrated full English edition', () => {
+            const options = card.querySelector('.wiki-edition-options');
+            if (!options || options.querySelector('[role="status"]')) return null;
+            return [...options.querySelectorAll('label')].find(label => label.textContent.includes('Full articles and images'))?.querySelector('input');
+          }, 10000);
+          illustrated.click();
+          await waitFor('selected edition and download action', () =>
+            card.querySelector('.wiki-edition summary').textContent.includes('Full articles and images') &&
+            [...card.querySelectorAll('button:not(:disabled)')].some(button => button.textContent.trim() === 'Download'));
+        }
       }
     }
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));

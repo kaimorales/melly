@@ -71,6 +71,7 @@ pub fn run(app: &tauri::AppHandle) -> Result<()> {
         Ok("reader") => "reader",
         Ok("map") => "map",
         Ok("catalog") => "catalog",
+        Ok("editions") => "editions",
         _ => "library",
     };
     window.eval(format!(
