@@ -1,6 +1,6 @@
 # Melly
 
-Melly is a digital learning harness for Mac. Read offline Wikipedia and your own files, discuss the evidence with a model, and keep notes and practice questions alongside your sources. Tauri uses the system WebKit view; Rust owns streaming, cancellation, SQLite history/search, provider protocols, tool permissions, and Keychain credentials. Local inference runs in an explicitly configured local server, including OpenAI-compatible engines and Ollama. Melly does not bundle Chromium, a Node server, a model runtime, a coding host, or model downloads.
+Melly is a digital learning harness for Mac. Read offline Wikipedia and your own files, discuss a passage with a model, and keep notes and practice questions alongside your sources. The app uses Tauri and the system WebKit view. Rust handles streaming, cancellation, SQLite search and history, provider access, and Keychain credentials. For offline tutoring, connect a local model server such as Ollama or an OpenAI-compatible engine.
 
 ## Run
 
@@ -33,6 +33,8 @@ The bundled CLI supports `melly`, `--help`, `--version`, `--update`, and `--upgr
 4. **Keep a thought.** Choose **Add note** on a passage or **Notes and connections → New note**. Link another file passage from the note, attach it to a concept, or keep an explanation from the tutor. **Export notes…** writes Markdown.
 5. **Try the idea.** **Try it myself** gives you a question beside the source. Melly saves the first answer and records help and revisions separately. Built-in attention exercises have locally checkable answers. For other questions, compare your reasoning with the source or request feedback from your selected model. **Save for review** brings the question back in **Library → Practice**, with subsequent reviews scheduled locally using FSRS.
 6. **Follow the evidence.** Open **Knowledge map** to explore concepts, sources, notes and attempts. Choose **Diagram** to see connections across the project. Open a concept to inspect or correct an assessment, accept a suggested prerequisite, or set a learning goal and explore its path. Reading can mark an encounter. A new independent application after a delay can establish retention.
+
+See the [pack catalog](docs/screenshots/learning-packs.png), [reader and tutor](docs/screenshots/learning-reader.png), and [knowledge map with a recorded attempt](docs/screenshots/learning-map.png). The first two screens use the browser preview. The map was captured in the Mac app.
 
 ## Projects and local models
 
