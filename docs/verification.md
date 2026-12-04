@@ -1,5 +1,13 @@
 # Melly verification
 
+## Subject packs and article selections — December 4, 2026
+
+The English subject directory grouped the live Kiwix catalog into 29 distinct collections. The Computer science text edition showed a 493 MiB download. Its on-demand preview returned six real titles using 13,696 archive bytes plus the mirror manifest. Browser tests verified exact edition selection, keyboard and narrow-screen navigation, and ignoring preview responses from a previously selected edition.
+
+In the signed Mac test app, the article picker saved *Computer architecture* into its own pack and reopened the local article in the reader. A separate Rust check reopened a fresh library instance and retrieved a cited passage. That one-article archive used 10,825 bytes, or 113,376 bytes across the local pack files with their index and metadata. These sizes depend on the article revision. Tests also covered Unicode link offsets, links among selected pages, excluding unselected pages, selection across multiple searches, and recovery after a save error.
+
+The standard suites passed 272 Rust tests, 149 browser tests and seven installer tests. Twelve opt-in Rust tests were skipped in the standard run. The two targeted live checks exercised one selected article and the bounded catalog preview. The tests used mock AI.
+
 ## English Wikipedia downloads — December 4, 2026
 
 The signed Mac test app opened the current English Wikipedia catalog and showed all three editions on entry. Choosing the illustrated edition changed the download size from 49.1 GiB to 118.7 GiB. The live checks read catalog metadata only. Browser fixtures verified download UUIDs, pause and resume, a failed edition lookup and retry, offline return to the selected pack, changing languages, and keyboard navigation. Desktop and 390-pixel layouts were inspected.
