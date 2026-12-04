@@ -159,11 +159,13 @@ pub async fn wiki_catalog(
     query: String,
     language: Option<String>,
     start: Option<u32>,
+    complete: Option<bool>,
 ) -> Reply<CatalogPage> {
-    let page = archives::search_catalog_page(
+    let page = archives::search_catalog_scope(
         &query,
         language.as_deref().unwrap_or_default(),
         start.unwrap_or_default(),
+        complete.unwrap_or_default(),
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -179,6 +181,15 @@ pub async fn wiki_catalog(
 #[tauri::command]
 pub async fn wiki_catalog_languages() -> Reply<Vec<String>> {
     archives::catalog_languages()
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub async fn wiki_catalog_editions(
+    collection: String,
+    language: String,
+) -> Reply<Vec<CatalogEntry>> {
+    archives::catalog_editions(&collection, &language)
         .await
         .map_err(|e| e.to_string())
 }

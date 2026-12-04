@@ -4,9 +4,12 @@ use futures_util::StreamExt;
 use reqwest::Client;
 use roxmltree::{Document, Node};
 use serde::Serialize;
-use std::{collections::BTreeSet, sync::OnceLock, time::Duration};
+use std::{sync::OnceLock, time::Duration};
 use url::Url;
 use uuid::Uuid;
+
+mod facets;
+pub use facets::catalog_languages;
 
 #[derive(Debug, Serialize)]
 pub struct CatalogPage {
@@ -166,7 +169,6 @@ pub async fn catalog_entry(id: &str) -> Result<CatalogEntry> {
 }
 
 const PAGE_SIZE: u32 = 40;
-const LANGUAGE_PAGE_SIZE: u32 = 1500;
 
 fn catalog_page(xml: &str, start: u32, page_size: u32) -> Result<CatalogPage> {
     let doc = Document::parse(xml)?;
@@ -190,12 +192,24 @@ fn catalog_page(xml: &str, start: u32, page_size: u32) -> Result<CatalogPage> {
 }
 
 pub async fn search_catalog_page(query: &str, language: &str, start: u32) -> Result<CatalogPage> {
+    search_catalog_scope(query, language, start, false).await
+}
+
+pub async fn search_catalog_scope(
+    query: &str,
+    language: &str,
+    start: u32,
+    complete: bool,
+) -> Result<CatalogPage> {
     ensure!(query.len() <= 256, "Catalog search is too long");
     ensure!(
         language.is_empty() || language_code(language),
         "Invalid catalog language"
     );
-    fetch_page(query, language, start, PAGE_SIZE).await
+    if complete {
+        return facets::full_wikipedias(query, language, start).await;
+    }
+    fetch_page(query, language, start, PAGE_SIZE, None).await
 }
 
 fn language_code(code: &str) -> bool {
@@ -207,6 +221,7 @@ async fn fetch_page(
     language: &str,
     start: u32,
     page_size: u32,
+    collection: Option<&str>,
 ) -> Result<CatalogPage> {
     let mut url = Url::parse("https://opds.library.kiwix.org/catalog/v2/entries")?;
     {
@@ -221,41 +236,31 @@ async fn fetch_page(
         if !query.trim().is_empty() {
             params.append_pair("q", query.trim());
         }
+        if let Some(name) = collection {
+            params.append_pair("name", name);
+        }
     }
     catalog_page(&metadata_xml(url).await?, start, page_size)
 }
 
-fn collect_languages(languages: &mut BTreeSet<String>, entries: &[CatalogEntry]) {
-    for entry in entries {
-        languages.extend(
-            entry
-                .language
-                .split(',')
-                .map(str::trim)
-                .filter(|code| language_code(code))
-                .map(str::to_owned),
+pub async fn catalog_editions(collection: &str, language: &str) -> Result<Vec<CatalogEntry>> {
+    ensure!(
+        !collection.trim().is_empty() && collection.len() <= 256 && language.len() <= 128,
+        "Invalid catalog collection"
+    );
+    let mut entries = Vec::new();
+    let mut start = 0;
+    loop {
+        let page = fetch_page("", "", start, PAGE_SIZE, Some(collection)).await?;
+        entries.extend(
+            page.entries
+                .into_iter()
+                .filter(|entry| entry.collection == collection && entry.language == language),
         );
+        let Some(next) = page.next else { break };
+        start = next;
     }
-}
-
-pub async fn catalog_languages() -> Result<Vec<String>> {
-    // The OPDS languages feed includes non-Wikipedia projects and ignores category filters.
-    // Fetch just archive metadata when the learner opens the language picker, once per session.
-    static LANGUAGES: tokio::sync::OnceCell<Vec<String>> = tokio::sync::OnceCell::const_new();
-    let codes = LANGUAGES
-        .get_or_try_init(|| async {
-            let mut languages = BTreeSet::new();
-            let mut start = 0;
-            loop {
-                let page = fetch_page("", "", start, LANGUAGE_PAGE_SIZE).await?;
-                collect_languages(&mut languages, &page.entries);
-                let Some(next) = page.next else { break };
-                start = next;
-            }
-            Ok::<Vec<String>, anyhow::Error>(languages.into_iter().collect())
-        })
-        .await?;
-    Ok(codes.clone())
+    Ok(entries)
 }
 
 pub async fn search_catalog(query: &str) -> Result<Vec<CatalogEntry>> {
@@ -313,7 +318,9 @@ pub(super) fn metalink(xml: &str) -> Result<Manifest> {
 
 #[cfg(test)]
 mod tests {
+    use super::facets::{FACET_PAGE_SIZE, collect_languages};
     use super::*;
+    use std::collections::BTreeSet;
     #[test]
     fn groups_available_editions_and_pages_over_filtered_entries() {
         let xml = r#"<feed><totalResults>6</totalResults><startIndex>2</startIndex><itemsPerPage>2</itemsPerPage>
@@ -346,7 +353,7 @@ mod tests {
         let xml = format!(
             "<feed><totalResults>101</totalResults><startIndex>0</startIndex><itemsPerPage>101</itemsPerPage>{entries}</feed>"
         );
-        let page = catalog_page(&xml, 0, LANGUAGE_PAGE_SIZE).unwrap();
+        let page = catalog_page(&xml, 0, FACET_PAGE_SIZE).unwrap();
         let mut languages = BTreeSet::new();
         collect_languages(&mut languages, &page.entries);
         assert_eq!(page.entries.len(), 101);
@@ -364,6 +371,8 @@ mod tests {
         let mut languages = BTreeSet::new();
         let mut english = None;
         let mut bilingual = None;
+        let mut english_ids = BTreeSet::new();
+        let mut thai_ids = BTreeSet::new();
         let mut start = 0;
         let total = loop {
             let page = search_catalog_page("", "", start).await?;
@@ -375,6 +384,12 @@ mod tests {
                 );
                 if entry.language.contains(',') {
                     bilingual = Some(entry.clone());
+                }
+                if entry.collection == "wikipedia_en_all" {
+                    english_ids.insert(entry.id.clone());
+                }
+                if entry.collection == "wikipedia_th_all" {
+                    thai_ids.insert(entry.id.clone());
                 }
                 if entry.collection == "wikipedia_en_all" && entry.edition == "maxi" {
                     english = Some(entry);
@@ -389,6 +404,29 @@ mod tests {
         assert_eq!(
             catalog_languages().await?,
             languages.iter().cloned().collect::<Vec<_>>()
+        );
+        let full_english = search_catalog_scope("", "eng", 0, true).await?;
+        let english_group = full_english
+            .entries
+            .into_iter()
+            .filter(|entry| entry.collection == "wikipedia_en_all")
+            .map(|entry| entry.id)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(english_group, english_ids);
+        let thai = catalog_editions("wikipedia_th_all", "tha").await?;
+        assert!(thai.iter().any(|entry| !entry.title.is_ascii()));
+        assert_eq!(
+            thai.into_iter()
+                .map(|entry| entry.id)
+                .collect::<BTreeSet<_>>(),
+            thai_ids
+        );
+        let full_thai = search_catalog_scope("", "tha", 0, true).await?;
+        assert!(
+            full_thai
+                .entries
+                .iter()
+                .any(|entry| thai_ids.contains(&entry.id))
         );
         if let Some(entry) = bilingual {
             for language in entry.language.split(',') {

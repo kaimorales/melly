@@ -678,6 +678,7 @@ fn main() {
             wiki::wiki_packs,
             wiki::wiki_catalog,
             wiki::wiki_catalog_languages,
+            wiki::wiki_catalog_editions,
             wiki::wiki_download,
             wiki::wiki_cancel,
             wiki::wiki_import,
