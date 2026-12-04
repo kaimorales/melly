@@ -53,3 +53,12 @@ test('collection editions show distinct image availability, size and download id
   await page.getByRole('button', {name:'Download',exact:true}).click();
   await expect.poll(() => page.evaluate(() => (window as unknown as {__downloaded?:string}).__downloaded)).toBe('images');
 });
+
+test('getting the first pack opens the catalog directly from an empty offline shelf', async ({page}) => {
+  await page.goto('/');
+  await page.getByRole('button', {name:'Library', exact:true}).click();
+  await page.getByRole('button', {name:/Offline Wikipedia.*Browse articles/}).click();
+  await page.getByRole('button', {name:'Get a pack'}).click();
+  await expect(page.getByRole('searchbox', {name:'Find a Wikipedia pack'})).toBeFocused();
+  await expect(page.getByRole('button', {name:'Download', exact:true})).toBeVisible();
+});

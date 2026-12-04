@@ -9,7 +9,7 @@ interface Titles {items: WikiHit[]; next: Cursor | null}
 
 export function WikiBrowser({ onOpen, onManage, initialPackId = '', initialQuery = '', onChange }: {
   onOpen: (hit: WikiHit) => void;
-  onManage?: () => void;
+  onManage?: (discover?: boolean) => void;
   initialPackId?: string;
   initialQuery?: string;
   onChange?: (packId: string, query: string) => void;
@@ -47,10 +47,10 @@ export function WikiBrowser({ onOpen, onManage, initialPackId = '', initialQuery
     return () => { current = false; window.clearTimeout(timer); };
   }, [packs, term, pack, after]);
   return <section className="wiki-browser" aria-label="Offline Wikipedia">
-    <div className="wiki-section-head"><h3>{selected?.title || 'Offline Wikipedia'}</h3>{onManage && <button className="text-action" onClick={onManage}>Manage packs</button>}</div>
+    <div className="wiki-section-head"><h3>{selected?.title || 'Offline Wikipedia'}</h3>{onManage && <button className="text-action" onClick={() => onManage()}>Manage packs</button>}</div>
     {error && <p className="wiki-error" role="alert">{error}</p>}
     {packs?.length === 0 && <div className="wiki-empty"><p>Download a Wikipedia pack or import a .zim archive to read and search on this Mac.</p>
-      {onManage && <button className="button" onClick={onManage}>Get a pack</button>}</div>}
+      {onManage && <button className="button" onClick={() => onManage(true)}>Get a pack</button>}</div>}
     {!!packs?.length && <>
       <div className="wiki-search-field"><Icon name="search" /><input aria-label="Search offline articles" type="search" maxLength={256}
         value={query} placeholder="Search offline articles…" onChange={event => change(pack, event.target.value)} /></div>
