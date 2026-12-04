@@ -43,8 +43,12 @@ pub async fn study_save_note(
     s: State<'_, AppState>,
     project_id: String,
     input: NoteInput,
+    after_attempt: Option<String>,
 ) -> Reply<StudyNote> {
-    query(s, move |db| db.study_save_note(&project_id, &input)).await
+    query(s, move |db| {
+        db.study_save_after(&project_id, &input, after_attempt.as_deref())
+    })
+    .await
 }
 #[tauri::command]
 pub async fn study_delete_note(

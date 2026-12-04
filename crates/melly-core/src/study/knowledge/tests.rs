@@ -221,3 +221,31 @@ fn freezing_a_review_keeps_the_first_answer_and_exact_variant_through_restore() 
     );
     Ok(())
 }
+
+#[test]
+fn an_attempted_exercise_is_due_tomorrow_and_retries_keep_its_date() -> Result<()> {
+    let db = Store::memory()?;
+    let p = db.create_folder("Recall")?.id;
+    let other = db.create_folder("Other")?.id;
+    let a = assessment("1/3");
+    let at = current_time();
+    db.record_at(&p, &a, at)?;
+    let mut n = NoteInput {
+        id: uuid::Uuid::new_v4().to_string(),
+        source: Some(a.source.clone()),
+        body: "My explanation".into(),
+        question: a.question.clone(),
+        expected_version: None,
+    };
+    assert!(db.study_save_after(&other, &n, Some(&a.id)).is_err());
+    let saved = db.study_save_after(&p, &n, Some(&a.id))?;
+    assert_eq!(saved.summary.due_at, Some(at + super::super::schedule::DAY));
+    assert!(db.study_due(&p)?.is_empty());
+    let detail = db.knowledge_detail(&p, &a.concept)?;
+    assert_eq!(detail.notes[0].id, n.id);
+    assert_eq!(detail.concept.due_at, saved.summary.due_at);
+    assert_eq!(db.study_save_after(&p, &n, Some(&a.id))?.summary.version, 1);
+    n.question = "Another question".into();
+    assert!(db.study_save_after(&p, &n, Some(&a.id)).is_err());
+    Ok(())
+}

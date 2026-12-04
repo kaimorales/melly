@@ -54,7 +54,7 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
         if(input.expectedVersion!==null || removed.get(projectId)?.has(input.id))throw new Error('The note has been removed.');
         const now=Date.now();
         const newNote:FixtureNote={id:input.id,body,question,title:input.source?.title ?? 'Project note',source:structuredClone(input.source),links:[],
-          updatedAt:now,version:1,dueAt:question?now:null,interval:0,history:[],draft:null};
+          updatedAt:now,version:1,dueAt:question?Number(args.firstDue ?? now):null,interval:0,history:[],draft:null};
         notes.set(input.id,newNote); return detail(newNote);
       }
       case 'study_delete_note':{

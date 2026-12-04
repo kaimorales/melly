@@ -9,6 +9,8 @@ export const study = {
   notes: (projectId: string, queryText = '', before: NoteCursor | null = null) => backend.invoke<NotePage>('study_notes', { projectId, queryText, before }),
   note: (projectId: string, noteId: string) => backend.invoke<StudyNote>('study_note', { projectId, noteId }),
   save: (projectId: string, input: NoteInput) => backend.invoke<StudyNote>('study_save_note', { projectId, input }),
+  keepForReview: (projectId: string, input: NoteInput, attemptId: string) =>
+    backend.invoke<StudyNote>('study_save_note', { projectId, input, afterAttempt: attemptId }),
   remove: (projectId: string, noteId: string, version: number) => backend.invoke<void>('study_delete_note', { projectId, noteId, version }),
   suggestions: (projectId: string, noteId: string, queryText: string) => backend.invoke<StudySource[]>('study_suggestions', { projectId, noteId, queryText }),
   link: (projectId: string, noteId: string, target: StudySource) => backend.invoke<void>('study_link', { projectId, noteId, target }),

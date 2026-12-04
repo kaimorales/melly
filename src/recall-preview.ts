@@ -1,11 +1,19 @@
-import { knowledgePreview, revisePreview } from './knowledge-preview';
+import { knowledgePreview, previewAttempt, revisePreview } from './knowledge-preview';
 import { studyPreview } from './study-preview';
 import type { Assessment } from './knowledge-api';
-import type { StudySource, ReviewInput } from './study-types';
+import type { StudySource, NoteInput, ReviewInput } from './study-types';
 
 export {clearStudyPreview} from './study-preview';
 
 export function previewRecall<T>(command: string, args: Record<string, unknown>, sources: StudySource[]): T {
+  if (command === 'study_save_note' && args.afterAttempt) {
+    const input = args.input as NoteInput;
+    const attempt = previewAttempt(String(args.projectId),String(args.afterAttempt));
+    if (!attempt || attempt.question !== input.question || input.source?.id !== attempt.source.id) throw new Error('This question differs from the saved attempt.');
+    const saved = studyPreview<T>(command,{...args,firstDue:attempt.at + 86_400_000},sources);
+    knowledgePreview('knowledge_encounter',{projectId:args.projectId,name:attempt.concept,source:attempt.source,noteId:input.id});
+    return saved;
+  }
   const result = studyPreview<T>(command,args,sources);
   if (command === 'study_save_draft' && args.evidence) {
     const input = args.evidence as Assessment;

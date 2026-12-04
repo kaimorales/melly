@@ -132,11 +132,15 @@ export function knowledgePreview<T>(command:string,args:Record<string,unknown>):
   return structuredClone(run()) as T;
 }
 
-export function revisePreview(projectId: string, id: string, answer: string) {
+export function previewAttempt(projectId: string, id: string) {
   const graph = projects.get(projectId);
   if (!graph) return;
   for (const node of graph.nodes.values()) {
     const evidence = node.evidence.find(item => item.id === id);
-    if (evidence && evidence.firstAnswer !== answer) evidence.revision = answer;
+    if (evidence) return evidence;
   }
+}
+export function revisePreview(projectId: string, id: string, answer: string) {
+  const evidence = previewAttempt(projectId,id);
+  if (evidence && evidence.firstAnswer !== answer) evidence.revision = answer;
 }

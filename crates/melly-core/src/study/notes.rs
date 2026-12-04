@@ -87,6 +87,14 @@ impl Store {
     }
 
     pub fn study_save_note(&self, project_id: &str, input: &NoteInput) -> Result<StudyNote> {
+        self.study_save_after(project_id, input, None)
+    }
+    pub fn study_save_after(
+        &self,
+        project_id: &str,
+        input: &NoteInput,
+        after_attempt: Option<&str>,
+    ) -> Result<StudyNote> {
         self.ensure_active_project(project_id)?;
         valid_id(&input.id)?;
         let body = input.body.trim();
@@ -98,6 +106,26 @@ impl Store {
             "Write a note or a review question first"
         );
         let tx = self.conn.unchecked_transaction()?;
+        let attempted = after_attempt
+            .map(|id| -> Result<(String, i64)> {
+                let (serialized, at): (String, i64) = tx
+                    .query_row(
+                        "SELECT input,at FROM concept_attempts WHERE id=?1 AND project=?2",
+                        [id, project_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?
+                    .context("Attempt unavailable in this project")?;
+                let a: knowledge::Assessment = serde_json::from_str(&serialized)?;
+                ensure!(
+                    input.expected_version.is_none()
+                        && a.question == question
+                        && input.source.as_ref() == Some(&a.source),
+                    "This question or passage differs from the saved exercise"
+                );
+                Ok((a.concept, at))
+            })
+            .transpose()?;
         let existing = self
             .conn
             .query_row(
@@ -142,12 +170,25 @@ impl Store {
                 "The note has been removed"
             );
             let s = input.source.as_ref();
-            if let Some(source) = s {
+            if let Some(source) = s
+                && attempted.is_none()
+            {
                 check_source(self, project_id, source)?;
             }
+            let first_due = (!question.is_empty()).then(|| {
+                attempted
+                    .as_ref()
+                    .map_or(at, |(_, at)| at + super::schedule::DAY)
+            });
             tx.execute("INSERT INTO study_notes(id,project_id,source_kind,source_id,locator,source_title,source_quote,body,question,created_at,updated_at,due_at)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11)",
-                params![input.id,project_id,s.map(|s|s.kind.as_str()),s.map(|s|&s.id),s.map(|s|&s.locator),s.map(|s|&s.title),s.map(|s|&s.quote),body,question,at,(!question.is_empty()).then_some(at)])?;
+                params![input.id,project_id,s.map(|s|s.kind.as_str()),s.map(|s|&s.id),s.map(|s|&s.locator),s.map(|s|&s.title),s.map(|s|&s.quote),body,question,at,first_due])?;
+        }
+        if let Some((concept, _)) = attempted {
+            tx.execute(
+                "INSERT OR IGNORE INTO concept_notes VALUES(?1,?2,?3)",
+                params![project_id, concept, input.id],
+            )?;
         }
         let saved = self.study_note(project_id, &input.id)?;
         tx.commit()?;
