@@ -20,6 +20,7 @@ export interface WikiPackLocation {
 }
 export interface WikiCatalogEntry {
   collection: string;
+  previewUrl?: string | null;
   articleCount: number | null;
   pictures: boolean | null;
   id: string;

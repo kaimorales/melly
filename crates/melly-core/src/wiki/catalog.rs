@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 mod facets;
 pub use facets::catalog_languages;
+mod subjects;
+pub use subjects::subject_catalog;
 
 #[derive(Debug, Serialize)]
 pub struct CatalogPage {
@@ -31,6 +33,7 @@ pub struct CatalogEntry {
     pub article_count: Option<u64>,
     pub pictures: Option<bool>,
     pub bytes: u64,
+    pub preview_url: Option<String>,
     #[serde(skip)]
     pub(super) manifest: Url,
 }
@@ -52,6 +55,22 @@ fn field<'a>(node: Node<'a, '_>, name: &str) -> &'a str {
         .and_then(|child| child.text())
         .unwrap_or("")
         .trim()
+}
+
+fn edition_preview(node: Node<'_, '_>, manifest: &Url) -> Option<String> {
+    let stem = manifest
+        .path_segments()?
+        .next_back()?
+        .strip_suffix(".zim.meta4")?;
+    let expected = format!("https://browse.library.kiwix.org/content/{stem}");
+    node.children()
+        .any(|child| {
+            child.is_element()
+                && child.tag_name().name() == "link"
+                && child.attribute("type") == Some("text/html")
+                && child.attribute("href") == Some(expected.as_str())
+        })
+        .then_some(expected)
 }
 
 fn catalog(doc: &Document<'_>) -> Vec<CatalogEntry> {
@@ -109,6 +128,7 @@ fn catalog(doc: &Document<'_>) -> Vec<CatalogEntry> {
                 .attribute("length")
                 .and_then(|n| n.parse().ok())
                 .unwrap_or(0),
+            preview_url: edition_preview(node, &url),
             manifest: url,
         });
     }
@@ -321,6 +341,27 @@ mod tests {
     use super::facets::{FACET_PAGE_SIZE, collect_languages};
     use super::*;
     use std::collections::BTreeSet;
+    #[test]
+    fn preview_links_require_the_exact_publisher_archive_and_origin() {
+        let manifest =
+            Url::parse("https://lb.download.kiwix.org/zim/wikipedia/sky_nopic_2026-09.zim.meta4")
+                .unwrap();
+        let matched = "https://browse.library.kiwix.org/content/sky_nopic_2026-09";
+        for candidate in [
+            matched,
+            "https://example.com/content/sky_nopic_2026-09",
+            "https://browse.library.kiwix.org/content/sky_maxi_2026-09",
+            "https://browse.library.kiwix.org/content/sky_nopic_2026-09?goto=elsewhere",
+        ] {
+            let xml = format!(r#"<entry><link type="text/html" href="{candidate}"/></entry>"#);
+            let doc = Document::parse(&xml).unwrap();
+            let preview = edition_preview(doc.root_element(), &manifest);
+            assert_eq!(
+                preview.as_deref(),
+                (candidate == matched).then_some(matched)
+            );
+        }
+    }
     #[test]
     fn groups_available_editions_and_pages_over_filtered_entries() {
         let xml = r#"<feed><totalResults>6</totalResults><startIndex>2</startIndex><itemsPerPage>2</itemsPerPage>

@@ -186,6 +186,14 @@ pub async fn wiki_catalog(
     Ok(page)
 }
 #[tauri::command]
+pub async fn wiki_subject_catalog(s: State<'_, WikiState>) -> Reply<Vec<CatalogEntry>> {
+    let editions = archives::subject_catalog()
+        .await
+        .map_err(|e| e.to_string())?;
+    s.remember_editions(&editions)?;
+    Ok(editions)
+}
+#[tauri::command]
 pub async fn wiki_catalog_languages() -> Reply<Vec<String>> {
     archives::catalog_languages()
         .await

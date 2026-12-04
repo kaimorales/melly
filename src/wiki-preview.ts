@@ -1,5 +1,6 @@
 // Data for the explicitly labeled browser preview. Native execution always goes to Rust.
 import type { WikiCatalogEntry, WikiHit, WikiPack, WikiProgress } from './wiki-types';
+import { customPreviewPages, findPreviewArticles, savePreviewArticles } from './wiki-selection-preview';
 
 const id = 'fbd2eee1-73e5-49e1-ad88-7529a2339194';
 const entry: WikiCatalogEntry = {
@@ -14,7 +15,18 @@ const englishEditions = [
 ].map((format): WikiCatalogEntry => ({
   ...entry, ...format, id:'preview-en-' + format.edition, title:'English Wikipedia', collection:'wikipedia_en_all',
 }));
-const catalog = [entry, ...englishEditions];
+const subjects = [
+  {key:'computer', title:'Computer', article:'Computer architecture', paragraph:'A computer architecture defines how a processor, memory and input/output devices work together.'},
+  {key:'chemistry', title:'Chemistry', article:'Chemical element', paragraph:'Atoms of a chemical element share the same number of protons.'},
+  {key:'mathematics', title:'Mathematics', article:'Prime number', paragraph:'A prime number is a positive integer greater than one with exactly two positive divisors.'},
+  {key:'physics', title:'Physics', article:'Momentum', paragraph:'For an object in classical mechanics, linear momentum is its mass times its velocity.'},
+];
+const subjectEditions = subjects.map((subject): WikiCatalogEntry => ({
+  ...entry, id:'preview-subject-' + subject.key + '-nopic', collection:'wikipedia_en_' + subject.key,
+  title:subject.title + ' by Wikipedia', description:'Includes “' + subject.article + '” in the browser preview.',
+  articleCount:1,
+}));
+const catalog = [entry, ...englishEditions, ...subjectEditions];
 const pages = [
   { path: 'Tidal_locking', title: 'Tidal locking', sections: [{
     id: 'Synchronous_rotation', heading: 'Synchronous rotation', paragraphs: [
@@ -32,8 +44,25 @@ const pages = [
 const installed = new Map<string, WikiPack>();
 const transfers = new Map<string, WikiProgress>();
 
+function previewPages(packId: string) {
+  const customPages = customPreviewPages.get(packId);
+  if (customPages) return customPages;
+  const subject = subjects.find(item => 'preview-subject-' + item.key + '-nopic' === packId);
+  if (!subject) return pages;
+  return [{path:subject.article.replaceAll(' ', '_'), title:subject.article, sections:[{
+    id:'Overview', heading:'Overview', paragraphs:[subject.paragraph], links:[], images:[],
+  }]}];
+}
+
 export async function previewWiki(command: string, args: Record<string, unknown> = {}, emit?: (event: string, value: unknown) => void): Promise<unknown> {
   switch (command) {
+    case 'wiki_subject_catalog': return catalog;
+    case 'wiki_find_articles': return findPreviewArticles(String(args.query || ''));
+    case 'wiki_save_articles': {
+      const pack = savePreviewArticles(String(args.jobId), String(args.name), args.ids as number[]);
+      installed.set(pack.id, pack);
+      return pack;
+    }
     case 'wiki_catalog_languages': return ['eng'];
     case 'wiki_catalog_editions': return catalog.filter(item => item.collection === args.collection && item.language === args.language);
     case 'wiki_catalog': {
@@ -59,7 +88,8 @@ export async function previewWiki(command: string, args: Record<string, unknown>
           await new Promise(resolve => window.setTimeout(resolve, 120));
         }
         if (transfers.get(item.id) !== job) throw new Error('Pack operation cancelled');
-        const pack: WikiPack = {id:item.id, title:item.title, language:item.language, articles:pages.length, indexedArticles:pages.length, searchReady:true, bytes:item.bytes};
+        const count = previewPages(item.id).length;
+        const pack: WikiPack = {id:item.id, title:item.title, language:item.language, articles:count, indexedArticles:count, searchReady:true, bytes:item.bytes};
         installed.set(item.id, pack);
         return pack;
       } finally {
@@ -80,21 +110,27 @@ export async function previewWiki(command: string, args: Record<string, unknown>
       if (pack) return pack;
       throw new Error('Unknown preview pack.');
     }
-    case 'wiki_remove': installed.delete(String(args.packId)); return;
+    case 'wiki_remove': {
+      const packId = String(args.packId);
+      customPreviewPages.delete(packId);
+      installed.delete(packId);
+      return;
+    }
     case 'wiki_browse': {
       const packId = String(args.packId);
       if (!installed.has(packId)) throw new Error('This preview pack is unavailable.');
-      return {items: pages.map(p => ({packId,path:p.path,title:p.title,snippet:''})).sort((a,b) => a.title.localeCompare(b.title)), next:null};
+      return {items: previewPages(packId).map(p => ({packId,path:p.path,title:p.title,snippet:''})).sort((a,b) => a.title.localeCompare(b.title)), next:null};
     }
     case 'wiki_search': {
       const terms = String(args.query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-      const matches = pages.filter(page => !terms.length || terms.some(t => JSON.stringify(page).toLowerCase().includes(t)));
       return [...installed.keys()].filter(packId => !args.packId || args.packId === packId)
-        .flatMap(packId => matches.map((p): WikiHit => ({packId, path:p.path, title:p.title, snippet:p.sections[0].paragraphs[0]})))
+        .flatMap(packId => previewPages(packId)
+          .filter(page => !terms.length || terms.some(t => JSON.stringify(page).toLowerCase().includes(t)))
+          .map((p): WikiHit => ({packId, path:p.path, title:p.title, snippet:p.sections[0]?.paragraphs[0] || ''})))
         .slice(0, Number(args.limit) || 20);
     }
     case 'wiki_article': {
-      const page = pages.find(p => p.path === args.path);
+      const page = previewPages(String(args.packId)).find(p => p.path === args.path);
       if (!installed.has(String(args.packId)) || !page) throw new Error('This preview article is unavailable.');
       return { ...page, packId: args.packId, truncated: false };
     }
