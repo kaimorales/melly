@@ -7,6 +7,7 @@ function destinationTitle(page: LibraryPage) {
   switch (page.screen) {
     case 'files': return 'Papers and files';
     case 'lecture': return 'Lecture capture';
+    case 'reader': return page.source.title || 'Study this article';
     case 'map': return 'Knowledge map';
     case 'notes': return page.tab === 'review' ? 'Practice' : 'Notes and connections';
     case 'capture': return page.mode === 'practice' ? 'Practice this passage' : 'Write a note';

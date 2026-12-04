@@ -36,7 +36,7 @@ export default function LearningWorkspace(props: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const previousProject = useRef(props.current.projectId);
   const {projectId, page} = props.current;
-  const location = page.screen === 'reader' ? page.source.id + '/' + (page.source.locator || '')
+  const location = page.screen === 'reader' ? [page.chooseProject, page.source.id, page.source.locator].join('/')
     : page.screen === 'notes' ? page.noteId || page.tab : undefined;
   useLayoutEffect(() => {
     const region = viewport.current;
@@ -66,7 +66,11 @@ function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, 
   const onAsk = (source: LearningSource, question?: string) => onChat({passage:source}, question);
   const article = (hit: WikiHit) => read(wikiTarget(hit.packId, hit.path, hit.title));
   const back = <button data-library-entry className="library-back text-action" onClick={onBack}><Icon name="chevron" />Back</button>;
-  if (page.screen === 'reader') return <SourceReader newExample={page.newExample} projectId={projectId || ''} source={page.source} onBack={onBack} onNavigate={read} onAsk={onAsk}
+  if (page.screen === 'reader' && (!page.chooseProject || project)) return <SourceReader newExample={page.newExample} projectId={projectId || ''} source={page.source} onBack={onBack} onNavigate={read} onAsk={onAsk}
+    onStudyInProject={projectId || page.source.kind !== 'wiki' ? undefined : source => {
+      onReplace({screen:'reader',source});
+      onVisit({screen:'reader',source,chooseProject:true});
+    }}
     tutor={{route:tutorRoute, onSettings:onTutorSettings, onFull:onTutorChat, onMap:(focus,source) => leavePassage(source,{screen:'map',focus,source})}}
     onOpenNote={(noteId, source) => leavePassage(source, {screen:'notes', noteId})}
     onNote={source => leavePassage(source, {screen:'capture', mode:'note', source})}

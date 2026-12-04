@@ -25,9 +25,14 @@ export function useLibraryNavigation() {
       if (expected && currentLocation !== expected) return previous;
       const {page,projectId: before} = currentLocation;
       // Choosing a project for an action also scopes its return trip and any wiki passage.
-      return !before && projectId && needsLibraryProject(page)
-        ? previous.map(location => ({...location, projectId}))
-        : [libraryHome(projectId)];
+      if (before || !projectId || !needsLibraryProject(page)) return [libraryHome(projectId)];
+      // The reader's project picker is a temporary step. Return directly to the
+      // saved section so the following Back still leaves the article.
+      const prior = previous.at(-2)?.page;
+      const keep = page.screen === 'reader' && page.chooseProject && prior?.screen === 'reader' &&
+        prior.source.id === page.source.id && prior.source.kind === page.source.kind
+        ? previous.slice(0,-1) : previous;
+      return keep.map(location => ({...location, projectId}));
     });
   }
   function back(exit: (view: 'chat'|'settings') => void) {
