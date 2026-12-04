@@ -23,7 +23,7 @@ export function LearningSourceButton({scope, projectName, providerName, disabled
     { key: 'notes', name: 'My notes', detail: projectName ? 'Search your explanations and questions in '+projectName+'.' : 'Open a project chat to include its notes.' },
   ] as const;
   return <>
-    <button type="button" className="round-control" aria-label="Learning sources" title="Learning sources" aria-haspopup="dialog" aria-expanded={open} aria-pressed={hasLearningSources(scope)} disabled={disabled} onClick={()=>setOpen(true)}><Icon name="book" /></button>
+    <button type="button" className="round-control learning-sources-trigger" aria-label="Learning sources" title="Choose sources for this question" aria-haspopup="dialog" aria-expanded={open} aria-pressed={hasLearningSources(scope)} disabled={disabled} onClick={()=>setOpen(true)}><Icon name="book" />Sources</button>
     {open && createPortal(<Dialog title="Learning sources" onClose={()=>setOpen(false)}>
       <p>Include matching passages with your next question. {providerName ? 'They will be sent to '+providerName+'.' : 'Choose a model before sending.'}</p>
       <div className="learning-scope-options">{options.map(({key,name,detail})=><label key={key}>
