@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { wikiLanguageLabel } from './WikiLanguageFilter';
-import { wikiSize, type WikiCatalogEntry, type WikiPack, type WikiProgress } from './wiki-types';
+import { wikiEditionName, wikiSize, type WikiCatalogEntry, type WikiPack, type WikiProgress } from './wiki-types';
 
-const editionNames: Record<string, string> = {mini:'Article introductions', nopic:'Full articles', maxi:'Full articles and images'};
-const editionText = (item: WikiCatalogEntry) => (editionNames[item.edition] || item.edition || 'Standard') + ' · ' + wikiSize(item.bytes);
+const editionText = (item: WikiCatalogEntry) => wikiEditionName(item.edition) + ' · ' + wikiSize(item.bytes);
 
 export function CatalogCollection({editions, packs, active, resume, onDownload, onBrowse}: {
   editions: WikiCatalogEntry[];
@@ -51,14 +50,14 @@ export function CatalogCollection({editions, packs, active, resume, onDownload, 
             <input type="radio" name={'edition-' + first.id} checked={entry.id === item.id} onChange={() => setChosen(item)} />{editionText(item)}
           </label>)}
           {first.collection && !family && !error && <small role="status">Checking available editions…</small>}
-          {error && <p role="alert" className="wiki-error">{error} <button className="text-action" onClick={() => setRetry(n => n + 1)}>Retry editions</button></p>}
+          {error && <p role="alert" className="wiki-error">{error} <button className="button" onClick={() => setRetry(n => n + 1)}>Retry editions</button></p>}
         </div>}
       </details>
       {entry.pictures === false && <small>No pictures</small>}
       {entry.pictures === true && entry.edition !== 'maxi' && <small>Includes pictures</small>}
     </div>
     {installed ? <button ref={action} className="button" onClick={() => onBrowse(entry.id,entry)}>Browse</button>
-      : <button ref={action} className="button" disabled={!!job} onClick={() => onDownload(entry.id)}>
-        {job ? job.phase === 'paused' ? 'Paused' : 'In progress' : 'Download'}</button>}
+      : <button ref={action} className="button" disabled={!!job && job.phase !== 'paused'} onClick={() => onDownload(entry.id)}>
+        {job ? job.phase === 'paused' ? 'Resume download' : 'In progress' : 'Download'}</button>}
   </div>;
 }

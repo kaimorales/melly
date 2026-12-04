@@ -33,6 +33,9 @@ export interface WikiCatalogEntry {
 export interface WikiProgress { title?: string; id: string; phase: string; completed: number; total: number }
 export const wikiArchiveDirectory = 'https://download.kiwix.org/zim/wikipedia/';
 
+const editionNames: Record<string, string> = {mini:'Article introductions', nopic:'Full articles', maxi:'Full articles and images'};
+export const wikiEditionName = (edition: string) => editionNames[edition] || edition || 'Standard';
+
 export function wikiSize(bytes: number) {
   if (!bytes) return 'Size unavailable';
   if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KiB`;

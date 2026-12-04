@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from './backend';
 
-const names = new Intl.DisplayNames(undefined, {type:'language'});
+const names = new Intl.DisplayNames('en', {type:'language'});
 const languageName = (code: string) => /^[a-z]{2,3}$/.test(code) ? names.of(code) || code : code;
 export function wikiLanguageLabel(language: string) {
   return language.split(',').map(code => languageName(code.trim())).join(' / ');
@@ -67,7 +67,7 @@ export function WikiLanguageFilter({value, onChange}: {value: string; onChange(c
         {matches.map(option => <button key={option.code} aria-pressed={option.code === value} onClick={() => choose(option.code)}>
           <span>{option.label}</span><small>{option.code}</small></button>)}
       </div>
-      {error ? <p className="wiki-error" role="alert">{error} <button className="text-action" onClick={() => setRetry(n => n + 1)}>Retry languages</button></p>
+      {error ? <p className="wiki-error" role="alert">{error} <button className="button" onClick={() => setRetry(n => n + 1)}>Retry languages</button></p>
         : !codes ? <p className="wiki-muted" role="status">Loading languages…</p>
         : !matches.length && term && <p className="wiki-muted">No matching languages.</p>}
     </div>}
