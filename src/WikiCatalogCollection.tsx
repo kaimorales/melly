@@ -22,8 +22,8 @@ export function CatalogCollection({editions, packs, active, resume, onDownload, 
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const entry = chosen || first;
-  const wholeLanguage = /^wikipedia_.+_all$/.test(entry.collection);
-  const title = wholeLanguage ? 'Wikipedia · ' + wikiLanguageLabel(entry.language) : entry.title;
+  const wholeLanguage = /^wikipedia_[^_]+_all$/.test(entry.collection);
+  const title = wholeLanguage && entry.title === 'Wikipedia' ? 'Wikipedia · ' + wikiLanguageLabel(entry.language) : entry.title;
   const installed = packs.some(item => item.id === entry.id);
   const job = active.find(item => item.id === entry.id);
   const action = useRef<HTMLButtonElement>(null);

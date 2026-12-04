@@ -70,7 +70,12 @@ test('all languages, language filtering and every results page work without load
     const wrapper = `
       if (command === 'wiki_catalog_languages') { window.__languageReads = (window.__languageReads || 0) + 1; return ['eng','spa','deu']; }
       if (command === 'wiki_catalog') {
-        if (args.complete) return {entries:[{...entry,collection:'wikipedia_en_all',title:'Wikipedia'}],next:null,total:1};
+        if (args.query) return {entries:[],next:null,total:0};
+        if (args.complete) return {entries:[
+          {...entry,collection:'wikipedia_en_all',title:'Wikipedia'},
+          {...entry,id:'simple',collection:'wikipedia_en-simple_all',title:'Wikipedia in simple English'},
+          {...entry,id:'ab',collection:'wikipedia_ab_all',title:'Авикипедиа',language:'abk'},
+        ],next:null,total:3};
         if (!args.language) return {entries:[{...entry,title:'Any language edition'}],next:null,total:1};
         if (args.language !== 'spa') return {entries:[],next:null,total:0};
         return args.start ? {entries:[{...entry, title:'Wikipedia', collection:'wikipedia_es_all', language:'spa'}], next:null,total:2}
@@ -86,16 +91,23 @@ test('all languages, language filtering and every results page work without load
   const whole = page.getByRole('checkbox',{name:'Full Wikipedias only'});
   await whole.check();
   await expect(page.getByText('Wikipedia · English',{exact:true})).toBeVisible();
+  await expect(page.getByText('Wikipedia in simple English',{exact:true})).toBeVisible();
+  await expect(page.getByText('Авикипедиа',{exact:true})).toBeVisible();
   await whole.uncheck();
   await expect(page.getByText('Any language edition',{exact:true})).toBeVisible();
   const languages = page.locator('.wiki-language summary');
   await expect(languages).toHaveText(/All languages/);
   await expect.poll(() => page.evaluate(() => Reflect.get(window,'__languageReads') || 0)).toBe(0);
+  const search = page.getByRole('searchbox',{name:'Find a Wikipedia pack'});
+  await search.fill('Spanish');
+  await search.press('Enter');
+  await expect(page.getByText(/No packs match this search/)).toBeVisible();
   await languages.click();
   const languageSearch = page.getByRole('searchbox',{name:'Filter languages'});
   await expect(languageSearch).toBeFocused();
   await languageSearch.fill('spa');
   await page.getByRole('button',{name:'Spanish spa'}).click();
+  await expect(search).toHaveValue('');
   await expect(page.getByText('Música',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Next page'}).click();
   await expect(page.getByText('Wikipedia · Spanish',{exact:true})).toBeVisible();

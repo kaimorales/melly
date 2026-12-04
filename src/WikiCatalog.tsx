@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
-import { WikiLanguageFilter } from './WikiLanguageFilter';
+import { WikiLanguageFilter, wikiLanguageLabel } from './WikiLanguageFilter';
 import { CatalogCollection } from './WikiCatalogCollection';
 import type { WikiCatalogEntry, WikiCatalogPage, WikiPack, WikiPackLocation, WikiProgress } from './wiki-types';
 
@@ -61,13 +61,18 @@ export function WikiCatalog({location, onChange, packs, active, onDownload, onBr
     input.current?.scrollIntoView({block:'nearest'});
     input.current?.focus({preventScroll:true});
   }
+  function chooseLanguage(code: string) {
+    const term = query.trim().toLocaleLowerCase();
+    const isLanguageQuery = code && [code, wikiLanguageLabel(code).toLocaleLowerCase(), Intl.getCanonicalLocales(code)[0]].includes(term);
+    search(isLanguageQuery ? '' : query, code);
+  }
   return <section aria-label="Wikipedia pack catalog">
     <form className="wiki-catalog-query" onSubmit={event => { event.preventDefault(); search(query, language); }}>
       <Icon name="search" /><input ref={input} aria-label="Find a Wikipedia pack" type="search" placeholder="Search by subject or collection…" maxLength={128} value={query} onChange={event => setQuery(event.target.value)} />
       <button className="button" type="submit">Search</button>
     </form>
     <div className="wiki-catalog-filters"><div className="wiki-catalog-controls">
-      <WikiLanguageFilter value={language} onChange={code => search(query, code)} />
+      <WikiLanguageFilter value={language} onChange={chooseLanguage} />
       <label className="wiki-complete"><input type="checkbox" checked={complete} onChange={e => search(query, language, e.target.checked)}/>Full Wikipedias only</label>
       </div>
       {page && <small aria-live="polite">{page.total.toLocaleString()} {page.total === 1 ? 'edition' : 'editions'}</small>}
