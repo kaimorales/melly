@@ -1,4 +1,14 @@
-# Current verification — November 15, 2026
+# Melly verification
+
+## Learning harness — December 4, 2026
+
+The complete standard suites passed 263 Rust tests, 133 browser tests and seven installer tests. Nine opt-in Rust cases were skipped by the standard command. TypeScript, rustfmt and all-target Clippy passed. The capture shutdown check verified saving and discarding with a simulated recorder.
+
+The signed Mac test app imported an offline article collection, displayed an embedded image from the archive and followed an internal article link. In the same session it imported a transcript, checked an unaided worked answer, saved it for review, opened the attempt on the knowledge map and followed the citation back to the exact transcript line. An independent SQLite query checked the saved recall after the app exited. With 256 indexed notes and warm system caches, this run measured 329 ms from launch to rendered chat, 7 ms to first Library render and 74 ms from a keystroke to visible results. The p95 of 25 warm native lookups was 1 ms.
+
+Separate live checks resumed a 26,229,009-byte Kiwix download and indexed 25,307 article titles. An illustrated edition reopened an archived photograph with its caption and canonical Wikipedia article link. A local Qwen model cited a selected passage, generated an unfamiliar exercise and assessed the first answer. An upgrade from the earlier profile and its JSON backup preserved existing review dates, answers and drafts. The on-device speech check used synthesized audio and an installed English language asset. Live microphone hardware and new speech asset downloads were outside those checks.
+
+## Verification — November 15, 2026
 
 The daily-use work now passes 200 Rust tests (zero failed; five opt-in tests ignored), 84 browser UI tests, seven installer regressions, TypeScript, Rust formatting and all-target Clippy. The current source is committed and pushed directly to main in feature checkpoints. Historical environment restrictions and test counts below describe earlier builds and no longer describe this session.
 
@@ -247,7 +257,7 @@ Single ChatGPT account selection; old inaccessible Keychain namespaces are retai
 
 Run `npm run test:native` from a macOS window session. It builds a local signed smoke app in a temporary directory, opens the real WKWebView, and removes the bundle and profile after the run. The QA build uses a separate bundle identifier, ephemeral browser storage, and in-memory credentials. Use `npm run test:native -- "/path/to/Melly Smoke.app"` to repeat a measurement against the same QA binary. Set `MELLY_SMOKE_SNAPSHOT` to an unused PNG path to save the final Library view directly from WebKit.
 
-The test opens Library from the sidebar, creates a project and a recall note, and indexes 255 additional synthetic notes. It searches from the library, opens the result, answers the question, and grades the attempt. After exit, a separate read-only SQLite query verifies the note count, saved answer, rating and next review. Timings cover process entry to two rendered frames, first Library render, keystroke to search results including debounce, and 25 already-warm native full-text lookups. On this test profile, WebKit's clock reports integer milliseconds.
+The test opens Library from the sidebar, creates a project and a recall note, and indexes 255 additional synthetic notes. It searches, answers and grades the question, then exercises archive browsing and transcript practice through the map. After exit, a separate read-only SQLite query verifies the note count, saved answer, rating and next review. Timings cover process entry to two rendered frames, first Library render, keystroke to search results including debounce, and 25 already-warm native full-text lookups. On this test profile, WebKit's clock reports integer milliseconds. Set `MELLY_SMOKE_SURFACE=map` or `reader` together with the snapshot path to capture that step of the workflow.
 
 On an arm64 Mac running macOS 27.2, four release runs with the earlier first-open path took 303–305 ms to show Library. After the navigation change, the same check took 5 ms in three consecutive runs. Two final runs measured 320/323 ms from process entry to rendered chat, 5/4 ms to first Library, and 74/72 ms from typing to visible search results. The warm native lookup p95 was 1 ms in both runs. Each run created a fresh profile. System and filesystem caches were warm.
 
