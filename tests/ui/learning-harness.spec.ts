@@ -10,8 +10,9 @@ async function openAstronomy(page: Page) {
 
 async function installPack(page: Page) {
   await page.getByRole('button', {name:'Download Wikipedia packs'}).click();
-  await page.getByRole('button', {name:'Download', exact:true}).click();
-  await expect(page.getByRole('button', {name:'Browse',exact:true})).toBeVisible();
+  const astronomy = page.locator('.wiki-collection').filter({hasText:'Astronomy · example pack'});
+  await astronomy.getByRole('button', {name:'Download', exact:true}).click();
+  await expect(astronomy.getByRole('button', {name:'Browse', exact:true})).toBeVisible();
   await page.getByRole('button', {name:'Back',exact:true}).click();
 }
 

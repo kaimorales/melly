@@ -10,6 +10,11 @@ test('a fresh Library shows its activities and creates a project in place for th
   for (const name of ['Download Wikipedia packs','Offline Wikipedia','Papers and files','Lecture capture','Notes and connections','Practice','Knowledge map']) {
     await expect(directory.getByRole('button',{name,exact:true})).toBeVisible();
   }
+  await page.mouse.move(0,0);
+  const packs = directory.getByRole('button',{name:'Download Wikipedia packs',exact:true});
+  await expect(packs.locator('.library-action-arrow')).toBeVisible();
+  await expect(directory.locator('.library-action-list').filter({has:page.getByRole('button',{name:'Download Wikipedia packs',exact:true})})).toHaveCSS('border-top-style','solid');
+  await expect(packs).toHaveCSS('text-decoration-line','none');
   await expect(page.getByRole('button',{name:'Ask the library'})).toBeVisible();
   await directory.getByRole('button',{name:'Practice',exact:true}).click();
   const chooser = page.getByRole('region',{name:'Choose a project'});

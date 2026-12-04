@@ -42,8 +42,9 @@ test('narrow offline library can search an installed pack and attach a note to t
   await mainLibrary(page);
   await page.getByRole('combobox',{name:'Library project'}).selectOption('');
   await page.getByRole('button',{name:'Download Wikipedia packs'}).click();
-  await page.getByRole('button',{name:'Download', exact:true}).click();
-  await expect(page.getByRole('button',{name:'Browse',exact:true})).toBeVisible();
+  const astronomy = page.locator('.wiki-collection').filter({hasText:'Astronomy · example pack'});
+  await astronomy.getByRole('button', {name:'Download', exact:true}).click();
+  await expect(astronomy.getByRole('button', {name:'Browse', exact:true})).toBeVisible();
   await context.setOffline(true);
   await page.getByRole('button',{name:'Back',exact:true}).click();
   const search = page.getByRole('searchbox',{name:'Search library'});
