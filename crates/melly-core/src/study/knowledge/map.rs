@@ -68,17 +68,19 @@ pub(super) fn offer_neighbors(db: &Connection, p: &str, name: &str) -> Result<()
 }
 
 // Only changes to evidence recalculate a concept. Opening a large map reads indexed summaries.
-pub(super) fn recompute(db: &Connection, p: &str, name: &str) -> Result<()> {
+pub(in crate::study) fn recompute(db: &Connection, p: &str, name: &str) -> Result<()> {
     let mut stmt=db.prepare("SELECT at,json_extract(input,'$.variant'),json_extract(input,'$.usedHint'),
         json_extract(input,'$.basis'),json_extract(input,'$.outcome'),
         (SELECT json_extract(change,'$.proposal.outcome') FROM concept_amendments WHERE attempt=a.id AND json_type(change,'$.proposal')='object' ORDER BY rowid DESC LIMIT 1),
-        (SELECT json_extract(change,'$.outcome') FROM concept_amendments WHERE attempt=a.id AND json_type(change,'$.outcome')='text' ORDER BY rowid DESC LIMIT 1)
+        (SELECT json_extract(change,'$.outcome') FROM concept_amendments WHERE attempt=a.id AND json_type(change,'$.outcome')='text' ORDER BY rowid DESC LIMIT 1),
+        EXISTS(SELECT 1 FROM concept_amendments WHERE attempt=a.id AND json_type(change,'$.challenge')='text')
         FROM concept_attempts a WHERE project=?1 AND name=?2 ORDER BY at,rowid")?;
     let mut rows = stmt.query([p, name])?;
     let mut last = None;
     let mut state = "encountered";
     let mut seen = HashSet::<String>::new();
     let mut first_pass = None;
+    let mut independent_success = false;
     while let Some(r) = rows.next()? {
         let at: i64 = r.get(0)?;
         last = Some(at);
@@ -88,7 +90,17 @@ pub(super) fn recompute(db: &Connection, p: &str, name: &str) -> Result<()> {
         let outcome: String = r.get(4)?;
         let proposal: Option<String> = r.get(5)?;
         let correction: Option<String> = r.get(6)?;
-        let new_example = seen.insert(variant);
+        if r.get::<_, bool>(7)? {
+            first_pass = None;
+            independent_success = false;
+            state = "learning";
+            continue;
+        }
+        let lesson_stage = variant
+            .strip_prefix("course:")
+            .and_then(|v| v.split_once(':'))
+            .map(|v| v.0);
+        let new_example = seen.insert(variant.clone());
         let result = correction
             .as_ref()
             .or(proposal.as_ref())
@@ -101,6 +113,7 @@ pub(super) fn recompute(db: &Connection, p: &str, name: &str) -> Result<()> {
         }
         if result != "correct" {
             first_pass = None;
+            independent_success = false;
             state = "learning";
             continue;
         }
@@ -108,6 +121,24 @@ pub(super) fn recompute(db: &Connection, p: &str, name: &str) -> Result<()> {
             if state == "encountered" {
                 state = "learning";
             }
+            continue;
+        }
+        if matches!(lesson_stage, Some("diagnostic" | "practice")) {
+            independent_success |= new_example;
+            if state == "encountered" {
+                state = "learning";
+            }
+            continue;
+        }
+        // An open response needs corroboration from another successful independent
+        // question. A numeric worked check can establish application directly.
+        if lesson_stage.is_some()
+            && basis == "tutor"
+            && !independent_success
+            && first_pass.is_none()
+        {
+            independent_success = true;
+            state = "learning";
             continue;
         }
         if let Some(first) = first_pass {
@@ -229,7 +260,7 @@ impl Store {
             (i64::MAX, i64::MAX)
         };
         let mut evidence=self.conn.prepare("SELECT input,at FROM concept_attempts WHERE project=?1 AND name=?2 AND (at,rowid)<(?3,?4)
-            ORDER BY at DESC,rowid DESC LIMIT 31")?.query_map(params![p,name,at,sequence],|r|Ok(Evidence{input:json(r.get(0)?)?,at:r.get(1)?,revision:None,correction:None,proposal:None}))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            ORDER BY at DESC,rowid DESC LIMIT 31")?.query_map(params![p,name,at,sequence],|r|Ok(Evidence{input:json(r.get(0)?)?,at:r.get(1)?,revision:None,correction:None,proposal:None,challenge:None}))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let next = if evidence.len() > 30 {
             evidence.pop();
             evidence.last().map(|e| e.input.id.clone())
@@ -244,6 +275,9 @@ impl Store {
             let mut rows = changes.query([&e.input.id])?;
             while let Some(r) = rows.next()? {
                 let change: AssessmentUpdate = json(r.get(0)?)?;
+                if e.challenge.is_none() {
+                    e.challenge = change.challenge;
+                }
                 if e.revision.is_none() {
                     e.revision = change.revision;
                 }
@@ -256,7 +290,11 @@ impl Store {
                         .zip(change.reason)
                         .map(|(outcome, reason)| Correction { outcome, reason });
                 }
-                if e.revision.is_some() && e.proposal.is_some() && e.correction.is_some() {
+                if e.revision.is_some()
+                    && e.proposal.is_some()
+                    && e.correction.is_some()
+                    && e.challenge.is_some()
+                {
                     break;
                 }
             }

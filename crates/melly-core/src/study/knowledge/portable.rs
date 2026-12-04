@@ -32,6 +32,8 @@ pub(crate) struct ProjectGraph {
     edges: Vec<ConceptEdge>,
     attempts: Vec<Attempt>,
     goal: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lessons: Vec<crate::study::lesson::portable::BackupLesson>,
 }
 const MAX_RECORDS: usize = 50_000;
 const LAST_DATE: i64 = 4_102_444_800_000;
@@ -50,6 +52,7 @@ pub(crate) fn validate(
     let mut count = 0;
     let mut ids = HashSet::new();
     let mut graph_ids = HashSet::new();
+    let mut lesson_ids = HashSet::new();
     for g in graphs {
         ensure!(
             projects.contains(&g.project) && graph_ids.insert(&g.project),
@@ -73,6 +76,18 @@ pub(crate) fn validate(
             }
             Ok(())
         };
+        let assessments = g
+            .attempts
+            .iter()
+            .map(|a| (a.input.id.as_str(), &a.input))
+            .collect();
+        count += crate::study::lesson::portable::validate(
+            &g.lessons,
+            &names,
+            &assessments,
+            source,
+            &mut lesson_ids,
+        )?;
         ensure!(g.goal.as_deref().is_none_or(has), "Unknown learning goal");
         for n in &g.nodes {
             name_field(&n.name)?;
@@ -99,7 +114,9 @@ pub(crate) fn validate(
                     .is_none_or(|owner| *owner == g.project),
                 "Learning attempt belongs to another project"
             );
-            source(&a.input.source)?;
+            if let Some(s) = &a.input.source {
+                source(s)?;
+            }
             ensure!(
                 has(&a.input.concept) && ids.insert(&a.input.id) && (0..=LAST_DATE).contains(&a.at),
                 "Invalid learning attempt"
@@ -261,7 +278,10 @@ impl Store {
                     &mut count,
                 )?;
             }
+            let lessons =
+                crate::study::lesson::portable::collect(&self.conn, &p, &mut left, &mut count)?;
             graphs.push(ProjectGraph {
+                lessons,
                 project: p,
                 nodes,
                 edges,
@@ -315,13 +335,15 @@ pub(crate) fn restore(
             )?;
         }
         let mut assessed = HashSet::new();
+        let mut lesson_attempts = HashMap::new();
         for a in &g.attempts {
             let mut input = a.input.clone();
             input.id = attempts
                 .get(&input.id)
                 .cloned()
                 .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-            input.source = remap(&input.source);
+            lesson_attempts.insert(a.input.id.clone(), input.id.clone());
+            input.source = input.source.as_ref().map(&mut remap);
             db.execute(
                 "INSERT INTO concept_attempts VALUES(?1,?2,?3,?4,?5)",
                 params![
@@ -340,6 +362,7 @@ pub(crate) fn restore(
             }
             assessed.insert(input.concept);
         }
+        crate::study::lesson::portable::restore(db, p, &g.lessons, &lesson_attempts, &mut remap)?;
         for name in assessed {
             super::map::recompute(db, p, &name)?;
         }

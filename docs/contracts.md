@@ -1,5 +1,7 @@
 # Shared interfaces
 
+The current student workspace and its native command boundary are documented in [course architecture](course-architecture.md). This reference also describes services retained for legacy profile compatibility and the historical workspace.
+
 The native executable also supports user-invoked `--help`, `--version`, `--open`, `--update` and `--upgrade` before application/profile initialization. An invocation through the `melly` launcher without arguments opens the app. Update aliases require the GUI to be closed and an installed `kaimorales/tap/melly` cask; they delegate to Homebrew and propagate failure. No IPC command exposes this management path. See updates.md.
 
 Rust types in crates/melly-core/src/models.rs are the source of truth. JSON uses camelCase. Rust modules use snake_case.

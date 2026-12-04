@@ -33,7 +33,7 @@ export function ConceptEvidence({ projectId, item, onRead }: {
     </dl>
     {item.basis === 'self' && !item.proposal && item.correction?.outcome === 'correct' &&
       <p className="study-muted">You marked this answer correct. A worked example or tutor assessment can add evidence for a demonstration.</p>}
-    <button className="text-action" onClick={() => onRead(item.source)}>{item.source.title} · {describeLocation(item.source)}</button>
+    {item.source && <button className="text-action" onClick={() => { if(item.source) onRead(item.source); }}>{item.source.title} · {describeLocation(item.source)}</button>}
     {editing ? <form className="concept-form" onSubmit={e => { e.preventDefault(); void save(); }}>
       <label>Assessment<select value={outcome} onChange={e => setOutcome(e.target.value as Outcome)}>
         {Object.entries(verdicts).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>

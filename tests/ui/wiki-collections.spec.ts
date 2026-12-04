@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function openCatalog(page: Page) {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button', {name:'Open learning library'}).click();
   await page.getByRole('button', {name:'Download Wikipedia packs', exact:true}).click();
 }
@@ -19,7 +19,7 @@ async function stubCatalog(page: Page, commands: string) {
 }
 
 test('a library search can find a subject, inspect its pack and read a downloaded article offline', async ({page, context}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button', {name:'Library', exact:true}).click();
   await page.getByRole('searchbox', {name:'Search library'}).fill('Astronomy');
   await page.getByRole('button', {name:'Find a Wikipedia pack'}).click();
@@ -175,7 +175,7 @@ test('inspecting a subject exposes its contents, size and exact downloadable edi
 });
 
 test('getting the first pack from the empty shelf opens subject search and keeps the full encyclopedia optional', async ({page}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button', {name:'Library',exact:true}).click();
   await page.getByRole('button', {name:'Offline Wikipedia',exact:true}).click();
   await page.getByRole('button', {name:'Download Wikipedia packs',exact:true}).click();
@@ -192,7 +192,7 @@ test('getting the first pack from the empty shelf opens subject search and keeps
 });
 
 test('searching for English Wikipedia allows inspecting and reopening the selected edition offline', async ({page,context}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button', {name:'Open learning library'}).click();
   await page.getByRole('searchbox', {name:'Search library'}).fill('English Wikipedia');
   await page.getByRole('button', {name:'Find a Wikipedia pack'}).click();
@@ -320,7 +320,7 @@ test('inspecting a subject with a paused edition resumes that exact transfer', a
 });
 
 test('the published archive directory and local ZIM import are available directly from the catalog', async ({page}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.evaluate(() => { window.open = (url) => { Reflect.set(window,'archiveUrl',String(url)); return null; }; });
   await page.getByRole('button',{name:'Library',exact:true}).click();
   await page.getByRole('button',{name:'Download Wikipedia packs',exact:true}).click();

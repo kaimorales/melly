@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('editing creates a new branch and preserves the original conversation', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Synthetic original question');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Retry response' })).toBeVisible();
@@ -16,7 +16,7 @@ test('editing creates a new branch and preserves the original conversation', asy
 });
 
 test('context shows a compact estimate when capacity is unknown', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A synthetic draft for context inspection');
   await page.getByRole('button', { name: 'Context and tokens' }).press('Enter');
   const dialog = page.getByRole('dialog');
@@ -29,14 +29,14 @@ test('context shows a compact estimate when capacity is unknown', async ({ page 
 });
 
 test('browser preview does not offer native attachment imports', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await expect(page.getByRole('button', { name: 'Attach files', exact: true })).toHaveCount(0);
   await expect(page.locator('.attachment-draft')).toHaveCount(0);
 });
 
 
 test('the context limit belongs to its chat', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   const openContext = async () => {
     await page.getByRole('button', { name: 'Context and tokens' }).press('Enter');
     return page.getByRole('combobox', { name: 'Context limit' });

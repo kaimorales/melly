@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 mod catalog;
 mod local;
+pub(crate) use local::{TutorContextExceeded, tutor_prompt_fits};
 mod mock;
 mod network;
 mod protocol;
@@ -81,7 +82,7 @@ pub async fn stream(
     sink: ProviderSink,
     cancel: CancellationToken,
 ) -> Result<()> {
-    stream_with_context(request, credential, sink, cancel, None).await
+    stream_with_context(request, credential, sink, cancel, None, None).await
 }
 
 pub(crate) async fn stream_with_context(
@@ -90,6 +91,7 @@ pub(crate) async fn stream_with_context(
     sink: ProviderSink,
     cancel: CancellationToken,
     context: Option<usize>,
+    tutor_json_tokens: Option<usize>,
 ) -> Result<()> {
     transport::check_cancel(&cancel)?;
     validate_connection(&request.connection)?;
@@ -104,7 +106,7 @@ pub(crate) async fn stream_with_context(
         return mock::stream(request, guarded, cancel).await;
     }
     if request.connection.provider_id == "ollama-local" {
-        return local::stream(request, guarded, cancel, context).await;
+        return local::stream(request, guarded, cancel, context, tutor_json_tokens).await;
     }
     let (url, mut body, protocol) = protocol::request(&request)?;
     let provider = &request.connection.provider_id;

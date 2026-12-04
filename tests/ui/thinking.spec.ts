@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('textbox', { name: 'Message' }).fill('Demonstrate thinking');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
 });

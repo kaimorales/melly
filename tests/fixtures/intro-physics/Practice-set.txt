@@ -1,0 +1,4 @@
+Practice set
+Two horizontal forces act on a cart. The first is 10 N east and the second is 4 N west.
+1. Predict the net force and explain how you chose its direction.
+2. Predict the acceleration if the cart has a mass of 3 kg.

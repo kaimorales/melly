@@ -7,7 +7,7 @@ async function revealSources(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await expect(page.getByText('Browser preview · Mock', { exact: true })).toBeVisible();
 });
 

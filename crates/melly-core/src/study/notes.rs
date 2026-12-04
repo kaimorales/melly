@@ -120,7 +120,7 @@ impl Store {
                 ensure!(
                     input.expected_version.is_none()
                         && a.question == question
-                        && input.source.as_ref() == Some(&a.source),
+                        && input.source == a.source,
                     "This question or passage differs from the saved exercise"
                 );
                 Ok((a.concept, at))

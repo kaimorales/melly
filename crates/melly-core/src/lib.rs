@@ -5,6 +5,8 @@ pub mod coding;
 pub mod coding_resume;
 pub mod compaction;
 pub mod context;
+pub mod course_materials;
+pub mod courses;
 pub mod credentials;
 pub mod drafts;
 pub mod engine;

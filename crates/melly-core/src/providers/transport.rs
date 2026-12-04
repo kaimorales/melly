@@ -15,6 +15,18 @@ pub(crate) async fn send(
     provider: &str,
     cancel: &CancellationToken,
 ) -> Result<Response> {
+    check_status(
+        send_request(request, provider, cancel).await?,
+        provider,
+        cancel,
+    )
+}
+
+pub(super) async fn send_request(
+    request: RequestBuilder,
+    provider: &str,
+    cancel: &CancellationToken,
+) -> Result<Response> {
     let response = tokio::select! {
         biased;
         _ = cancel.cancelled() => bail!("Request cancelled"),
@@ -22,6 +34,13 @@ pub(crate) async fn send(
             anyhow::anyhow!("{provider} connection timed out")
         } else { anyhow::anyhow!("{provider} connection failed") })?,
     };
+    Ok(response)
+}
+pub(super) fn check_status(
+    response: Response,
+    provider: &str,
+    cancel: &CancellationToken,
+) -> Result<Response> {
     let status = response.status();
     // Never read an error body or location: either can contain reflected credentials or conversation text.
     if !status.is_success() {

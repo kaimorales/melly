@@ -25,7 +25,7 @@ export interface PdfPageImage {
 }
 export interface FileReaderPage {
   title: string;
-  format: 'pdf' | 'text' | 'ocr';
+  format: 'pdf' | 'text' | 'ocr' | 'slides';
   page: number;
   pageCount: number;
   blocks: ReaderBlock[];

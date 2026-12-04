@@ -53,9 +53,29 @@ pub(crate) fn import_managed_file(
     bytes: &[u8],
     replace_file_id: Option<&str>,
 ) -> Reply<ProjectFile> {
+    let passages = crate::pdf::extract(&name, bytes)?;
+    publish_managed_file(
+        engine,
+        folder_id,
+        name,
+        bytes,
+        replace_file_id,
+        &passages,
+        None,
+    )
+}
+
+pub(crate) fn publish_managed_file(
+    engine: &melly_core::engine::Engine,
+    folder_id: String,
+    name: String,
+    bytes: &[u8],
+    replace_file_id: Option<&str>,
+    passages: &[projects::FilePassage],
+    details: Option<&melly_core::course_materials::MaterialDetails>,
+) -> Reply<ProjectFile> {
     let store = &engine.store;
     projects::valid_name(&name).map_err(error)?;
-    let passages = crate::pdf::extract(&name, bytes)?;
     let file = ProjectFile {
         id: uuid::Uuid::new_v4().to_string(),
         folder_id,
@@ -92,7 +112,10 @@ pub(crate) fn import_managed_file(
                         )
                     })
                     .transpose()?;
-                store.replace_project_file(replace_file_id, &file, &passages)?;
+                store.replace_project_file(replace_file_id, &file, passages)?;
+                if let Some(details) = details {
+                    store.set_material_details(&file.id, details)?;
+                }
                 Ok(retired)
             })
             .map_err(error)?;

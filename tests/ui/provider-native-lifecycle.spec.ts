@@ -47,7 +47,7 @@ async function nativeFieldFixture(page: Page, browse = true) {
         listen: (event, callback) => mockBackend.listen(event, callback),
       };` });
   });
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   const showSidebar = page.getByRole('button', { name: 'Show sidebar' });
   if (await showSidebar.isVisible()) await showSidebar.press('Enter');
   await page.getByRole('button', { name: 'Settings', exact: true }).press('Enter');

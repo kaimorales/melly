@@ -176,7 +176,7 @@ export function previewExercise(projectId:string,note:StudyNote) {
   if (!graph || !note.source) return null;
   for (const node of graph.nodes.values()) {
     if (!node.noteIds.includes(note.id)) continue;
-    const evidence=node.evidence.find(e=>e.question===note.question && e.source.kind===note.source!.kind && e.source.id===note.source!.id && e.source.locator===note.source!.locator && e.source.quote===note.source!.quote);
+    const evidence=node.evidence.find(e=>e.question===note.question && e.source?.kind===note.source!.kind && e.source.id===note.source!.id && e.source.locator===note.source!.locator && e.source.quote===note.source!.quote);
     if(evidence) return {concept:evidence.concept,criterion:evidence.criterion,question:evidence.question,variant:evidence.variant};
   }
   return null;

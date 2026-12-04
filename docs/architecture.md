@@ -1,5 +1,7 @@
 # Architecture
 
+The current student workspace and its native command boundary are documented in [course architecture](course-architecture.md). This reference also describes services retained for legacy profile compatibility and the historical workspace.
+
 Melly is a native Tauri Mac application. Rust is the trust boundary and owns all expensive/stateful work. The system WKWebView renders a React view. Model inference uses an explicitly selected cloud connection or an explicitly configured local model server.
 
 `melly-core` is independent of the desktop shell so storage, tool scope, network protocols and cancellation can be tested quickly without launching a window. `models.rs` defines serializable data; `storage.rs` owns SQLite WAL, FTS5 and transactions; `engine.rs` owns turn execution, bounded context, scoped tool dispatch and persistence. The provider modules normalize SSE into typed events; credentials/auth use Keychain only. The Tauri shell exposes the minimal command contract in contracts.md.

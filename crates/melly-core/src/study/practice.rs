@@ -90,7 +90,10 @@ impl Store {
                 "Assessment does not match this first answer"
             );
             ensure!(
-                note.source.as_ref() == Some(&a.source) || note.links.contains(&a.source),
+                note.source == a.source
+                    || a.source
+                        .as_ref()
+                        .is_some_and(|source| note.links.contains(source)),
                 "Assessment source does not match this note"
             );
             Self::record_assessment(&tx, project_id, a, current_time(), || Ok(()))?;
@@ -178,6 +181,7 @@ impl Store {
             );
             if c.first_answer.as_deref() != Some(answer) {
                 let revision = knowledge::AssessmentUpdate {
+                    challenge: None,
                     revision: Some(answer.into()),
                     outcome: None,
                     reason: None,

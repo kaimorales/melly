@@ -29,7 +29,7 @@ export async function streamFixture(page: Page, history = 0, citation = false) {
       async listen(event,callback){if(event==='chat-stream'){listener=callback;return()=>{listener=undefined;};}return mockBackend.listen(event,callback);}
     };
   ` }));
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.locator('#message-stream-answer').waitFor();
 }
 

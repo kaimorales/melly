@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function openAstronomy(page: Page) {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button', {name:'Try an example'}).click();
   await page.getByRole('button', {name:'Project options for Astronomy'}).click();
   await page.getByRole('menuitem', {name:'Open library'}).click();

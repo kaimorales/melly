@@ -2,7 +2,7 @@
 use crate::{models::*, storage::Store};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -14,6 +14,8 @@ const MAX_BYTES: usize = 48 * 1024 * 1024;
 pub struct Backup {
     version: u32,
     folders: Vec<Folder>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    course_profiles: Vec<crate::courses::Course>,
     chats: Vec<Chat>,
     messages: Vec<Message>,
     files: Vec<File>,
@@ -24,6 +26,8 @@ pub struct Backup {
     knowledge: Vec<crate::study::knowledge::portable::ProjectGraph>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     reading_chats: Vec<ReadingChat>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    course_outlines: HashMap<String, Vec<crate::course_materials::OutlineItem>>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +43,8 @@ struct File {
     name: String,
     data: String,
     chunks: Vec<Chunk>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    material: Option<crate::course_materials::MaterialDetails>,
 }
 #[derive(Serialize, Deserialize)]
 struct Chunk {
@@ -107,6 +113,11 @@ impl Backup {
             Ok(set)
         };
         let folders = unique(self.folders.iter().map(|f| f.id.as_str()).collect())?;
+        unique(self.course_profiles.iter().map(|c| c.id.as_str()).collect())?;
+        for course in &self.course_profiles {
+            course.validate()?;
+            ensure!(folders.contains(&course.id), "Invalid course owner");
+        }
         let chats = unique(self.chats.iter().map(|c| c.id.as_str()).collect())?;
         unique(self.messages.iter().map(|m| m.id.as_str()).collect())?;
         unique(self.files.iter().map(|f| f.id.as_str()).collect())?;
@@ -139,7 +150,43 @@ impl Backup {
             .iter()
             .map(|f| (f.id.as_str(), f.folder.as_str()))
             .collect();
+        let chunk_projects: HashMap<_, _> = self
+            .files
+            .iter()
+            .flat_map(|f| {
+                f.chunks
+                    .iter()
+                    .map(move |c| (c.id.as_str(), f.folder.as_str()))
+            })
+            .collect();
+        for (project, items) in &self.course_outlines {
+            ensure!(folders.contains(project), "Unknown outline course");
+            crate::course_materials::validate_outline(items)?;
+            for item in items {
+                if let Some(id) = &item.source_id {
+                    ensure!(
+                        id.strip_prefix("file:")
+                            .and_then(|chunk| chunk_projects.get(chunk))
+                            .is_some_and(|owner| *owner == project),
+                        "Outline source outside its course"
+                    );
+                }
+            }
+        }
+        for file in &self.files {
+            if let Some(meta) = &file.material {
+                ensure!(meta.warning.len() <= 8192, "Material warning exceeds limit");
+            }
+        }
         let mut total = crate::study::portable::validate(&self.study, &folders, &file_owners)?;
+        total += serde_json::to_vec(&self.course_outlines)?.len();
+        total += self
+            .files
+            .iter()
+            .filter_map(|f| f.material.as_ref())
+            .map(|d| d.warning.len() + 64)
+            .sum::<usize>();
+
         total += crate::study::knowledge::portable::validate(
             &self.knowledge,
             &folders,
@@ -353,7 +400,11 @@ impl Store {
             .map(|m| m.content.len() + m.reasoning.len())
             .sum::<usize>();
         let mut files = Vec::new();
+        let mut course_outlines = HashMap::new();
         for folder in &folders {
+            if let Some(items) = self.saved_course_outline(&folder.id)? {
+                course_outlines.insert(folder.id.clone(), items);
+            }
             for file in self.project_files(&folder.id)? {
                 if file.linked_path.is_some() {
                     continue;
@@ -371,7 +422,17 @@ impl Store {
                 let chunks=self.conn.prepare("SELECT id,page,first_line,last_line,content FROM project_chunks WHERE file_id=?1 ORDER BY rowid")?.query_map([&file.id],|r|Ok(Chunk{id:r.get(0)?,page:r.get(1)?,first:r.get(2)?,last:r.get(3)?,text:r.get(4)?}))?.collect::<rusqlite::Result<Vec<_>>>()?;
                 size += chunks.iter().map(|c| c.text.len()).sum::<usize>();
                 ensure!(size <= MAX_BYTES, "Export a smaller project");
+                let metadata: Option<String> = self
+                    .conn
+                    .query_row(
+                        "SELECT data FROM course_material_info WHERE file=?1",
+                        [&file.id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let material = metadata.map(|d| serde_json::from_str(&d)).transpose()?;
                 files.push(File {
+                    material,
                     id: file.id,
                     folder: folder.id.clone(),
                     name: file.name,
@@ -430,8 +491,24 @@ impl Store {
             .into_iter()
             .filter(|row| row.kind == "wiki" || included_files.contains(row.source.as_str()))
             .collect();
+        let exported_chunks: HashSet<_> = files
+            .iter()
+            .flat_map(|f| f.chunks.iter().map(|c| c.id.as_str()))
+            .collect();
+        for items in course_outlines.values_mut() {
+            for item in items {
+                if item.source_id.as_ref().is_some_and(|s| {
+                    !s.strip_prefix("file:")
+                        .is_some_and(|id| exported_chunks.contains(id))
+                }) {
+                    item.source_id = None;
+                }
+            }
+        }
         let backup = Backup {
+            course_outlines,
             version: 1,
+            course_profiles: self.export_course_profiles(folder)?,
             folders,
             chats,
             messages,
@@ -497,6 +574,9 @@ impl Store {
                     [&map[&folder.id]],
                 )?;
             }
+            for course in &backup.course_profiles {
+                course.write(&tx, &map[&course.id])?;
+            }
             for chat in &backup.chats {
                 tx.execute(
                     "INSERT INTO chats VALUES(?1,?2,?3,?4)",
@@ -553,6 +633,17 @@ impl Store {
                         crate::linked::revision(&bytes)
                     ],
                 )?;
+                if let Some(details) = &file.material {
+                    let mut material = details.clone();
+                    material.answer_content |= file
+                        .chunks
+                        .iter()
+                        .any(|c| crate::course_materials::contains_key(&c.text));
+                    tx.execute(
+                        "INSERT INTO course_material_info(file,data) VALUES(?1,?2)",
+                        params![map[&file.id], serde_json::to_string(&material)?],
+                    )?;
+                }
                 for chunk in &file.chunks {
                     tx.execute(
                         "INSERT INTO project_chunks VALUES(?1,?2,?3,?4,?5,?6)",
@@ -566,6 +657,22 @@ impl Store {
                         ],
                     )?;
                 }
+            }
+            for (project, items) in &backup.course_outlines {
+                let mut restored = items.clone();
+                for item in &mut restored {
+                    if let Some(chunk) = item
+                        .source_id
+                        .as_deref()
+                        .and_then(|s| s.strip_prefix("file:"))
+                    {
+                        item.source_id = Some(format!("file:{}", map[chunk]));
+                    }
+                }
+                tx.execute(
+                    "INSERT INTO course_outlines(project,items) VALUES(?1,?2)",
+                    params![map[project], serde_json::to_string(&restored)?],
+                )?;
             }
             let file_owners = backup
                 .files

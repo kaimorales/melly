@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { backend } from './backend';
 import { Dialog } from './dialogs';
-import type { Bootstrap, ChatModel, CompatibleConnection, ModelInfo } from './types';
+import type { CourseBootstrap, ChatModel, CompatibleConnection, ModelInfo } from './types';
 
 type ModelDraft = { id: string; name: string; context: string; defaultContext: string; existing: boolean };
 
 export function CompatibleConnectionDialog({ initial, close, changed, setDefault, defaultRoute }: {
-  initial: CompatibleConnection | null; close: () => void; changed: () => Promise<Bootstrap>;
+  initial: CompatibleConnection | null; close: () => void; changed: () => Promise<CourseBootstrap>;
   setDefault: (connectionId: string, modelId: string) => Promise<void>; defaultRoute: ChatModel;
 }) {
   const [connection, setConnection] = useState(initial);

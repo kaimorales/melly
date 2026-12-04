@@ -5,7 +5,7 @@ import { wikiArchiveDirectory } from './wiki-types';
 import { clearKnowledgePreview, knowledgePreview, previewLearningHistory } from './knowledge-preview';
 import { clearStudyPreview, previewRecall as studyPreview } from './recall-preview';
 import type { LearningScope, LearningTarget } from './learning-source';
-import type { Backend, Bootstrap, Chat, Connection, Folder, Message, ProviderView, SendInput, Settings, Source, StreamUpdate } from './types';
+import type { Backend, Bootstrap, CourseBootstrap, Chat, Connection, Folder, Message, ProviderView, SendInput, Settings, Source, StreamUpdate } from './types';
 
 // Browser-only UI preview. Chat content stays in memory; only appearance/settings are persisted.
 // No network provider, credential, OAuth or native integration is simulated as connected.
@@ -54,7 +54,8 @@ let timestamp = Date.now();
 const tick = () => ++timestamp;
 const id = () => crypto.randomUUID();
 const copy = <T,>(value: T): T => structuredClone(value);
-const snapshot = (): Bootstrap => copy({ folders: folders.filter((f) => !f.archived), chats: [...chats].filter((c) => !folders.find((f) => f.id === c.folderId)?.archived).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 300), settings, providers, searchConfigured: false });
+const courseMetadata = (): CourseBootstrap => ({ folders: folders.filter((f) => !f.archived), settings, providers });
+const snapshot = (): Bootstrap => copy({ ...courseMetadata(), chats: [...chats].filter((c) => !folders.find((f) => f.id === c.folderId)?.archived).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 300), searchConfigured: false });
 function emit(event: string, payload: unknown) { listeners.get(event)?.forEach((callback) => callback(copy(payload))); }
 function stream(message: Message, kind: string, text = '', sources: Source[] = []) {
   emit('chat-stream', { chatId: message.chatId, messageId: message.id, kind, text, sources } satisfies StreamUpdate);
@@ -171,6 +172,13 @@ export const mockBackend: Backend = {
   async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
     const projectId = String(args.projectId || '');
     if (command.startsWith('wiki_')) return await previewWiki(command,args,emit) as T;
+    if (command === 'course_bootstrap') return copy(courseMetadata()) as T;
+    if (['courses','save_course','open_course'].includes(command) || command.startsWith('course_')) return (await import('./course-preview')).coursePreview(command,args) as T;
+    if (command==='reader_file_page' && String(args.fileId).startsWith('course-fixture-')) return (await import('./course-materials-preview')).courseMaterialReaderPreview(args) as T;
+    if (command==='knowledge_detail' || command==='knowledge_evidence') {
+      const api=await import('./course-preview');
+      if(api.hasPreviewCourse(String(args.projectId))) return api.coursePreview(command,args) as T;
+    }
     if (['reader_file_page', 'reader_find', 'reader_progress', 'set_reader_progress'].includes(command)) {
       const transcript = readTranscriptPreview(command,args);
       if (transcript) return transcript as T;

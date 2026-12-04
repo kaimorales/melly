@@ -46,7 +46,7 @@ impl Memory {
         Ok(())
     }
 }
-fn advance(
+pub(super) fn advance(
     fsrs: &FSRS,
     previous: Option<Memory>,
     rating: Rating,

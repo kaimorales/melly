@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { packet, streamFixture } from './fixtures/stream';
 
 test('overlapping packets stay smooth, Unicode-safe, bounded, and meet their deadlines', async ({page}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   const result=await page.evaluate(async () => {
     const url='/src/stream-reveal.ts';
     const {advanceStream,queueStream,streamRevealWindow}=await import(url);

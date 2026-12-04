@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('an answer renders a verified archived figure with credit and reopens its cited section', async ({page}) => {
   const remote: string[] = [];
   page.on('request', request => { if (request.url().includes('untrusted.invalid')) remote.push(request.url()); });
-  await page.route('**/src/main.tsx*', route => route.fulfill({
+  await page.route('**/tests/ui/fixtures/historical-entry.tsx*', route => route.fulfill({
     contentType:'application/javascript', body:"import '/tests/ui/fixtures/cited-figure.tsx';",
   }));
   await page.route('**/src/backend.ts*', route => route.fulfill({contentType:'application/javascript', body:`
@@ -18,7 +18,7 @@ test('an answer renders a verified archived figure with credit and reopens its c
       throw new Error('No such image');
     }};
   `}));
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   const figure = page.getByRole('figure', {name:'Archived caption.'});
   await expect(figure.getByRole('img', {name:'Orbital positions'})).toBeVisible();
   await expect(figure).toContainText('Test observatory · CC0');

@@ -28,7 +28,7 @@ test('article samples load on request for the selected edition and ignore an ear
     `;
     await route.fulfill({response,body:source.replace(marker,fixture + marker)});
   });
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button', {name:'Open learning library'}).click();
   await page.getByRole('button', {name:'Download Wikipedia packs',exact:true}).click();
   await page.getByRole('button', {name:'Inspect Physics',exact:true}).click();

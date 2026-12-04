@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('a scheduled transfer exercise survives leaving and keeps first and revised answers',async({page})=>{
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Try an example'}).click();
   await page.getByRole('button',{name:'Project options for Astronomy'}).click();
   await page.getByRole('menuitem',{name:'Open library'}).click();
@@ -38,7 +38,7 @@ test('a scheduled transfer exercise survives leaving and keeps first and revised
 });
 
 test('an open-ended review can request a fresh example beside its source',async({page})=>{
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Try an example'}).click();
   await page.getByRole('button',{name:'Project options for Astronomy'}).click();
   await page.getByRole('menuitem',{name:'Open library'}).click();
@@ -61,7 +61,7 @@ test('an open-ended review can request a fresh example beside its source',async(
 });
 
 test('older evidence stays inspectable after a concept accumulates over thirty attempts',async({page})=>{
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Try an example'}).click();
   await page.getByRole('button',{name:'Project options for Astronomy'}).click();
   await page.getByRole('menuitem',{name:'Open library'}).click();

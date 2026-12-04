@@ -142,6 +142,7 @@ impl Store {
         store.initialize_coding_resume()?;
         store.initialize_compaction()?;
         store.initialize_drafts()?;
+        store.initialize_courses()?;
         store.initialize_attachments()?;
         store.initialize_usage()?;
         store.initialize_semantic()?;

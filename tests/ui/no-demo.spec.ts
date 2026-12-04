@@ -19,7 +19,7 @@ async function nativePreview(page: Page, connected = false) {
         listen: (event, callback) => mockBackend.listen(event, callback),
       };` });
   });
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
 }
 
 test('the desktop offers provider setup instead of a demo', async ({ page }) => {

@@ -8,7 +8,18 @@ pub fn extract(name: &str, bytes: &[u8]) -> Reply<Vec<FilePassage>> {
         return Ok(text_passages(&crate::ocr::text(bytes)?, None));
     }
     if name.to_ascii_lowercase().ends_with(".pdf") {
-        return pdf_passages(bytes);
+        return pdf_passages(bytes, false).and_then(|(p, _)| {
+            if p.is_empty() {
+                Err("No readable text was found, including after on-device OCR.".into())
+            } else {
+                Ok(p)
+            }
+        });
+    }
+    if name.to_ascii_lowercase().ends_with(".pptx") {
+        return melly_core::course_materials::slides::extract(bytes)
+            .map(|(p, _)| p)
+            .map_err(crate::error);
     }
     let text = std::str::from_utf8(bytes)
         .map_err(|_| "Choose a text, Markdown, or text-based PDF file")?;
@@ -44,7 +55,7 @@ mod native {
             msg_send![document, initWithData:data]
         }
     }
-    pub fn passages(bytes: &[u8]) -> Reply<Vec<FilePassage>> {
+    pub fn passages(bytes: &[u8], keep_partial: bool) -> Reply<(Vec<FilePassage>, Vec<u32>)> {
         unsafe {
             let pool = NSAutoreleasePool::new(nil);
             let doc = document(bytes);
@@ -54,10 +65,11 @@ mod native {
                 }
                 let locked: bool = msg_send![doc, isLocked];
                 let count: usize = msg_send![doc, pageCount];
-                if locked || count > 500 {
+                if locked || count == 0 || count > 500 {
                     return Err("Choose an unlocked PDF with up to 500 pages".into());
                 }
                 let mut passages = Vec::new();
+                let mut empty = Vec::new();
                 let mut total = 0;
                 let mut scanned = 0;
                 for index in 0..count {
@@ -73,6 +85,10 @@ mod native {
                     if text.trim().is_empty() {
                         scanned += 1;
                         if scanned > 20 {
+                            if keep_partial {
+                                empty.push(index as u32 + 1);
+                                continue;
+                            }
                             return Err("OCR supports up to 20 scanned pages per PDF. Split this file into smaller documents.".into());
                         }
                         let size = NSSize::new(1600., 2000.);
@@ -98,6 +114,9 @@ mod native {
                             }
                         }
                     }
+                    if text.trim().is_empty() {
+                        empty.push(index as u32 + 1);
+                    }
                     total += text.len();
                     if total > 2 * 1024 * 1024 {
                         return Err("PDF text exceeds 2 MiB".into());
@@ -107,10 +126,7 @@ mod native {
                         return Err("PDF contains too much text".into());
                     }
                 }
-                if passages.is_empty() {
-                    return Err("No readable text was found, including after on-device OCR.".into());
-                }
-                Ok(passages)
+                Ok((passages, empty))
             })();
             if doc != nil {
                 let _: () = msg_send![doc, release];
@@ -163,11 +179,11 @@ mod native {
     }
 }
 #[cfg(target_os = "macos")]
-use native::passages as pdf_passages;
+pub(crate) use native::passages as pdf_passages;
 #[cfg(target_os = "macos")]
 pub use native::show;
 #[cfg(not(target_os = "macos"))]
-fn pdf_passages(_: &[u8]) -> Reply<Vec<FilePassage>> {
+pub(crate) fn pdf_passages(_: &[u8], _: bool) -> Reply<(Vec<FilePassage>, Vec<u32>)> {
     Err("PDF import requires macOS".into())
 }
 #[cfg(not(target_os = "macos"))]

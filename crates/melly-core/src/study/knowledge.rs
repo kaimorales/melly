@@ -5,7 +5,7 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-mod map;
+pub(super) mod map;
 mod next;
 pub(crate) mod portable;
 pub(crate) mod references;
@@ -33,7 +33,8 @@ pub enum Basis {
 pub struct Assessment {
     pub id: String,
     pub concept: String,
-    pub source: StudySource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<StudySource>,
     pub question: String,
     pub criterion: String,
     pub first_answer: String,
@@ -46,6 +47,8 @@ pub struct Assessment {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AssessmentUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub challenge: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,6 +72,7 @@ pub struct Evidence {
     pub revision: Option<String>,
     pub correction: Option<Correction>,
     pub proposal: Option<Correction>,
+    pub challenge: Option<String>,
 }
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -158,7 +162,9 @@ impl Assessment {
     fn validate(&self) -> Result<()> {
         valid_id(&self.id)?;
         name_field(&self.concept)?;
-        super::notes::validate_snapshot(&self.source)?;
+        if let Some(source) = &self.source {
+            super::notes::validate_snapshot(source)?;
+        }
         text_field(&self.question, 2048, "Question")?;
         text_field(&self.criterion, 4096, "Criterion")?;
         text_field(&self.first_answer, 16384, "First answer")?;
@@ -168,6 +174,16 @@ impl Assessment {
 }
 impl AssessmentUpdate {
     fn validate(&self) -> Result<()> {
+        if let Some(reason) = &self.challenge {
+            ensure!(
+                self.revision.is_none()
+                    && self.outcome.is_none()
+                    && self.reason.is_none()
+                    && self.proposal.is_none(),
+                "A feedback flag can only record a reason"
+            );
+            return text_field(reason, 600, "Feedback flag");
+        }
         ensure!(
             self.revision.is_some() || self.outcome.is_some() || self.proposal.is_some(),
             "Write a revision or change the assessment"
@@ -199,13 +215,23 @@ impl ConceptEdge {
         text_field(&self.reason, 2048, "Connection reason")
     }
 }
-fn ensure_concept(db: &Connection, project: &str, name: &str, encountered: bool) -> Result<()> {
+pub(super) fn ensure_concept(
+    db: &Connection,
+    project: &str,
+    name: &str,
+    encountered: bool,
+) -> Result<()> {
     db.execute("INSERT INTO concepts(project,name,encountered,state) VALUES(?1,?2,?3,CASE WHEN ?3 THEN 'encountered' ELSE 'unexplored' END)
         ON CONFLICT(project,name) DO UPDATE SET encountered=1,state=CASE WHEN concepts.state='unexplored' THEN 'encountered' ELSE concepts.state END WHERE excluded.encountered=1 AND concepts.encountered=0",
         params![project,name,encountered])?;
     Ok(())
 }
-fn attach(db: &Connection, project: &str, name: &str, source: &StudySource) -> Result<()> {
+pub(super) fn attach(
+    db: &Connection,
+    project: &str,
+    name: &str,
+    source: &StudySource,
+) -> Result<()> {
     db.execute(
         "INSERT OR IGNORE INTO concept_sources(project,name,source) VALUES(?1,?2,?3)",
         params![project, name, serde_json::to_string(source)?],
@@ -250,7 +276,10 @@ impl Store {
         self.ensure_active_project(project)?;
         let tx = self.conn.unchecked_transaction()?;
         Self::record_assessment(&tx, project, input, at, || {
-            check_source(self, project, &input.source)
+            input
+                .source
+                .as_ref()
+                .map_or(Ok(()), |source| check_source(self, project, source))
         })?;
         tx.commit()?;
         Ok(())
@@ -283,7 +312,9 @@ impl Store {
         verify_new_source()?;
         map::offer_neighbors(tx, project, &input.concept)?;
         ensure_concept(tx, project, &input.concept, true)?;
-        attach(tx, project, &input.concept, &input.source)?;
+        if let Some(source) = &input.source {
+            attach(tx, project, &input.concept, source)?;
+        }
         tx.execute(
             "INSERT INTO concept_attempts(id,project,name,at,input) VALUES(?1,?2,?3,?4,?5)",
             params![input.id, project, input.concept, at, serialized],
@@ -299,6 +330,10 @@ impl Store {
         change: &AssessmentUpdate,
     ) -> Result<()> {
         self.ensure_active_project(project)?;
+        ensure!(
+            change.challenge.is_none(),
+            "Flag feedback from its course evidence"
+        );
         change.validate()?;
         let tx = self.conn.unchecked_transaction()?;
         let name: String = tx

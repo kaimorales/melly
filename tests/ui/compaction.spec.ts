@@ -22,7 +22,7 @@ test('context notes stay in the ring, can be undone, and leave the draft intact'
       };`
     });
   });
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   const input = page.getByRole('textbox',{name:'Message',exact:true});
   await input.fill('Synthetic context history');
   await page.getByRole('button',{name:'Send message'}).click();

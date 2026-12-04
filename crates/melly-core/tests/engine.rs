@@ -10,6 +10,37 @@ use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 
 #[test]
+fn course_bootstrap_is_independent_of_personal_chat_tables() -> anyhow::Result<()> {
+    let profile = tempfile::tempdir()?;
+    let path = profile.path().join("profile.sqlite3");
+    let store = Store::open(&path)?;
+    let folder = store.create_folder("Existing project")?;
+    let chat = store.create_chat(Some(&folder.id))?;
+    let engine = Engine::new(
+        Arc::new(Mutex::new(store)),
+        Arc::new(MemorySecrets::default()),
+    );
+    assert_eq!(engine.bootstrap()?.chats[0].id, chat.id);
+
+    // A query against either table now fails, even if the result would have been discarded.
+    rusqlite::Connection::open(path)?.execute_batch(
+        "ALTER TABLE chat_models RENAME TO withheld_chat_models;
+         ALTER TABLE chats RENAME TO withheld_chats;",
+    )?;
+    let metadata = engine.course_bootstrap()?;
+    assert_eq!(metadata.folders[0].id, folder.id);
+    assert!(
+        metadata
+            .providers
+            .iter()
+            .any(|p| p.spec.id == "ollama-local")
+    );
+    let wire = serde_json::to_value(metadata)?;
+    assert!(wire.get("chats").is_none() && wire.get("chatModels").is_none());
+    Ok(())
+}
+
+#[test]
 fn bootstrap_never_decrypts_credentials_or_requests_keychain_authorization() {
     struct MetadataOnly;
     impl melly_core::credentials::SecretStore for MetadataOnly {

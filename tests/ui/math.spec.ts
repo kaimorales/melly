@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function showMath(page: Page, content: string) {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.evaluate(async (markdown) => {
     const { mockBackend } = await import('/src/mock-backend.ts');
     const invoke = mockBackend.invoke.bind(mockBackend);
@@ -98,7 +98,7 @@ test('bounds oversized equations and recovers when the math worker cannot start'
 });
 
 test('streams equations and preserves responsive Stop', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('textbox', { name: 'Message' }).fill('Demonstrate LaTeX in a longer answer');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(page.locator('.math-expression .katex').first()).toBeVisible();

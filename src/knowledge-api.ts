@@ -20,7 +20,9 @@ export interface Assessment {
   reason: string;
 }
 export interface AssessmentUpdate { revision?: string; outcome?: Outcome; reason?: string; proposal?: { outcome: Outcome; reason: string } }
-export interface Evidence extends Assessment {
+export interface Evidence extends Omit<Assessment, 'source'> {
+  challenge?: string | null;
+  source?: StudySource | null;
   at: number;
   revision: string | null;
   proposal: { outcome: Outcome; reason: string } | null;

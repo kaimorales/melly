@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({page}) => {
-  await page.route('**/src/main.tsx*', route => route.fulfill({contentType:'application/javascript',body:
+  await page.route('**/tests/ui/fixtures/historical-entry.tsx*', route => route.fulfill({contentType:'application/javascript',body:
     "import '/tests/ui/fixtures/source-reader.tsx';"}));
   await page.route('**/src/backend.ts*', route => route.fulfill({contentType:'application/javascript',body:`
     import {readerPreview} from '/src/reader-preview.ts';
@@ -20,7 +20,7 @@ test.beforeEach(async ({page}) => {
       return readerPreview(command,args);
     }};
   `}));
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
 });
 
 test('selects real PDF page text and reopens its page from an action',async ({page}) => {

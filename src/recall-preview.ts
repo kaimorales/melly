@@ -13,7 +13,7 @@ export function previewRecall<T>(command: string, args: Record<string, unknown>,
   if (command === 'study_save_note' && args.afterAttempt) {
     const input = args.input as NoteInput;
     const attempt = previewAttempt(String(args.projectId),String(args.afterAttempt));
-    if (!attempt || attempt.question !== input.question || input.source?.id !== attempt.source.id) throw new Error('This question differs from the saved attempt.');
+    if (!attempt || attempt.question !== input.question || input.source?.id !== attempt.source?.id) throw new Error('This question differs from the saved attempt.');
     const saved = studyPreview<T>(command,{...args,firstDue:attempt.at + 86_400_000},sources);
     knowledgePreview('knowledge_encounter',{projectId:args.projectId,name:attempt.concept,source:attempt.source,noteId:input.id});
     return saved;

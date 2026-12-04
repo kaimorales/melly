@@ -4,6 +4,56 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 
+// xcode-select is administrator-managed. The caller's DEVELOPER_DIR and PATH
+// must not turn an arbitrary directory into a sandbox-readable toolchain.
+#[cfg(target_os = "macos")]
+fn xcode_bundle(developer: &Path) -> Option<&Path> {
+    let bundle = developer.parent()?.parent()?;
+    let name = bundle.file_name()?.to_str()?;
+    if bundle.parent()? == Path::new("/Applications")
+        && name.starts_with("Xcode")
+        && name.ends_with(".app")
+        && developer.strip_prefix(bundle).ok()? == Path::new("Contents/Developer")
+    {
+        Some(bundle)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn selected_xcode_developer() -> Option<PathBuf> {
+    use std::process::{Command, Stdio};
+    let selected = Command::new("/usr/bin/xcode-select")
+        .env_clear()
+        .arg("--print-path")
+        .output()
+        .ok()?;
+    if !selected.status.success() {
+        return None;
+    }
+    let path = Path::new(std::str::from_utf8(&selected.stdout).ok()?.trim())
+        .canonicalize()
+        .ok()?;
+    let bundle = xcode_bundle(&path)?;
+    let binary = bundle.join("Contents/MacOS/Xcode");
+    if binary.canonicalize().ok()? != binary {
+        return None;
+    }
+    let signed = Command::new("/usr/bin/codesign")
+        .env_clear()
+        .args([
+            "--verify",
+            "-R=anchor apple and identifier \"com.apple.dt.Xcode\"",
+        ])
+        .arg(&binary)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .ok()?;
+    signed.success().then_some(path)
+}
+
 pub(crate) struct Suite {
     identity: (u64, u64),
     runner: PathBuf,
@@ -235,13 +285,21 @@ impl Suite {
 (allow sysctl-read)
 (allow file-read-metadata)
 (allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.lsd.mapdb"))
-(allow file-read* (subpath "/System") (subpath "/usr/lib") (subpath "/usr/bin") (subpath "/bin") (literal "/") (literal "/private") (subpath "/Library/Developer/CommandLineTools") (subpath "/Applications/Xcode.app") (subpath "/opt/homebrew") (subpath "/usr/local/lib") (subpath (param "SCRATCH")) (literal (param "RUNNER")) (literal "/private/etc/localtime") (literal "/private/etc/ssl/openssl.cnf") (literal "/private/etc/ssl/cert.pem") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
-(allow process-exec (subpath "/usr/bin") (subpath "/bin") (subpath "/Library/Developer/CommandLineTools") (subpath "/Applications/Xcode.app") (subpath "/opt/homebrew") (subpath (param "SCRATCH")) (literal (param "RUNNER")))
+(allow file-read* (subpath "/System") (subpath "/usr/lib") (subpath "/usr/bin") (subpath "/bin") (literal "/") (literal "/private") (subpath "/Library/Developer/CommandLineTools") (subpath "/opt/homebrew") (subpath "/usr/local/lib") (subpath (param "SCRATCH")) (literal (param "RUNNER")) (literal "/private/etc/localtime") (literal "/private/etc/ssl/openssl.cnf") (literal "/private/etc/ssl/cert.pem") (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
+(allow process-exec (subpath "/usr/bin") (subpath "/bin") (subpath "/Library/Developer/CommandLineTools") (subpath "/opt/homebrew") (subpath (param "SCRATCH")) (literal (param "RUNNER")))
 (allow file-write* (subpath (param "SCRATCH")) (literal "/dev/null"))
 (deny network*)
 "#,
         );
         let mut command = tokio::process::Command::new("/usr/bin/sandbox-exec");
+        if let Some(developer) = selected_xcode_developer() {
+            let mut value = std::ffi::OsString::from("APPLE_DEVELOPER=");
+            value.push(developer);
+            command.arg("-D").arg(value);
+            policy.push_str(
+                "(allow file-read* process-exec (subpath (param \"APPLE_DEVELOPER\")))\n",
+            );
+        }
         for (key, value) in [("SCRATCH", scratch.as_path()), ("RUNNER", runner.as_path())] {
             let mut define = std::ffi::OsString::from(format!("{key}="));
             define.push(value);
@@ -427,6 +485,23 @@ async fn capture(mut read: impl tokio::io::AsyncRead + Unpin) -> std::io::Result
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+    #[test]
+    fn versioned_xcode_scope_is_only_the_selected_bundles_developer_directory() {
+        let installed = Path::new("/Applications/Xcode_26.6.app/Contents/Developer");
+        assert_eq!(
+            xcode_bundle(installed),
+            Some(Path::new("/Applications/Xcode_26.6.app"))
+        );
+        for invalid in [
+            "/Applications",
+            "/Applications/Xcode_26.6.app",
+            "/Applications/Other.app/Contents/Developer",
+            "/Applications/Xcode_26.6.app/Contents/Resources",
+            "/Users/learner/Xcode.app/Contents/Developer",
+        ] {
+            assert!(xcode_bundle(Path::new(invalid)).is_none());
+        }
+    }
     #[tokio::test]
     async fn python_checks_can_write_the_copy_but_not_the_project_or_network() -> Result<()> {
         let parent = tempfile::tempdir()?;

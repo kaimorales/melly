@@ -7,9 +7,11 @@ import { DataSettings } from './DataSettings';
 import { CompatibleConnectionDialog } from './CompatibleConnections';
 import { Icon, ProviderIcon } from './icons';
 import { discoverModels, invalidateModelCatalog, useModelCatalog } from './model-catalog';
-import type { Bootstrap, Connection, ProviderView, Settings } from './types';
+import type { CourseBootstrap, Connection, ProviderView, Settings } from './types';
 
 export const providerName = (provider: ProviderView) => provider.id === 'mock' ? 'Demo' : provider.id === 'custom' ? 'Custom' : provider.id === 'moonshot' ? 'Kimi / Moonshot' : provider.name;
+type SettingsData = CourseBootstrap & { searchConfigured?: boolean };
+
 export function routeLabel(provider: ProviderView) {
   if (provider.id.startsWith('compatible:')) return provider.billingRoute === 'On this Mac' ? 'Local' : 'API';
   if (provider.id === 'mock') return 'Mock';
@@ -27,7 +29,7 @@ export function modelLabel(provider: ProviderView, model: string) {
   return model || providerName(provider);
 }
 
-function ProviderDialog({ initialId, data, theme, onClose, refresh }: { initialId: string; data: Bootstrap; theme: string; onClose: () => void; refresh: () => Promise<Bootstrap> }) {
+function ProviderDialog({ initialId, data, theme, onClose, refresh, courseMode = false }: { courseMode?:boolean; initialId: string; data: SettingsData; theme: string; onClose: () => void; refresh: () => Promise<SettingsData> }) {
   const [providerId, setProviderId] = useState(initialId);
   const provider = data.providers.find((entry) => entry.id === providerId)!;
   const qwen = providerId.startsWith('qwen');
@@ -89,7 +91,7 @@ function ProviderDialog({ initialId, data, theme, onClose, refresh }: { initialI
       {catalog.models.length > 0 && <div className="models-discovered" aria-label="Discovered models">{catalog.models.map((model) => <button key={model.id} onClick={() => setConnection({ ...connection, modelId: model.id })}>{model.name || model.id}</button>)}</div>}
       {providerId !== 'chatgpt' && providerId !== 'ollama-local' && <ApiKeyField key={`${providerId}-${provider.configured && connection.baseUrl === provider.connection.baseUrl}`} ref={keyField} providerId={providerId} theme={theme} configured={provider.configured && connection.baseUrl === provider.connection.baseUrl} onError={setError} />}
       </>}
-      {provider.configured && <ProviderUsage key={`${providerId}-${provider.connection.baseUrl}-${connection.modelId}`} providerId={providerId} modelId={connection.modelId} />}
+      {!courseMode && provider.configured && <ProviderUsage key={`${providerId}-${provider.connection.baseUrl}-${connection.modelId}`} providerId={providerId} modelId={connection.modelId} />}
       {error && <div className="dialog-error" role="alert">{error}</div>}
       {notice && <p role="status" style={{ marginTop: 14 }}>{notice}</p>}
       <div className="dialog-actions spread">
@@ -100,7 +102,7 @@ function ProviderDialog({ initialId, data, theme, onClose, refresh }: { initialI
   </Dialog>;
 }
 
-export function SettingsView({ data, theme, onSettings, refresh, onSeed, report, onPacks }: { onPacks: () => void; data: Bootstrap; theme: string; onSettings: (settings: Settings) => Promise<void>; refresh: () => Promise<Bootstrap>; onSeed: () => Promise<void>; report: (message: string) => void }) {
+export function SettingsView({ data, theme, onSettings, refresh, onSeed, report, onPacks, courseMode = false }: { courseMode?: boolean; onPacks?: () => void; data: SettingsData; theme: string; onSettings: (settings: Settings) => Promise<void>; refresh: () => Promise<SettingsData>; onSeed?: () => Promise<void>; report: (message: string) => void }) {
   const [providerId, setProviderId] = useState<string | null>(null);
   const [connectionId, setConnectionId] = useState<string | null>(null);
   const compatible = data.compatibleConnections || [];
@@ -173,7 +175,7 @@ export function SettingsView({ data, theme, onSettings, refresh, onSeed, report,
       <div className="settings-row"><span className="settings-row-label">Text size</span><div className="theme-options" role="group" aria-label="Text size">{[14, 16, 18].map((value) => <button key={value} aria-pressed={data.settings.fontSize === value} onClick={() => update({ fontSize: value })}>{value}</button>)}</div></div>
       <div className="settings-row"><span className="settings-row-label">Reduce motion</span><button role="switch" className="switch" aria-label="Reduce motion" aria-checked={data.settings.reduceMotion} onClick={() => update({ reduceMotion: !data.settings.reduceMotion })}><span /></button></div>
     </div></section>
-    <section className="settings-section" aria-labelledby="conversation-title"><h2 id="conversation-title">Conversation</h2><div className="settings-group">
+    {!courseMode && <><section className="settings-section" aria-labelledby="conversation-title"><h2 id="conversation-title">Conversation</h2><div className="settings-group">
       <div className="settings-row"><span className="settings-row-label">Send message</span><div className="theme-options" role="group" aria-label="Send message shortcut"><button aria-pressed={data.settings.sendBehavior === 'enter'} onClick={() => update({ sendBehavior: 'enter' })}>Enter</button><button aria-pressed={data.settings.sendBehavior === 'cmd-enter'} onClick={() => update({ sendBehavior: 'cmd-enter' })}>⌘ Enter</button></div></div>
       <div className="settings-row"><label className="settings-row-label" htmlFor="system-prompt">System prompt</label></div>
       <textarea id="system-prompt" className="settings-textarea" value={prompt} onChange={(event) => { setPrompt(event.target.value); setPromptSaved(false); }} />
@@ -184,7 +186,8 @@ export function SettingsView({ data, theme, onSettings, refresh, onSeed, report,
       <div className="settings-group"><div className="settings-row"><div><div className="settings-row-label">Wikipedia packs</div>
         <div className="settings-row-description">Download articles or import a Kiwix archive.</div></div><button className="button" onClick={onPacks}>Manage packs</button></div></div>
     </section>
+    </>}
     <DataSettings refresh={refresh} report={report} />
-    {!nativeApp && <section className="settings-section" aria-labelledby="demo-title"><h2 id="demo-title">Try Melly</h2><div className="settings-group"><div className="settings-row"><div><div className="settings-row-label">Example conversations</div><div className="settings-row-description">Synthetic chats, folder references and citations</div></div><button className="button" onClick={() => { void onSeed().catch((reason) => report(String(reason))); }}>Try an example</button></div></div></section>}
-  </div>{providerId && <ProviderDialog key={providerId} initialId={providerId} data={data} theme={theme} onClose={closeProvider} refresh={refresh} />}</div>;
+    {!courseMode && !nativeApp && onSeed && <section className="settings-section" aria-labelledby="demo-title"><h2 id="demo-title">Try Melly</h2><div className="settings-group"><div className="settings-row"><div><div className="settings-row-label">Example conversations</div><div className="settings-row-description">Synthetic chats, folder references and citations</div></div><button className="button" onClick={() => { void onSeed().catch((reason) => report(String(reason))); }}>Try an example</button></div></div></section>}
+  </div>{providerId && <ProviderDialog courseMode={courseMode} key={providerId} initialId={providerId} data={data} theme={theme} onClose={closeProvider} refresh={refresh} />}</div>;
 }

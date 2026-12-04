@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('write before opening a source, recall from an explanation, then connect a file', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button', {name:'Try an example'}).click();
   await page.getByRole('button', {name:'Project options for Astronomy'}).click();
   await page.getByRole('menuitem', {name:'Open library'}).click();
@@ -35,7 +35,7 @@ test('write before opening a source, recall from an explanation, then connect a 
 });
 
 test('find a PDF annotation without selecting text, open its note, and return to the quoted page', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button', {name:'Try an example'}).click();
   await page.getByRole('button', {name:'Project options for Astronomy'}).click();
   await page.getByRole('menuitem', {name:'Open library'}).click();

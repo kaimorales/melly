@@ -25,7 +25,7 @@ test('undo stays inline, keeps conflicts visible, and restores a saved result', 
       };`
     });
   });
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Undo changes…',exact:true}).click();
   const review = page.getByRole('region',{name:'Undo file changes'});
   await expect(review.getByText('src/example.py')).toBeVisible();

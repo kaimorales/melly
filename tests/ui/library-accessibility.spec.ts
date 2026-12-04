@@ -9,7 +9,7 @@ async function mainLibrary(page: Page) {
 }
 
 test('keyboard source selection preserves an unsent question and restores focus', async ({page}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   const composer = page.getByRole('textbox', {name:'Message'});
   await composer.fill('Draft only. Which passage explains rotation?');
   const trigger = page.getByRole('button', {name:'Learning sources', exact:true});
@@ -37,7 +37,7 @@ test('narrow offline library can search an installed pack and attach a note to t
     unexpected.push(route.request().url()); return route.abort();
   });
   await page.setViewportSize({width:390,height:760});
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Try an example'}).click();
   await mainLibrary(page);
   await page.getByRole('combobox',{name:'Library project'}).selectOption('');
@@ -78,7 +78,7 @@ test('narrow offline library can search an installed pack and attach a note to t
 });
 
 test('late project results stay out of the new project and idle reading stays offline', async ({page}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Try an example'}).click();
   await page.evaluate(async () => {
     const {mockBackend} = await import('/src/mock-backend.ts');
@@ -115,7 +115,7 @@ test('late project results stay out of the new project and idle reading stays of
 });
 
 test('returning from a draft excerpt focuses its original button and leaves the question intact', async ({page}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Try an example'}).click();
   await mainLibrary(page);
   await page.getByRole('combobox',{name:'Library project'}).selectOption({label:'Astronomy'});

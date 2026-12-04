@@ -14,7 +14,7 @@ fn assessment(variant: &str) -> Assessment {
     Assessment {
         id: uuid::Uuid::new_v4().to_string(),
         concept: "Weighted sum".into(),
-        source: wiki(),
+        source: Some(wiki()),
         question: "What is the weighted result?".into(),
         criterion: "Scale each value before adding.".into(),
         first_answer: "Four".into(),
@@ -86,6 +86,7 @@ fn independent_delayed_transfer_is_reversible_and_scoped() -> Result<()> {
     db.record_at(&p, &transfer, 86_400_103)?;
     assert_eq!(state()?, LearningState::Retained);
     let correction = AssessmentUpdate {
+        challenge: None,
         revision: Some("Actually, five".into()),
         outcome: Some(Outcome::Incorrect),
         reason: Some("I added the quantities before scaling them.".into()),
@@ -128,6 +129,7 @@ fn proposals_corrections_goals_and_original_sources_roundtrip() -> Result<()> {
         &p,
         &a.id,
         &AssessmentUpdate {
+            challenge: None,
             revision: None,
             outcome: None,
             reason: None,
@@ -160,7 +162,7 @@ fn proposals_corrections_goals_and_original_sources_roundtrip() -> Result<()> {
     target.restore_backup(backup)?;
     let project = target.folders()?[0].id.clone();
     let d = target.knowledge_detail(&project, "Weighted sum")?;
-    assert_eq!(d.evidence[0].input.source, wiki());
+    assert_eq!(d.evidence[0].input.source, Some(wiki()));
     assert_eq!(d.notes.len(), 1);
     assert_ne!(d.notes[0].id, n.id);
     assert_ne!(d.evidence[0].input.id, a.id);
@@ -259,7 +261,7 @@ fn an_attempted_exercise_is_due_tomorrow_and_retries_keep_its_date() -> Result<(
     db.record_at(&p, &a, at)?;
     let mut n = NoteInput {
         id: uuid::Uuid::new_v4().to_string(),
-        source: Some(a.source.clone()),
+        source: a.source.clone(),
         body: "My explanation".into(),
         question: a.question.clone(),
         expected_version: None,
@@ -305,6 +307,7 @@ fn pages_keep_equal_timestamp_attempts_and_self_corrections_report_explicit_gaps
     ids.reverse();
     assert_eq!(seen, ids);
     let correction = |outcome| AssessmentUpdate {
+        challenge: None,
         revision: None,
         proposal: None,
         outcome: Some(outcome),
@@ -386,7 +389,7 @@ fn archived_learning_evidence_restores_scoped_files_and_external_snapshots_on_re
     db.study_save_note(&p, &saved)?;
     db.study_link(&p, &saved.id, &passage(&managed))?;
     let mut work = assessment("lecture");
-    work.source = passage(&linked_file);
+    work.source = Some(passage(&linked_file));
     db.knowledge_record(&p, &work)?;
     db.knowledge_encounter(&p, &work.concept, Some(&passage(&managed)), Some(&saved.id))?;
     db.set_project_archived(&p, true)?;
@@ -410,7 +413,7 @@ fn archived_learning_evidence_restores_scoped_files_and_external_snapshots_on_re
     let record = target.knowledge_detail(&new_project, &work.concept)?;
     let note = target.study_note(&new_project, &record.notes[0].id)?;
     let original = note.source.unwrap();
-    assert_eq!(record.evidence[0].input.source, original);
+    assert_eq!(record.evidence[0].input.source.as_ref(), Some(&original));
     assert!(record.sources.contains(&original));
     assert_ne!(original.id, linked_file.id);
     assert!(target.project_file(&original.id).is_err());

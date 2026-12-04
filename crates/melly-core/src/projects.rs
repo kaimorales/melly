@@ -80,6 +80,7 @@ impl Store {
             CREATE TRIGGER IF NOT EXISTS project_chunks_ai AFTER INSERT ON project_chunks BEGIN INSERT INTO project_chunks_fts(rowid,content) VALUES(new.rowid,new.content); END;
             CREATE TRIGGER IF NOT EXISTS project_chunks_ad AFTER DELETE ON project_chunks BEGIN INSERT INTO project_chunks_fts(project_chunks_fts,rowid,content) VALUES('delete',old.rowid,old.content); END;",
         )?;
+        self.conn.execute_batch(crate::course_materials::SCHEMA)?;
         Ok(())
     }
     pub fn folder(&self, id: &str) -> Result<Folder> {

@@ -25,7 +25,7 @@ test('unsent drafts stay with their chat, survive reload, and remain after a fai
       };`
     });
   });
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('First unsent message');
   await page.getByRole('button', { name: 'Second draft', exact: true }).click();

@@ -1,0 +1,118 @@
+.course-materials,
+.course-outline {
+  color: var(--ink);
+  min-width: 0;
+}
+.course-material-heading,
+.course-source-bar,
+.course-material-actions,
+.course-source-pages,
+.course-source-row,
+.course-outline-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.course-material-heading,
+.course-source-bar {
+  justify-content: space-between;
+}
+.course-material-heading h3 {
+  font-size: 1rem;
+  margin: 0;
+  font-weight: 600;
+}
+.course-materials p,
+.course-outline p,
+.course-import-result {
+  line-height: 1.5;
+}
+.course-material-list,
+.course-outline-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.course-material-list li,
+.course-outline-list li {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.course-source-row .course-source-name,
+.course-outline-list li > span:first-child,
+.course-outline-list li > input {
+  flex: 1;
+  min-width: 100px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.course-material-list small {
+  display: block;
+  color: var(--secondary);
+  line-height: 1.5;
+  margin-top: 5px;
+}
+.course-material-list select,
+.course-outline-list input {
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid var(--control-border);
+  padding: 5px 8px;
+  border-radius: 6px;
+  font: inherit;
+}
+.course-source-dialog {
+  width: min(720px, 92vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+}
+.course-source-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  line-height: 1.6;
+}
+.course-source-body img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.course-source-body p,
+.course-source-quote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.course-source-quote {
+  margin: 10px 0;
+  padding: 4px 12px;
+  border-left: 2px solid var(--control-border);
+  font-size: 0.93em;
+  overflow: auto;
+  max-height: 20vh;
+}
+.course-source-bar {
+  padding: 6px 0;
+}
+.course-import-result {
+  font-size: 0.9em;
+}
+.course-citation {
+  font-size: 0.85em;
+}
+.course-syllabus-guidance {
+  border-inline-start: 2px solid var(--rule);
+  padding-inline-start: 12px;
+  margin: 14px 0;
+}
+.course-syllabus-guidance > div + div {
+  margin-top: 12px;
+}
+.course-syllabus-guidance strong {
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.course-syllabus-guidance p {
+  margin: 4px 0 6px;
+}

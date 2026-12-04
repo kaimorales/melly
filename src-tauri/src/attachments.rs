@@ -54,9 +54,16 @@ pub async fn remove_muse_attachment(s: State<'_, AppState>, id: String) -> Reply
 }
 
 pub(crate) async fn pick_path(app: &tauri::AppHandle, directory: bool) -> Reply<Option<PathBuf>> {
+    Ok(pick_paths(app, directory, false).await?.into_iter().next())
+}
+pub(crate) async fn pick_paths(
+    app: &tauri::AppHandle,
+    directory: bool,
+    multiple: bool,
+) -> Reply<Vec<PathBuf>> {
     let (send, receive) = tokio::sync::oneshot::channel();
     let handle = app.clone();
-    app.run_on_main_thread(move || begin_picker(&handle, directory, None, send))
+    app.run_on_main_thread(move || begin_picker(&handle, directory, multiple, None, send))
         .map_err(|_| "Could not open the file picker")?;
     receive.await.map_err(|_| "File picker closed")?
 }
@@ -65,17 +72,22 @@ pub(crate) async fn save_path(app: &tauri::AppHandle, name: &str) -> Reply<Optio
     let (send, receive) = tokio::sync::oneshot::channel();
     let handle = app.clone();
     let name = name.to_owned();
-    app.run_on_main_thread(move || begin_picker(&handle, false, Some(name), send))
+    app.run_on_main_thread(move || begin_picker(&handle, false, false, Some(name), send))
         .map_err(|_| "Could not open save dialog")?;
-    receive.await.map_err(|_| "Save dialog closed")?
+    Ok(receive
+        .await
+        .map_err(|_| "Save dialog closed")??
+        .into_iter()
+        .next())
 }
 
 #[cfg(target_os = "macos")]
 fn begin_picker(
     app: &tauri::AppHandle,
     directory: bool,
+    multiple: bool,
     save_name: Option<String>,
-    send: tokio::sync::oneshot::Sender<Reply<Option<PathBuf>>>,
+    send: tokio::sync::oneshot::Sender<Reply<Vec<PathBuf>>>,
 ) {
     use cocoa::{
         base::{BOOL, NO, YES, id, nil},
@@ -112,7 +124,8 @@ fn begin_picker(
             let files: BOOL = if directory { NO } else { YES };
             let _: () = msg_send![panel, setCanChooseDirectories: directories];
             let _: () = msg_send![panel, setCanChooseFiles: files];
-            let _: () = msg_send![panel, setAllowsMultipleSelection: NO];
+            let multi: BOOL = if multiple { YES } else { NO };
+            let _: () = msg_send![panel, setAllowsMultipleSelection: multi];
             let _: () = msg_send![panel, setResolvesAliases: NO];
             // File validation belongs to the bounded Rust importer. Clear any
             // remembered panel type restriction before showing a new selection.
@@ -129,16 +142,29 @@ fn begin_picker(
         }
         let sender = RefCell::new(Some(send));
         let completion = block::ConcreteBlock::new(move |answer: isize| {
-            let mut selected = None;
+            let mut selected = Vec::new();
             if answer == 1 {
-                let url: id = msg_send![panel, URL];
-                let file: bool = msg_send![url, isFileURL];
-                if file {
-                    let path: *const std::ffi::c_char = msg_send![url, fileSystemRepresentation];
-                    if !path.is_null() {
-                        selected = Some(PathBuf::from(std::ffi::OsStr::from_bytes(
-                            CStr::from_ptr(path).to_bytes(),
-                        )));
+                let urls: id = if multiple {
+                    msg_send![panel, URLs]
+                } else {
+                    nil
+                };
+                let count: usize = if multiple { msg_send![urls, count] } else { 1 };
+                for index in 0..count.min(33) {
+                    let url: id = if multiple {
+                        msg_send![urls,objectAtIndex:index]
+                    } else {
+                        msg_send![panel, URL]
+                    };
+                    let file: bool = msg_send![url, isFileURL];
+                    if file {
+                        let path: *const std::ffi::c_char =
+                            msg_send![url, fileSystemRepresentation];
+                        if !path.is_null() {
+                            selected.push(PathBuf::from(std::ffi::OsStr::from_bytes(
+                                CStr::from_ptr(path).to_bytes(),
+                            )));
+                        }
                     }
                 }
             }
@@ -160,8 +186,9 @@ fn begin_picker(
 fn begin_picker(
     _: &tauri::AppHandle,
     _: bool,
+    _: bool,
     _: Option<String>,
-    send: tokio::sync::oneshot::Sender<Reply<Option<PathBuf>>>,
+    send: tokio::sync::oneshot::Sender<Reply<Vec<PathBuf>>>,
 ) {
     let _ = send.send(Err("Native file selection requires macOS".into()));
 }

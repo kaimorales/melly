@@ -86,6 +86,68 @@ fn context_size(details: &Value) -> Result<usize> {
 fn response_budget(context: usize) -> usize {
     (context / 4).min(2048)
 }
+
+// Reserve extra room for template tokens, punctuation and non-ASCII text. This is a
+// preflight estimate only; Ollama's tokenizer and disabled truncation make the final decision.
+fn estimate_tokens(text: &str) -> usize {
+    let mut letters = 0usize;
+    let mut cost = 0usize;
+    for byte in text.bytes() {
+        if byte.is_ascii_alphabetic() {
+            letters += 1;
+        } else {
+            cost += letters.div_ceil(2) + 1;
+            letters = 0;
+        }
+    }
+    cost + letters.div_ceil(2)
+}
+pub(crate) fn tutor_prompt_fits(system: &str, input: &str, context: usize, reply: usize) -> bool {
+    estimate_tokens(system) + estimate_tokens(input) + 256 + reply.min(response_budget(context))
+        <= context
+}
+
+#[derive(Debug)]
+pub(crate) struct TutorContextExceeded;
+impl std::fmt::Display for TutorContextExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The complete tutor request exceeds this local model’s context window.")
+    }
+}
+impl std::error::Error for TutorContextExceeded {}
+
+fn context_refusal(message: &str) -> bool {
+    message.starts_with("the prompt is longer than the context length")
+        || message == "the input length exceeds the context length"
+}
+
+// Examine only a bounded, credential-free loopback rejection. No response text leaves
+// this branch. Other failures remain errors and can be retried against the same answer.
+async fn send_tutor(
+    request: reqwest::RequestBuilder,
+    cancel: &CancellationToken,
+) -> Result<reqwest::Response> {
+    let mut response = super::transport::send_request(request, "Ollama Local", cancel).await?;
+    if response.status() == reqwest::StatusCode::BAD_REQUEST {
+        let mut bytes = vec![];
+        loop {
+            let chunk = tokio::select! { biased; _ = cancel.cancelled() => bail!("Request cancelled"), chunk = response.chunk() => chunk.map_err(|_| anyhow::anyhow!("Ollama Local response interrupted"))? };
+            let Some(chunk) = chunk else { break };
+            if bytes.len() + chunk.len() > 2048 {
+                break;
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|v| v["error"].as_str().map(context_refusal))
+            == Some(true)
+        {
+            return Err(TutorContextExceeded.into());
+        }
+    }
+    super::transport::check_status(response, "Ollama Local", cancel)
+}
 fn history(request: &ProviderRequest, context: usize) -> Result<Vec<Value>> {
     // A byte-based upper bound reserves generation/template space without relying on a foreign tokenizer.
     let mut budget =
@@ -122,6 +184,26 @@ pub async fn stream(
     sink: ProviderSink,
     cancel: CancellationToken,
     context_limit: Option<usize>,
+    tutor_json_tokens: Option<usize>,
+) -> Result<()> {
+    stream_at(
+        BASE,
+        request,
+        sink,
+        cancel,
+        context_limit,
+        tutor_json_tokens,
+    )
+    .await
+}
+
+async fn stream_at(
+    base: &str,
+    request: ProviderRequest,
+    sink: ProviderSink,
+    cancel: CancellationToken,
+    context_limit: Option<usize>,
+    tutor_json_tokens: Option<usize>,
 ) -> Result<()> {
     ensure!(
         request.tools.is_empty() && !request.web_search,
@@ -134,7 +216,7 @@ pub async fn stream(
     );
     let response = send(
         client()?
-            .post(format!("{BASE}/api/show"))
+            .post(format!("{base}/api/show"))
             .json(&json!({"model":request.connection.model_id})),
         &cancel,
     )
@@ -143,15 +225,47 @@ pub async fn stream(
     let capacity = context_size(&details)?;
     sink(ProviderEvent::ContextCapacity(capacity));
     let context = context_limit.map_or(capacity, |limit| limit.min(capacity));
-    let messages = history(&request, context)?;
-    let body = json!({"model":request.connection.model_id,"messages":messages,"stream":true,"options":{"num_ctx":context,"num_predict":response_budget(context)}});
-    let response = send(
-        client()?.post(format!("{BASE}/api/chat")).json(&body),
-        &cancel,
-    )
-    .await?;
+    let mut body = json!({"model":request.connection.model_id,"stream":true,"options":{"num_ctx":context,"num_predict":response_budget(context)}});
+    if let Some(reply) = tutor_json_tokens {
+        let [input] = request.messages.as_slice() else {
+            bail!("Expected one bounded tutor task")
+        };
+        ensure!(input.role == "user", "Expected one learner task");
+        ensure!(
+            tutor_prompt_fits(&request.system_prompt, &input.content, context, reply),
+            TutorContextExceeded
+        );
+        body["messages"] = json!([{"role":"system","content":request.system_prompt},{"role":"user","content":input.content}]);
+        body["options"]["num_predict"] = json!(reply.min(response_budget(context)));
+        body["format"] = json!("json");
+        body["truncate"] = json!(false);
+        body["shift"] = json!(false);
+        if let Some(values) = details["thinking"]["values"].as_array() {
+            if values.contains(&json!(false)) {
+                body["think"] = json!(false);
+            } else if values.contains(&json!("low")) {
+                body["think"] = json!("low");
+            }
+        } else if details["capabilities"]
+            .as_array()
+            .is_some_and(|c| c.contains(&json!("thinking")))
+        {
+            body["think"] = json!(false);
+        }
+    } else {
+        body["messages"] = json!(history(&request, context)?);
+    }
+    let chat = client()?.post(format!("{base}/api/chat")).json(&body);
+    let response = if tutor_json_tokens.is_some() {
+        send_tutor(chat, &cancel).await?
+    } else {
+        send(chat, &cancel).await?
+    };
     let mut stream = response.bytes_stream();
-    let mut decoder = Decoder::default();
+    let mut decoder = Decoder {
+        tutor: tutor_json_tokens.is_some(),
+        ..Default::default()
+    };
     loop {
         let next = tokio::select! { biased; _ = cancel.cancelled() => bail!("Request cancelled"), next = stream.next() => next };
         match next {
@@ -172,6 +286,7 @@ pub async fn stream(
 }
 #[derive(Default)]
 struct Decoder {
+    tutor: bool,
     pending: Vec<u8>,
     output_bytes: usize,
 }
@@ -199,6 +314,9 @@ impl Decoder {
         }
         let value: Value =
             serde_json::from_slice(&line).context("Ollama Local returned an invalid stream")?;
+        if self.tutor && value["error"].as_str().is_some_and(context_refusal) {
+            return Err(TutorContextExceeded.into());
+        }
         ensure!(
             value.get("error").is_none(),
             "Ollama Local could not generate this reply. Check the model in Ollama."
@@ -244,6 +362,10 @@ impl Decoder {
         Ok(false)
     }
 }
+#[cfg(test)]
+#[path = "local_tutor_tests.rs"]
+mod tutor_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

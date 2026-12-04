@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('a fresh Library shows its activities and creates a project in place for the chosen action', async ({page}) => {
   await page.setViewportSize({width:390,height:760});
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   const draft = page.getByRole('textbox',{name:'Message'});
   await draft.fill('Keep this unfinished thought.');
   await page.getByRole('button',{name:'Open learning library'}).click();
@@ -30,7 +30,7 @@ test('a fresh Library shows its activities and creates a project in place for th
 });
 
 test('choosing an existing project opens its papers and Back returns to the file list', async ({page}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Try an example'}).click();
   await page.getByRole('button',{name:'Library',exact:true}).click();
   await page.getByLabel('Library project').selectOption('');
@@ -47,7 +47,7 @@ test('choosing an existing project opens its papers and Back returns to the file
 });
 
 test('the first project can be created for papers with its suggested name', async ({page}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Open learning library'}).click();
   await page.getByRole('button',{name:'Papers and files'}).click();
   const name = page.getByRole('textbox',{name:'Project name'});
@@ -61,7 +61,7 @@ test('the first project can be created for papers with its suggested name', asyn
 });
 
 test('a Library search with local matches can find packs for the same topic', async ({page}) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Try an example'}).click();
   await page.getByRole('button',{name:'Project options for Astronomy'}).click();
   await page.getByRole('menuitem',{name:'Open library'}).click();

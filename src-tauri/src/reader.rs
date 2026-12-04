@@ -146,12 +146,14 @@ fn load(store: &Arc<Mutex<Store>>, project: &str, file: &str) -> Result<Snapshot
     let bytes = read.read()?;
     let format = if file.name.to_ascii_lowercase().ends_with(".pdf") {
         "pdf"
+    } else if file.name.to_ascii_lowercase().ends_with(".pptx") {
+        "slides"
     } else if crate::ocr::is_image(&file.name) {
         "ocr"
     } else {
         "text"
     };
-    let passages = if passages.is_empty() {
+    let passages = if passages.is_empty() && !matches!(format, "pdf" | "slides" | "ocr") {
         crate::pdf::extract(&file.name, &bytes).map_err(anyhow::Error::msg)?
     } else {
         passages
@@ -197,8 +199,8 @@ impl Snapshot {
     }
     fn position(&self, location: &Location) -> Option<u32> {
         match location {
-            Location::Page(n) if self.format == "pdf" => Some(*n),
-            Location::Lines(start, _) if self.format != "pdf" => self
+            Location::Page(n) if matches!(self.format, "pdf" | "slides") => Some(*n),
+            Location::Lines(start, _) if !matches!(self.format, "pdf" | "slides") => self
                 .passages
                 .iter()
                 .enumerate()
@@ -209,7 +211,7 @@ impl Snapshot {
     }
 
     fn relocate(&self, quote: &str) -> Option<(u32, String)> {
-        if self.format == "pdf" {
+        if matches!(self.format, "pdf" | "slides") {
             let mut page_match = None;
             let mut pages = std::collections::BTreeMap::<u32, String>::new();
             for p in &self.passages {
@@ -260,7 +262,7 @@ impl Snapshot {
     }
     fn scoped_text(&self, location: &Location) -> Result<String> {
         match location {
-            Location::Page(n) if self.format == "pdf" => Ok(self
+            Location::Page(n) if matches!(self.format, "pdf" | "slides") => Ok(self
                 .passages
                 .iter()
                 .filter(|p| p.page == Some(*n))
@@ -453,6 +455,15 @@ pub async fn reader_file_page(
         let (count, image) = if doc.format == "pdf" {
             let (count, image) = pdf::render(&doc.bytes, page)?;
             (count, Some(image))
+        } else if doc.format == "slides" {
+            (
+                doc.passages
+                    .iter()
+                    .filter_map(|p| p.page)
+                    .max()
+                    .unwrap_or(1),
+                None,
+            )
         } else {
             (
                 doc.passages.len().div_ceil(CHUNKS_PER_SCREEN).max(1) as u32,

@@ -20,7 +20,7 @@ for (const colorScheme of ['light','dark'] as const) {
         };
       ` });
     });
-    await page.goto('/');
+    await page.goto('/tests/ui/legacy.html');
     const hideSidebar=page.getByRole('button',{name:'Hide sidebar'});
     if(await hideSidebar.isVisible())await hideSidebar.click();
     await expect(page.getByText('Changes kept',{exact:true})).toBeVisible();

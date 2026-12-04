@@ -1,4 +1,6 @@
 //! Coordinates turns and dispatches tools within a Rust-enforced scope.
+#[path = "course_tutor.rs"]
+pub mod course_tutor;
 use crate::{auth, credentials::SecretStore, models::*, providers, storage::Store};
 use anyhow::{Context, Result, bail, ensure};
 use async_trait::async_trait;
@@ -43,6 +45,18 @@ pub trait Transport: Send + Sync {
     ) -> Result<()> {
         self.stream(request, credential, sink, cancel).await
     }
+    async fn stream_tutor_json(
+        &self,
+        request: ProviderRequest,
+        credential: Option<String>,
+        sink: ProviderSink,
+        cancel: CancellationToken,
+        context: usize,
+        _reply_tokens: usize,
+    ) -> Result<()> {
+        self.stream_with_context(request, credential, sink, cancel, Some(context))
+            .await
+    }
     async fn web_search(
         &self,
         query: &str,
@@ -70,7 +84,26 @@ impl Transport for CloudTransport {
         cancel: CancellationToken,
         context: Option<usize>,
     ) -> Result<()> {
-        providers::stream_with_context(request, credential, sink, cancel, context).await
+        providers::stream_with_context(request, credential, sink, cancel, context, None).await
+    }
+    async fn stream_tutor_json(
+        &self,
+        request: ProviderRequest,
+        credential: Option<String>,
+        sink: ProviderSink,
+        cancel: CancellationToken,
+        context: usize,
+        reply_tokens: usize,
+    ) -> Result<()> {
+        providers::stream_with_context(
+            request,
+            credential,
+            sink,
+            cancel,
+            Some(context),
+            Some(reply_tokens),
+        )
+        .await
     }
     async fn web_search(&self, q: &str, key: &str, c: CancellationToken) -> Result<Vec<Source>> {
         providers::web_search(q, key, c).await
@@ -248,7 +281,7 @@ impl Engine {
         store.ensure_active_project(folder_id)?;
         for chat_id in active.keys() {
             ensure!(
-                store.chat(chat_id)?.folder_id.as_deref() != Some(folder_id),
+                !course_tutor::active_in_project(&store, chat_id, folder_id)?,
                 "Stop replies in this project first"
             );
         }
@@ -259,7 +292,7 @@ impl Engine {
         let store = self.store.lock().unwrap();
         for chat_id in active.keys() {
             ensure!(
-                store.chat(chat_id)?.folder_id.as_deref() != Some(folder_id),
+                !course_tutor::active_in_project(&store, chat_id, folder_id)?,
                 "Stop replies in this project first"
             );
         }
@@ -270,7 +303,7 @@ impl Engine {
         let store = self.store.lock().unwrap();
         for chat_id in active.keys() {
             ensure!(
-                store.chat(chat_id)?.folder_id.as_deref() != Some(folder_id),
+                !course_tutor::active_in_project(&store, chat_id, folder_id)?,
                 "Stop replies in this project first"
             );
         }
@@ -349,14 +382,32 @@ impl Engine {
         Ok(connection)
     }
     pub fn bootstrap(&self) -> Result<Bootstrap> {
-        let (folders, chats, mut settings, compatible_connections, chat_models) = {
+        let (metadata, (chats, chat_models)) =
+            self.bootstrap_metadata(|store| Ok((store.chats()?, store.chat_models()?)))?;
+        Ok(Bootstrap {
+            folders: metadata.folders,
+            chats,
+            settings: metadata.settings,
+            providers: metadata.providers,
+            search_configured: self.vault.contains(SEARCH_KEY_ID).unwrap_or(false),
+            compatible_connections: metadata.compatible_connections,
+            chat_models,
+        })
+    }
+    pub fn course_bootstrap(&self) -> Result<CourseBootstrap> {
+        Ok(self.bootstrap_metadata(|_| Ok(()))?.0)
+    }
+    fn bootstrap_metadata<T>(
+        &self,
+        read_workspace: impl FnOnce(&Store) -> Result<T>,
+    ) -> Result<(CourseBootstrap, T)> {
+        let (folders, mut settings, compatible_connections, workspace) = {
             let s = self.store.lock().unwrap();
             (
                 s.folders()?,
-                s.chats()?,
                 s.settings()?,
                 s.compatible_connections()?,
-                s.chat_models()?,
+                read_workspace(&s)?,
             )
         };
         // A saved subscription choice cannot authorize the metered API.
@@ -416,15 +467,13 @@ impl Engine {
                 .into(),
             });
         }
-        Ok(Bootstrap {
+        let metadata = CourseBootstrap {
             folders,
-            chats,
             settings,
             providers: views,
-            search_configured: self.vault.contains(SEARCH_KEY_ID).unwrap_or(false),
             compatible_connections,
-            chat_models,
-        })
+        };
+        Ok((metadata, workspace))
     }
     pub async fn credential(&self, connection: &Connection) -> Result<Option<String>> {
         providers::validate_connection(connection)?;

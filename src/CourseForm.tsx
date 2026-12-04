@@ -1,0 +1,121 @@
+import { useState, type FormEvent } from 'react';
+import { Dialog } from './dialogs';
+import type { Course } from './course-api';
+
+export function CourseForm({
+  initial,
+  title,
+  save,
+  close,
+  existing = [],
+  adopt,
+}: {
+  initial: Course;
+  title: string;
+  save: (course: Course) => Promise<void>;
+  close: () => void;
+  existing?: { id: string; title: string }[];
+  adopt?: (id: string) => Promise<void>;
+}) {
+  const [form, setForm] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async (operation: () => Promise<void>) => {
+    setBusy(true);
+    setError('');
+    try {
+      await operation();
+      close();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (form.title.trim() && !busy) void run(() => save(form));
+  };
+  return (
+    <Dialog
+      title={title}
+      onClose={() => {
+        if (!busy) close();
+      }}
+    >
+      <form className="course-form" onSubmit={submit}>
+        <label>
+          Course name
+          <input
+            data-autofocus
+            required
+            maxLength={80}
+            value={form.title}
+            placeholder="Intro Physics"
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+          />
+        </label>
+        <details open={initial.goal || initial.examDate || initial.minutes ? true : undefined}>
+          <summary>Goals, exam date and study time</summary>
+          <label>
+            What would you like to be able to do?
+            <textarea
+              maxLength={1000}
+              value={form.goal}
+              onChange={(e) => setForm({ ...form, goal: e.target.value })}
+            />
+          </label>
+          <div className="course-form-pair">
+            <label>
+              Exam date
+              <input
+                type="date"
+                value={form.examDate || ''}
+                onChange={(e) => setForm({ ...form, examDate: e.target.value || null })}
+              />
+            </label>
+            <label>
+              Minutes per session
+              <input
+                type="number"
+                min="1"
+                max="1440"
+                value={form.minutes ?? ''}
+                onChange={(e) =>
+                  setForm({ ...form, minutes: e.target.value ? Number(e.target.value) : null })
+                }
+              />
+            </label>
+          </div>
+        </details>
+        {existing.length > 0 && adopt && (
+          <details>
+            <summary>Use an existing project</summary>
+            <div className="course-saved-list">
+              {existing.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => void run(() => adopt(f.id))}
+                >
+                  {f.title}
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="dialog-actions">
+          <button className="button" type="button" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+          <button className="button primary" disabled={busy || !form.title.trim()}>
+            {title === 'Course details' ? 'Save changes' : 'Create course'}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

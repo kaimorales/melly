@@ -9,12 +9,12 @@ use tauri::{Emitter, Manager, State};
 #[derive(Default)]
 pub struct PendingDrop(pub Option<(String, Vec<PathBuf>)>);
 impl PendingDrop {
-    fn issue(&mut self, paths: &[PathBuf]) -> String {
+    pub(crate) fn issue(&mut self, paths: &[PathBuf]) -> String {
         let ticket = uuid::Uuid::new_v4().to_string();
-        self.0 = Some((ticket.clone(), paths.iter().take(9).cloned().collect()));
+        self.0 = Some((ticket.clone(), paths.iter().take(33).cloned().collect()));
         ticket
     }
-    fn take(&mut self, ticket: &str) -> Reply<Vec<PathBuf>> {
+    pub(crate) fn take(&mut self, ticket: &str) -> Reply<Vec<PathBuf>> {
         if !self.0.as_ref().is_some_and(|(id, _)| id == ticket) {
             return Err("Drop the files again".into());
         }
@@ -155,7 +155,7 @@ mod tests {
         let superseded = pending.issue(&[]);
         let latest = pending.issue(&vec![PathBuf::from("synthetic.txt"); 100]);
         assert!(pending.take(&superseded).is_err());
-        assert_eq!(pending.take(&latest).unwrap().len(), 9);
+        assert_eq!(pending.take(&latest).unwrap().len(), 33);
     }
     #[tokio::test]
     async fn file_batches_reject_invalid_inputs_without_leaving_drafts() {

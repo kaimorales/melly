@@ -43,7 +43,7 @@ test('proposes and applies a change in the conversation', async ({ page }) => {
       };
     ` });
   });
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('Change sample.txt from red to green.');
   await page.getByRole('button', { name: 'Send message' }).press('Enter');

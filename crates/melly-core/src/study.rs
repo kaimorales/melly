@@ -138,6 +138,7 @@ impl crate::storage::Store {
             }
         }
         tx.execute_batch(include_str!("study/knowledge/schema.sql"))?;
+        tx.execute_batch(include_str!("study/lesson/schema.sql"))?;
         tx.commit()?;
         Ok(())
     }
@@ -212,3 +213,4 @@ pub(crate) mod portable;
 mod tests;
 
 pub mod knowledge;
+pub mod lesson;

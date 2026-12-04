@@ -196,6 +196,15 @@ pub struct StreamUpdate {
 pub type UpdateSink = std::sync::Arc<dyn Fn(StreamUpdate) + Send + Sync>;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CourseBootstrap {
+    pub folders: Vec<Folder>,
+    pub settings: Settings,
+    pub providers: Vec<ProviderView>,
+    pub compatible_connections: Vec<crate::providers::compatible::CompatibleConnection>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Bootstrap {
     pub folders: Vec<Folder>,
     pub chats: Vec<Chat>,

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('New Chat keeps an open empty chat and its draft', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   const newChat = page.getByRole('button', { name: 'New Chat', exact: true }).first();
   await newChat.press('Enter');
   const recent = page.getByRole('group', { name: 'Recent chats' });

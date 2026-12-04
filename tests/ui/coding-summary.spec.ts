@@ -12,7 +12,7 @@ async function showResults(page: Page, results: unknown[]) {
       return mockBackend.invoke(command,args);
     },listen:mockBackend.listen};
   `}));
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
 }
 const edit = {action:'Edit',path:'src/example.py',diff:[{kind:'-',text:'return 1'},{kind:'+',text:'return 2'}]};
 const check = {command:'python3 -m unittest',label:'Tests',passed:true,no_tests_found:false,exit_code:0,stdout:'Synthetic check output',stderr:''};

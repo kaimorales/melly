@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function showCode(page: Page, content: string) {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.evaluate(async (markdown) => {
     const { mockBackend } = await import('/src/mock-backend.ts');
     const original = mockBackend.invoke.bind(mockBackend);
@@ -77,7 +77,7 @@ test('highlighted HTML remains inert text and inline code stays inline', async (
 });
 
 test('streamed code receives syntax colors and Stop stays responsive', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('textbox', { name: 'Message' }).fill('Show Python code in a longer answer');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(page.locator('.code-block .hljs-keyword').first()).toBeVisible();

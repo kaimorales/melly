@@ -1,5 +1,17 @@
 # Melly verification
 
+## Course workspace — December 4, 2026
+
+The full local run passed 295 Rust tests, 153 Chromium tests and seven installer tests. Twelve opt-in Rust tests were skipped. TypeScript, rustfmt and all-target Clippy passed. A synthetic HTTP regression confirmed Ollama course requests carry the complete 4,000-character English test answer, fixed rubric and three excerpts at an 8,192-token context.
+
+An isolated signed Mac app ran the full Intro Physics workflow across two launches. The real webview imported the syllabus, slide PDF, notes, practice set and answer key, showed per-file import progress, reported all five duplicates on a repeat drop, opened a sourced topic and rendered the cited slide on page 2. After relaunch it restored the original answer and worked example. SQLite independently confirmed the three attempts, the assistance distinction and the scheduled review. The tutor used the real provider transport with a synthetic loopback HTTP server.
+
+Rust regressions exercised controlled-clock delayed recall, uncertainty, original answers and revisions, a disputed grade, invalid or cancelled proposals, an interrupted connection, mixed-scope citations, source removal, export and restore, and adoption of an existing project with its legacy evidence. Browser regressions covered the current course workflow and used the isolated historical entry to check existing behavior. Native lesson-window dispatch rejected direct chat execution and an attempt to bypass the controller to change a grade.
+
+The hosted runner had previously denied a test access to its versioned Apple Xcode toolchain. The runner now scopes access to the administrator-selected, Apple-signed Developer directory. Local tests exercised the system Command Line Tools route.
+
+No large model was loaded for routine tests. These runs establish product behavior using synthetic course material. They do not measure tutor accuracy on personal coursework or human retention. The [evaluation protocol](research-to-design.md) specifies a same-model comparison with unseen one-week tasks.
+
 ## Subject packs and article selections — December 4, 2026
 
 The English subject directory grouped the live Kiwix catalog into 29 distinct collections. The Computer science text edition showed a 493 MiB download. Its on-demand preview returned six real titles using 13,696 archive bytes plus the mirror manifest. Browser tests verified exact edition selection, keyboard and narrow-screen navigation, and ignoring preview responses from a previously selected edition.
@@ -20,7 +32,7 @@ Melly traversed the 31 pages of the live Kiwix Wikipedia catalog and resolved al
 
 Browser tests covered an empty Library, choosing a project without losing the open article, action-first passage selection in PDFs and Wikipedia, and restoring the catalog after reading offline. The standard suites passed 265 Rust tests, 142 browser tests and seven installer tests. Ten opt-in Rust tests were skipped in the standard run. `npm run check` passed.
 
-Three native runs exercised the ordinary Library, the unfiltered public catalog and the English illustrated edition picker in the signed Mac test app. Use `MELLY_SMOKE_SURFACE=catalog` or `editions` for the opt-in live catalog checks. The default native workflow uses an offline fixture.
+Three native runs exercised the ordinary Library, the unfiltered public catalog and the English illustrated edition picker in the signed Mac test app. The historical revision used `MELLY_SMOKE_SURFACE=catalog` or `editions` for the opt-in live catalog checks.
 
 ## Learning harness — December 4, 2026
 
@@ -277,9 +289,9 @@ Single ChatGPT account selection; old inaccessible Keychain namespaces are retai
 
 ## Native learning workflow
 
-Run `npm run test:native` from a macOS window session. It builds a local signed smoke app in a temporary directory, opens the real WKWebView, and removes the bundle and profile after the run. The QA build uses a separate bundle identifier, ephemeral browser storage, and in-memory credentials. Use `npm run test:native -- "/path/to/Melly Smoke.app"` to repeat a measurement against the same QA binary. Set `MELLY_SMOKE_SNAPSHOT` to an unused PNG path to save the final Library view directly from WebKit.
+Run `npm run test:native` from a macOS window session. It builds a signed test app in a temporary directory and runs it twice against the same disposable course profile. The test app uses a separate bundle identifier, ephemeral WebKit storage, in-memory credentials and a synthetic tutor served over loopback HTTP. Pass `npm run test:native -- "/path/to/Melly Smoke.app"` to exercise an existing signed QA build. Set `MELLY_SMOKE_SNAPSHOT` to an unused PNG path to save the final course evidence view.
 
-The test opens Library from the sidebar, creates a project and a recall note, and indexes 255 additional synthetic notes. It searches, answers and grades the question, then exercises archive browsing and transcript practice through the map. After exit, a separate read-only SQLite query verifies the note count, saved answer, rating and next review. Timings cover process entry to two rendered frames, first Library render, keystroke to search results including debounce, and 25 already-warm native full-text lookups. On this test profile, WebKit's clock reports integer milliseconds. Set `MELLY_SMOKE_SURFACE=map` or `reader` together with the snapshot path to capture that step of the workflow.
+The first launch imports five physics files, repeats the drop, opens a sourced objective and preserves the first answer before assistance. The second launch reopens the same lesson, follows the cited PDF page, records assisted practice and answers a fresh application independently. A separate read-only SQLite query checks the stored evidence and scheduled review. The harness removes its temporary profile and any bundle it built. The Library measurements below used the historical revision.
 
 On an arm64 Mac running macOS 27.2, four release runs with the earlier first-open path took 303–305 ms to show Library. After the navigation change, the same check took 5 ms in three consecutive runs. Two final runs measured 320/323 ms from process entry to rendered chat, 5/4 ms to first Library, and 74/72 ms from typing to visible search results. The warm native lookup p95 was 1 ms in both runs. Each run created a fresh profile. System and filesystem caches were warm.
 

@@ -47,7 +47,7 @@ test('a coding action pauses for inline approval and shows its result', async ({
       };`
     });
   });
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Create a test file.');
   await page.getByRole('button', { name: 'Send message' }).press('Enter');
   const approval = page.getByRole('region', { name: 'Permission requested' });
@@ -87,7 +87,7 @@ test('an interrupted coding reply offers Continue and preserves its previous res
       };`
     });
   });
-  await page.goto('/');
+  await page.goto('/tests/ui/legacy.html');
   await page.getByRole('button',{name:'Continue task',exact:true}).click();
   await expect(page.getByText('Continued the task.',{exact:true})).toBeVisible();
   await expect(page.getByText('Saved the synthetic file.',{exact:true})).toBeVisible();
