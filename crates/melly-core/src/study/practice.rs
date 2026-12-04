@@ -243,3 +243,43 @@ fn read_context(r: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Option<Reca
         })
         .transpose()
 }
+
+#[derive(Debug, Serialize)]
+pub struct PracticeMaterial {
+    pub note: StudyNote,
+    pub draft: Option<AttemptDraft>,
+    pub exercise: Option<PracticeExercise>,
+}
+#[derive(Debug, Serialize)]
+pub struct PracticeExercise {
+    pub concept: String,
+    pub criterion: String,
+    pub question: String,
+    pub variant: String,
+}
+impl Store {
+    pub fn study_practice_material(
+        &self,
+        project: &str,
+        note_id: &str,
+    ) -> Result<PracticeMaterial> {
+        let note = self.study_note(project, note_id)?;
+        let draft = self.study_attempt_draft(project, note_id)?;
+        // A linked concept alone does not establish that this question used a particular rubric.
+        let exercise = if let Some(s) = note.source.as_ref() {
+            self.conn.query_row("SELECT a.name,json_extract(a.input,'$.criterion'),json_extract(a.input,'$.question'),json_extract(a.input,'$.variant')
+                FROM concept_notes n JOIN concept_attempts a ON a.project=n.project AND a.name=n.name
+                WHERE n.project=?1 AND n.note=?2 AND json_extract(a.input,'$.question')=?3
+                AND json_extract(a.input,'$.source')=?4 ORDER BY a.at DESC,a.rowid DESC LIMIT 1",
+                params![project,note_id,note.summary.question,serde_json::to_string(s)?],
+                |r|Ok(PracticeExercise{concept:r.get(0)?,criterion:r.get(1)?,question:r.get(2)?,variant:r.get(3)?})).optional()?
+        } else {
+            None
+        };
+        Ok(PracticeMaterial {
+            note,
+            draft,
+            exercise,
+        })
+    }
+}

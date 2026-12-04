@@ -28,10 +28,11 @@ export function StudyPractice({ projectId, noteId, onBack, onNext, onAsk }: Prac
   const pendingDraft = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     let alive = true; mounted.current = true;
-    Promise.all([study.note(projectId, noteId), study.draft(projectId, noteId)]).then(([saved, draft]) => {
+    study.practice(projectId,noteId).then(({note:saved,draft,exercise:origin}) => {
       if (!alive) return;
       let practice = draft ? savedExercise(draft.context?.question ?? saved.question) : nextExercise(saved.question);
       const source = saved.source ?? saved.links[0];
+      if (!practice && origin) practice={...origin,hint:'Name the main claim, then test it with an example.'};
       if (!practice && source) {
         const generic = exerciseFor(source);
         if (generic.question === saved.question) practice = generic;
@@ -126,7 +127,8 @@ export function StudyPractice({ projectId, noteId, onBack, onNext, onAsk }: Prac
       <p className="study-prompt">{context?.question ?? note.question}</p>
       <label className="study-field">Your answer<textarea rows={5} value={answer} autoFocus maxLength={4096} readOnly={compare} onChange={e => { setAnswer(e.target.value); setChanged(true); }} placeholder="Explain it, make a prediction, or write what’s unclear…" /></label>
       {compare ? <>
-        {exercise && context?.firstAnswer && <p className="study-muted">{assessExercise(exercise,context.firstAnswer).reason}</p>}
+        {exercise && context?.firstAnswer && <div className="study-block"><h3>Check your reasoning</h3>
+          <p>{exercise.criterion}</p><p className="study-muted">{assessExercise(exercise,context.firstAnswer).reason}</p></div>}
         {reference && <><h3>{note.source ? 'Compare with the passage' : 'Compare with a connected passage'}</h3>
           <div className="study-provenance"><strong>{reference.title}</strong><span>{describeLocation(reference)}</span></div>
           <blockquote className="study-quotation">{reference.quote}</blockquote></>}

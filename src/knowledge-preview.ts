@@ -1,9 +1,10 @@
 // In-memory learning records for browser preview. The native store owns production assessments.
 import type { Assessment, AssessmentUpdate, Concept, ConceptDetail, ConceptEdge, Evidence, LearningState } from './knowledge-api';
 import { studyPreview } from './study-preview';
+import type { Source } from './types';
 import type { StudyNote, StudySource } from './study-types';
 
-type Node = Omit<ConceptDetail,'notes'> & { noteIds: string[] };
+type Node = Omit<ConceptDetail,'notes'> & { noteIds: string[]; citationId: string };
 type Graph = {nodes: Map<string, Node>; edges: ConceptEdge[]; goal: string | null};
 const projects = new Map<string,Graph>();
 const key = (s: string) => s.toLowerCase();
@@ -14,7 +15,7 @@ function node(g:Graph, name:string, encountered = false) {
   const id = key(name);
   if (!g.nodes.has(id)) {
     const concept:Concept = {name,state:'unexplored',lastAttemptAt:null,dueAt:null};
-    g.nodes.set(id, {concept,evidence:[],sources:[],noteIds:[]});
+    g.nodes.set(id, {concept,evidence:[],sources:[],noteIds:[],citationId:crypto.randomUUID()});
   }
   const n = g.nodes.get(id)!;
   if (encountered && n.concept.state==='unexplored') n.concept.state='encountered';
@@ -143,4 +144,27 @@ export function previewAttempt(projectId: string, id: string) {
 export function revisePreview(projectId: string, id: string, answer: string) {
   const evidence = previewAttempt(projectId,id);
   if (evidence && evidence.firstAnswer !== answer) evidence.revision = answer;
+}
+
+export function previewExercise(projectId:string,note:StudyNote) {
+  const graph=projects.get(projectId);
+  if (!graph || !note.source) return null;
+  for (const node of graph.nodes.values()) {
+    if (!node.noteIds.includes(note.id)) continue;
+    const evidence=node.evidence.find(e=>e.question===note.question && e.source.kind===note.source!.kind && e.source.id===note.source!.id && e.source.locator===note.source!.locator && e.source.quote===note.source!.quote);
+    if(evidence) return {concept:evidence.concept,criterion:evidence.criterion,question:evidence.question,variant:evidence.variant};
+  }
+  return null;
+}
+
+export function previewLearningHistory(project: string, query: string): Source[] {
+  const graph = projects.get(project);
+  if (!graph) return [];
+  const match = (n: Node) => Number(query.toLowerCase().includes(n.concept.name.toLowerCase()));
+  return [...graph.nodes.values()].filter(n => n.concept.state !== 'unexplored').sort((a, b) =>
+    match(b) - match(a) || (b.concept.lastAttemptAt ?? 0) - (a.concept.lastAttemptAt ?? 0)).slice(0, 3).map(n => ({
+      id: 'concept:' + project + ':' + n.citationId, kind: 'concept', title: n.concept.name,
+      snippet: n.concept.state + (n.evidence[0] ? ' · ' + n.evidence[0].firstAnswer.slice(0, 200) : ' · No assessed attempt recorded.'),
+      chatId:null, messageId:null, url:null,
+    }));
 }

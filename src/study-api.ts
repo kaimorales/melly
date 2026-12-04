@@ -1,3 +1,4 @@
+import type { ReaderExercise } from './reader-exercise';
 import type { Assessment } from './knowledge-api';
 import { backend } from './backend';
 import type { AnnotationRegion, NoteMarks, AttemptDraft, DueQuestion, NoteCursor, NoteInput, NotePage, NoteSummary, Review, ReviewInput, StudyNote, StudySource } from './study-types';
@@ -19,6 +20,7 @@ export const study = {
   due: (projectId: string) => backend.invoke<DueQuestion[]>('study_due', { projectId }),
   grade: (projectId: string, noteId: string, input: ReviewInput) => backend.invoke<StudyNote>('study_review', { projectId, noteId, input }),
   history: (projectId: string, noteId: string) => backend.invoke<Review[]>('study_history', { projectId, noteId }),
+  practice: (projectId:string,noteId:string) => backend.invoke<{note:StudyNote;draft:AttemptDraft|null;exercise:Omit<ReaderExercise,'hint'>|null}>('study_practice_material',{projectId,noteId}),
   draft: (projectId: string, noteId: string) => backend.invoke<AttemptDraft | null>('study_attempt_draft', { projectId, noteId }),
   saveDraft: (projectId: string, noteId: string, version: number, draft: AttemptDraft, evidence?: Assessment) => backend.invoke<void>('study_save_draft', { projectId, noteId, version, draft, evidence }),
 };

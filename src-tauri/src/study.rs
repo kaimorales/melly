@@ -122,6 +122,17 @@ pub async fn study_history(
     query(s, move |db| db.study_history(&project_id, &note_id)).await
 }
 #[tauri::command]
+pub async fn study_practice_material(
+    s: State<'_, AppState>,
+    project_id: String,
+    note_id: String,
+) -> Reply<PracticeMaterial> {
+    query(s, move |db| {
+        db.study_practice_material(&project_id, &note_id)
+    })
+    .await
+}
+#[tauri::command]
 pub async fn study_attempt_draft(
     s: State<'_, AppState>,
     project_id: String,

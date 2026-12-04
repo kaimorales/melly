@@ -710,6 +710,7 @@ fn main() {
             study::study_review,
             study::study_history,
             study::study_attempt_draft,
+            study::study_practice_material,
             study::study_save_draft,
             library::library_find_files,
             library::library_recent,

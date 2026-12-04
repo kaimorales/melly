@@ -164,6 +164,7 @@ pub use annotations::{AnnotationRegion, NoteMark, NoteMarks};
 mod links;
 mod markdown;
 mod practice;
+pub use practice::{PracticeExercise, PracticeMaterial};
 mod schedule;
 mod search;
 

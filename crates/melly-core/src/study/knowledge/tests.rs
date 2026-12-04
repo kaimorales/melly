@@ -241,6 +241,9 @@ fn an_attempted_exercise_is_due_tomorrow_and_retries_keep_its_date() -> Result<(
     let saved = db.study_save_after(&p, &n, Some(&a.id))?;
     assert_eq!(saved.summary.due_at, Some(at + super::super::schedule::DAY));
     assert!(db.study_due(&p)?.is_empty());
+    let exercise = db.study_practice_material(&p, &n.id)?.exercise.unwrap();
+    assert_eq!(exercise.criterion, a.criterion);
+    assert_eq!(exercise.variant, a.variant);
     let detail = db.knowledge_detail(&p, &a.concept)?;
     assert_eq!(detail.notes[0].id, n.id);
     assert_eq!(detail.concept.due_at, saved.summary.due_at);
