@@ -15,13 +15,12 @@ interface Props {
   projectId: string | null;
   query: string;
   documents: ProjectFile[];
-  onFindPack: () => void;
   onFiles: () => void;
   onRead: (target: LearningTarget) => void;
   onNote: (id: string) => void;
 }
 
-export function LibrarySearch({projectId, query, documents, onRead, onNote, onFindPack, onFiles}: Props) {
+export function LibrarySearch({projectId, query, documents, onRead, onNote, onFiles}: Props) {
   const [rows, setRows] = useState<Results>({});
   const [errors, setErrors] = useState<Partial<Record<Group, string>>>({});
   useEffect(() => {
@@ -62,7 +61,6 @@ export function LibrarySearch({projectId, query, documents, onRead, onNote, onFi
     {groups.map(group => errors[group] && <p key={group} role="alert" className="dialog-error">{errors[group]}</p>)}
     {!count && <p className="library-empty" role="status">{pending ? 'Searching on this Mac…' : Object.keys(errors).length ? 'Some sources could not be searched.' : 'No matching passages. Try a title or a word from the text.'}</p>}
     {!pending && !count && <div className="wiki-packs-actions">
-      <button className="button" onClick={onFindPack}>Find a Wikipedia pack</button>
       {projectId ? <OpenPaperButton projectId={projectId} onOpen={file => onRead({kind:'file',id:file.id,title:file.name})}/>
         : <button className="text-action" onClick={onFiles}>Papers and files</button>}
     </div>}

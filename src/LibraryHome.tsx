@@ -78,9 +78,11 @@ export function LibraryHome({project, folders, query, onQuery, onAsk, onProject,
   return <div className="library-page">
     <div className="library-title"><h2>Library</h2><ProjectChoice folders={folders} projectId={projectId} onProject={onProject} onCreate={onCreate} /></div>
     <label className="library-search"><Icon name="search" /><input value={query} type="search" maxLength={250} aria-label="Search library" placeholder={projectId ? 'Search articles, files, and notes' : 'Search offline articles'} onChange={e => onQuery(e.target.value)} /></label>
-    <div className="library-ask"><button className="text-action" onClick={() => onAsk(term || undefined)}><Icon name="message" />{term ? 'Ask about “' + term + '”' : 'Ask the library'}</button></div>
+    <div className="library-ask"><button onClick={() => onAsk(term || undefined)}><Icon name="message" /><span>{term ? 'Ask about “' + term + '”' : 'Ask the library'}</span></button>
+      {term && <button onClick={() => onVisit({screen:'packs',query:term})}><Icon name="globe"/>Find a Wikipedia pack</button>}
+    </div>
     {error && <p role="alert" className="dialog-error">{error}</p>}
-    {term ? <LibrarySearch key={JSON.stringify([projectId,term])} query={term} documents={files} projectId={projectId} onRead={read} onFiles={openFiles} onFindPack={() => onVisit({screen:'packs', query:term})} onNote={id => onVisit({screen:'notes', noteId:id})} /> :
+    {term ? <LibrarySearch key={JSON.stringify([projectId,term])} query={term} documents={files} projectId={projectId} onRead={read} onFiles={openFiles} onNote={id => onVisit({screen:'notes', noteId:id})} /> :
       <>
         <nav className="library-directory" aria-label="Library activities">
           <section><h3>Read and collect</h3>

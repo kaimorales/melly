@@ -54,3 +54,16 @@ test('the first project can be created for papers with its suggested name', asyn
   await page.getByRole('button',{name:'Go back'}).click();
   await expect(page.getByLabel('Library project').locator('option:checked')).toHaveText('My library');
 });
+
+test('a Library search with local matches can find packs for the same topic', async ({page}) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'Try an example'}).click();
+  await page.getByRole('button',{name:'Project options for Astronomy'}).click();
+  await page.getByRole('menuitem',{name:'Open library'}).click();
+  await page.getByRole('searchbox',{name:'Search library'}).fill('lunar');
+  await expect(page.getByRole('button',{name:/Tracking lunar craters.pdf/}).first()).toBeVisible();
+  await page.getByRole('button',{name:'Find a Wikipedia pack'}).click();
+  await expect(page.getByRole('searchbox',{name:'Find a Wikipedia pack'})).toHaveValue('lunar');
+  await page.getByRole('button',{name:'Go back'}).click();
+  await expect(page.getByRole('searchbox',{name:'Search library'})).toHaveValue('lunar');
+});
