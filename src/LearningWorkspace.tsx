@@ -64,7 +64,7 @@ function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, 
   const onAsk = (source: LearningSource, question?: string) => onChat({passage:source}, question);
   const article = (hit: WikiHit) => read(wikiTarget(hit.packId, hit.path, hit.title));
   const back = <button data-library-entry className="library-back text-action" onClick={onBack}><Icon name="chevron" />Back</button>;
-  if (page.screen === 'reader') return <SourceReader projectId={projectId || ''} source={page.source} onBack={onBack} onNavigate={read} onAsk={onAsk}
+  if (page.screen === 'reader') return <SourceReader newExample={page.newExample} projectId={projectId || ''} source={page.source} onBack={onBack} onNavigate={read} onAsk={onAsk}
     tutor={{route:tutorRoute, onSettings:onTutorSettings, onFull:onTutorChat, onMap:(focus,source) => leavePassage(source,{screen:'map',focus,source})}}
     onOpenNote={(noteId, source) => leavePassage(source, {screen:'notes', noteId})}
     onNote={source => leavePassage(source, {screen:'capture', mode:'note', source})}
@@ -85,7 +85,7 @@ function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, 
       onDiscuss={question => onChat({progress:true},question)} onExplore={query => onVisit({screen:'home',query})}
       onBack={onBack} onRead={read} onFocus={focus => { if (focus !== page.focus) onVisit({...page, focus}); }} onNote={noteId => onVisit({screen:'notes',noteId})} onReview={() => onVisit({screen:'notes',tab:'review'})} />}
     {page.screen === 'lecture' && <LectureCapture projectId={project.id} onBack={onBack} onRead={read} />}
-    {page.screen === 'notes' && <StudyPanel onMap={note => onVisit({screen:'map',noteId:note.id,source:note.source || undefined})} onOpenNote={noteId => onVisit({screen:'notes', noteId})} onAsk={onAsk} projectId={project.id} initialNoteId={page.noteId} initialView={page.tab} onClose={onBack} onOpenSource={read} />}
+    {page.screen === 'notes' && <StudyPanel onNewExample={source=>onVisit({screen:'reader',source,newExample:true})} onMap={note => onVisit({screen:'map',noteId:note.id,source:note.source || undefined})} onOpenNote={noteId => onVisit({screen:'notes', noteId})} onAsk={onAsk} projectId={project.id} initialNoteId={page.noteId} initialView={page.tab} onClose={onBack} onOpenSource={read} />}
     {page.screen === 'capture' && <StudyCapture projectId={project.id} source={page.source} initialMode={page.mode} onClose={onBack} onSaved={note => onReplace({screen:'notes',noteId:note.id})} />}
     {page.screen === 'connections' && <section className="study-surface">{back}<h2>Connections</h2><p>{page.source.title}</p><blockquote className="study-quotation">{page.source.quote}</blockquote>
       <button className="text-action" onClick={() => onVisit({screen:'map',source:page.source})}>Link to a concept</button>

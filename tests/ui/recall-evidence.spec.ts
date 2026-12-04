@@ -37,6 +37,27 @@ test('a scheduled transfer exercise survives leaving and keeps first and revised
   await expect(page.getByText('I used the wrong weights.')).toBeVisible();
 });
 
+test('an open-ended review can request a fresh example beside its source',async({page})=>{
+  await page.goto('/');
+  await page.getByRole('button',{name:'Try an example'}).click();
+  await page.getByRole('button',{name:'Project options for Astronomy'}).click();
+  await page.getByRole('menuitem',{name:'Open library'}).click();
+  await page.getByRole('button',{name:/field-notes.md/}).first().click();
+  await page.getByRole('button',{name:/Select passage/}).first().click();
+  await page.getByRole('button',{name:'Add note'}).click();
+  await page.getByLabel('Your note').fill('Keep the eyepiece constant.');
+  await page.getByLabel('Practice this later').check();
+  await page.getByLabel('Question to revisit').fill('Why use the same eyepiece?');
+  await page.getByRole('button',{name:'Save note',exact:true}).click();
+  await page.getByRole('button',{name:'Practice now'}).click();
+  await page.getByLabel('Your answer').fill('It makes the observations comparable.');
+  await page.getByRole('button',{name:'Compare with source'}).click();
+  await page.getByRole('button',{name:'Good',exact:true}).click();
+  await page.getByRole('button',{name:'Try a new example in the reader'}).click();
+  await expect(page.getByLabel('Your question')).toHaveValue(/Create one unfamiliar application question/);
+  await expect(page.getByRole('heading',{name:'field-notes.md'})).toBeVisible();
+});
+
 test('older evidence stays inspectable after a concept accumulates over thirty attempts',async({page})=>{
   await page.goto('/');
   await page.getByRole('button',{name:'Try an example'}).click();

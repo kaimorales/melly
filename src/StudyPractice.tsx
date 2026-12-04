@@ -10,9 +10,10 @@ interface PracticeProps {
   onBack: () => void;
   onNext: () => void;
   onAsk?: (source: StudySource, question: string) => void;
+  onNewExample?: (source:StudySource) => void;
 }
 
-export function StudyPractice({ projectId, noteId, onBack, onNext, onAsk }: PracticeProps) {
+export function StudyPractice({ projectId, noteId, onBack, onNext, onAsk, onNewExample }: PracticeProps) {
   const [note, setNote] = useState<StudyNote | null>(null);
   const [answer, setAnswer] = useState('');
   const [hint, setHint] = useState(false);
@@ -122,7 +123,9 @@ export function StudyPractice({ projectId, noteId, onBack, onNext, onAsk }: Prac
     {note && (completed ? <>
       <p className="study-prompt">{context?.question ?? note.question}</p><blockquote className="study-quotation">{answer}</blockquote>
       <p className="study-muted">Next review · {note.dueAt ? scheduleLabel(note.dueAt) : 'Unscheduled'}</p>
-      <div className="study-actions"><button className="button" onClick={onNext}>View due questions</button></div>
+      <div className="study-actions"><button className="button" onClick={onNext}>View due questions</button>
+        {reference && onNewExample && exercise?.expected===undefined && <button className="text-action" onClick={()=>onNewExample(reference)}>Try a new example in the reader</button>}
+      </div>
     </> : <>
       <p className="study-prompt">{context?.question ?? note.question}</p>
       <label className="study-field">Your answer<textarea rows={5} value={answer} autoFocus maxLength={4096} readOnly={compare} onChange={e => { setAnswer(e.target.value); setChanged(true); }} placeholder="Explain it, make a prediction, or write what’s unclear…" /></label>

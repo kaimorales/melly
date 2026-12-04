@@ -15,6 +15,7 @@ interface PanelProps {
   onOpenNote?: (id: string) => void;
   onOpenSource: (source: StudySource) => void;
   onAsk?: (source: StudySource, question: string) => void;
+  onNewExample?: (source:StudySource) => void;
   onClose?: () => void;
   initialNoteId?: string | null;
   initialView?: 'notes' | 'review';
@@ -25,7 +26,7 @@ export function StudyPanel(props: PanelProps) {
   return <Panel key={[props.projectId, props.initialNoteId, props.initialView].join('/')} {...props} />;
 }
 
-function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote, onAsk, onClose, onMap }: PanelProps) {
+function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote, onAsk, onClose, onMap, onNewExample }: PanelProps) {
   const [screen, setScreen] = useState<Screen>(() => initialNoteId ? {view:'detail',id:initialNoteId} : {view:initialView ?? 'notes'});
   const [search, setSearch] = useState('');
   const [page, setPage] = useState<NotePage | null>(null);
@@ -78,7 +79,7 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote
   if (screen.view === 'new') return <StudyCapture projectId={projectId} source={null} onClose={() => setScreen({view:'notes'})} onSaved={n => { setScreen({view:'notes'}); openNote(n.id); }} />;
   if (screen.view === 'detail') return <StudyNoteDetail onMap={onMap} key={screen.id} noteId={screen.id} projectId={projectId} onOpen={onOpenSource} backLabel={initialNoteId && onClose ? 'Back' : 'All notes'}
     onPractice={() => setScreen({view:'practice',id:screen.id})} onBack={initialNoteId && onClose ? onClose : () => setScreen({view:'notes'})} />;
-  if (screen.view === 'practice') return <StudyPractice onAsk={onAsk} key={screen.id} noteId={screen.id} projectId={projectId}
+  if (screen.view === 'practice') return <StudyPractice onNewExample={onNewExample} onAsk={onAsk} key={screen.id} noteId={screen.id} projectId={projectId}
     onBack={() => setScreen({view:'notes'})} onNext={() => setScreen({view:'review'})} />;
   return <section className="study-surface" aria-label="Project study notes">
     {onClose && <div className="study-toolbar"><button className="text-action" onClick={onClose}>Back</button></div>}

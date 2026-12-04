@@ -23,6 +23,7 @@ export type { ReaderReference, ReaderTarget } from './reader-types';
 export { wikiTarget, wikiAddress } from './reader-types';
 
 export interface SourceReaderProps {
+  newExample?:boolean;
   projectId: string;
   tutor?: {route:TutorRoute | null; onSettings():void; onFull(chat:Chat,source:ReaderReference):void; onMap(concept:string, source:ReaderReference):void};
   source: ReaderTarget;
@@ -35,12 +36,14 @@ export interface SourceReaderProps {
   onConnections?(source: ReaderReference): void;
 }
 
-function Surface({ projectId, source, tutor, onBack, onAsk, onNote, onNavigate, onPractice, onConnections, onOpenNote }: SourceReaderProps & {onNavigate(source: ReaderTarget): void}) {
+function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, onNavigate, onPractice, onConnections, onOpenNote }: SourceReaderProps & {onNavigate(source: ReaderTarget): void}) {
   const [place, setPlace] = useState<{page?: number; locator?: string; quote?: string}>({ locator: source.locator, quote: source.quote });
   const [file, setFile] = useState<FileReaderPage | null>(null);
   const [wiki, setWiki] = useState<ReaderWiki | null>(null);
   const [selected, setSelected] = useState<ReaderReference | null>(null);
-  const [rail, setRail] = useState<{mode:'ask'|'practice'; source:ReaderReference; feedback?:TutorFeedbackRequest; makeQuestion?:boolean; exercise?:ReaderExercise} | null>(null);
+  const [rail, setRail] = useState<{mode:'ask'|'practice'; source:ReaderReference; feedback?:TutorFeedbackRequest; makeQuestion?:boolean; exercise?:ReaderExercise} | null>(()=>
+    newExample && tutor && source.title && source.quote && source.locator!==undefined
+      ? {mode:'ask',source:{kind:source.kind,id:source.id,title:source.title,locator:source.locator,quote:source.quote},makeQuestion:true} : null);
   const [covered, setCovered] = useState(false);
   const railOpener = useRef<HTMLElement | null>(null);
   const openRail = (mode:'ask'|'practice', passage:ReaderReference) => {
@@ -348,13 +351,13 @@ function TutorFigures({article,source,onOpen}: {article:ReaderWiki;source:Reader
 }
 
 export function SourceReader(props: SourceReaderProps) {
-  const key = JSON.stringify([props.projectId, props.source.kind, props.source.id, props.source.locator, props.source.quote]);
+  const key = JSON.stringify([props.projectId, props.source.kind, props.source.id, props.source.locator, props.source.quote,props.newExample]);
   return <ReaderHistory key={key} {...props} />;
 }
 function ReaderHistory(props: SourceReaderProps) {
   const [stack, setStack] = useState<ReaderTarget[]>([props.source]);
   const active = stack[stack.length - 1];
-  return <Surface key={JSON.stringify(active)} {...props} source={active}
+  return <Surface key={JSON.stringify(active)} {...props} source={active} newExample={props.newExample && active===props.source}
     onNavigate={props.onNavigate || (s => setStack(history => [...history, s]))}
     onBack={() => stack.length > 1 ? setStack(history => history.slice(0, -1)) : props.onBack()} />;
 }
