@@ -100,13 +100,13 @@ export function KnowledgeMap({ projectId, focus = '', source, noteId, onBack, on
         {goal !== focus && <button className="text-action" disabled={busy} onClick={() => void mutate(async () => { await knowledge.setGoal(projectId, focus); setPathOpen(true); })}>Set as learning goal</button>}
         {detail.concept.dueAt !== null && detail.concept.dueAt <= Date.now() && <button className="button" onClick={onReview}>Open due questions</button>}
       </div>
+      <ConceptHistory key={focus} projectId={projectId} detail={detail} onRead={onRead} />
       <ConceptRelations key={focus} projectId={projectId} name={focus} edges={area?.edges.filter(edge => [edge.from,edge.to].some(name => name.toLowerCase() === focus.toLowerCase())) ?? []} onFocus={onFocus} />
       <section className="study-block"><h3>Sources and notes</h3>
         {detail.sources.map(s => <button key={JSON.stringify([s.kind,s.id,s.locator,s.quote])} className="study-list-row" onClick={() => onRead(s)}><strong>{s.title}</strong><small>{describeLocation(s)} · {s.quote}</small></button>)}
         {detail.notes.map(n => <button className="study-list-row" key={n.id} onClick={() => onNote(n.id)}><strong>{n.title}</strong><small>Project note</small></button>)}
         {!detail.sources.length && !detail.notes.length && <p className="study-muted">Open Connections on a passage or note to link it here.</p>}
       </section>
-      <ConceptHistory key={focus} projectId={projectId} detail={detail} onRead={onRead} />
     </>}
     {!area && !error && <p role="status">Opening map…</p>}
     {goal && <section className="study-block"><div className="study-heading-row"><h3>Learning goal</h3>
