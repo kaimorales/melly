@@ -42,6 +42,19 @@ impl WikiState {
     ) -> anyhow::Result<Vec<archives::WikiReference>> {
         self.library.references(query, pack_id, limit)
     }
+    fn remember_editions(&self, entries: &[CatalogEntry]) -> Reply<()> {
+        let mut cache = self
+            .catalog
+            .lock()
+            .map_err(|_| "Pack catalog unavailable")?;
+        if cache.len() > 500 {
+            cache.clear();
+        }
+        for entry in entries {
+            cache.insert(entry.id.clone(), entry.clone());
+        }
+        Ok(())
+    }
     fn start(&self, id: &str, app: &tauri::AppHandle) -> Reply<Task> {
         let mut jobs = self
             .jobs
@@ -169,13 +182,7 @@ pub async fn wiki_catalog(
     )
     .await
     .map_err(|e| e.to_string())?;
-    let mut cache = s.catalog.lock().map_err(|_| "Pack catalog unavailable")?;
-    if cache.len() > 500 {
-        cache.clear();
-    }
-    for entry in &page.entries {
-        cache.insert(entry.id.clone(), entry.clone());
-    }
+    s.remember_editions(&page.entries)?;
     Ok(page)
 }
 #[tauri::command]
@@ -186,12 +193,15 @@ pub async fn wiki_catalog_languages() -> Reply<Vec<String>> {
 }
 #[tauri::command]
 pub async fn wiki_catalog_editions(
+    s: State<'_, WikiState>,
     collection: String,
     language: String,
 ) -> Reply<Vec<CatalogEntry>> {
-    archives::catalog_editions(&collection, &language)
+    let entries = archives::catalog_editions(&collection, &language)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    s.remember_editions(&entries)?;
+    Ok(entries)
 }
 #[tauri::command]
 pub async fn wiki_download(
