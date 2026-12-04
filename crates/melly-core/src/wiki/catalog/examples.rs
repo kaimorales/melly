@@ -145,18 +145,16 @@ impl Directory {
             u64::from(count) * 8,
         )
         .await?;
-        let addresses: Vec<u64> = pointers
-            .chunks_exact(8)
-            .map(|p| u64::from_le_bytes(p.try_into().expect("eight-byte pointer")))
-            .collect();
-        let first = addresses[0];
+        let addresses = pointers.as_chunks::<8>().0;
+        let first = u64::from_le_bytes(addresses[0]);
         ensure!(
             first >= 72 && first < size - 16,
             "Invalid article directory pointer"
         );
         let buffer = read_range(url, size, first, DIRECTORY_WINDOW.min(size - 16 - first)).await?;
         let mut titles = Vec::new();
-        for address in addresses {
+        for bytes in addresses {
+            let address = u64::from_le_bytes(*bytes);
             let Some(bytes) = address
                 .checked_sub(first)
                 .and_then(|off| usize::try_from(off).ok())
