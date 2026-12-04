@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "folders": [
+    {
+      "id": "c4a2b43c-7e7d-4305-bcef-ed55fa3429ad",
+      "title": "Old project",
+      "archived": false,
+      "deleting": false,
+      "contextEnabled": false
+    }
+  ],
+  "chats": [],
+  "messages": [],
+  "files": [],
+  "attachments": [],
+  "study": [
+    {
+      "id": "eb9fc6c4-5867-4da3-9926-7260803d3791",
+      "projectId": "c4a2b43c-7e7d-4305-bcef-ed55fa3429ad",
+      "source": {
+        "kind": "wiki",
+        "id": "legacy-pack/Light",
+        "locator": "Refraction",
+        "title": "Light",
+        "quote": "Light changes direction."
+      },
+      "body": "Legacy explanation",
+      "question": "What changes?",
+      "createdAt": 1796371338276,
+      "updatedAt": 1796371338277,
+      "dueAt": 1796544138276,
+      "intervalMs": 172800000,
+      "links": [],
+      "attempts": [
+        {
+          "id": "511207c2-b591-4dc2-b90d-49d846aeb952",
+          "question": "What changes?",
+          "answer": "It bends.",
+          "rating": "good",
+          "usedHint": false,
+          "reviewedAt": 1796371338276,
+          "nextDueAt": 1796544138276
+        }
+      ],
+      "draft": {
+        "answer": "A second attempt",
+        "usedHint": false
+      }
+    }
+  ]
+}

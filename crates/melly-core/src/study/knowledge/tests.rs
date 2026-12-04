@@ -298,3 +298,129 @@ fn pages_keep_equal_timestamp_attempts_and_self_corrections_report_explicit_gaps
     );
     Ok(())
 }
+
+#[test]
+fn archived_learning_evidence_restores_scoped_files_and_external_snapshots_on_restart() -> Result<()>
+{
+    use crate::{
+        linked,
+        portable::Backup,
+        projects::{ProjectFile, project_directory, text_passages},
+    };
+    let dir = tempfile::tempdir()?;
+    let original = dir.path().join("original");
+    std::fs::create_dir(&original)?;
+    let path = original.join("profile.sqlite");
+    let db = Store::open(&path)?;
+    let p = db.create_project("Example")?.id;
+    let source_text = "A pair of lenses forms this synthetic optical system.";
+    let managed = ProjectFile {
+        id: uuid::Uuid::new_v4().to_string(),
+        folder_id: p.clone(),
+        name: "paper.md".into(),
+        revision: linked::revision(source_text.as_bytes()),
+        bytes: source_text.len() as u64,
+        linked_path: None,
+    };
+    let folder = project_directory(&db.project_root()?, &p)?.join(&managed.id);
+    std::fs::create_dir(&folder)?;
+    std::fs::write(folder.join(&managed.name), source_text)?;
+    db.index_project_file(&managed, &text_passages(source_text, None))?;
+    let external = dir.path().join("lectures");
+    std::fs::create_dir(&external)?;
+    std::fs::write(external.join("lesson.md"), source_text)?;
+    let linked_file = ProjectFile {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "lesson.md".into(),
+        linked_path: Some("lesson.md".into()),
+        ..managed.clone()
+    };
+    let link = db.set_project_link(&p, &external)?;
+    db.replace_linked_index(
+        &link,
+        &[(linked_file.clone(), text_passages(source_text, None))],
+        "ready",
+    )?;
+    let passage = |f: &ProjectFile| StudySource {
+        kind: SourceKind::File,
+        id: f.id.clone(),
+        title: f.name.clone(),
+        locator: "lines:1-1".into(),
+        quote: source_text.into(),
+    };
+    let saved = NoteInput {
+        id: uuid::Uuid::new_v4().to_string(),
+        expected_version: None,
+        source: Some(passage(&linked_file)),
+        body: "From my lecture".into(),
+        question: "Describe the effect.".into(),
+    };
+    db.study_save_note(&p, &saved)?;
+    db.study_link(&p, &saved.id, &passage(&managed))?;
+    let mut work = assessment("lecture");
+    work.source = passage(&linked_file);
+    db.knowledge_record(&p, &work)?;
+    db.knowledge_encounter(&p, &work.concept, Some(&passage(&managed)), Some(&saved.id))?;
+    db.set_project_archived(&p, true)?;
+    assert!(db.knowledge_detail(&p, &work.concept).is_err());
+    let bytes = db
+        .backup(Some(&p), |path| Ok(std::fs::read(path)?))?
+        .bytes()?;
+    drop(db);
+    let db = Store::open(&path)?;
+    assert!(db.folder(&p)?.archived);
+    let restored = dir.path().join("restored");
+    std::fs::create_dir(&restored)?;
+    let target_path = restored.join("profile.sqlite");
+    let target = Store::open(&target_path)?;
+    target.restore_backup(Backup::from_bytes(&bytes)?)?;
+    drop(target);
+    let target = Store::open(&target_path)?;
+    let new_project = target.archived_projects()?[0].id.clone();
+    assert_ne!(p, new_project);
+    target.set_project_archived(&new_project, false)?;
+    let record = target.knowledge_detail(&new_project, &work.concept)?;
+    let note = target.study_note(&new_project, &record.notes[0].id)?;
+    let original = note.source.unwrap();
+    assert_eq!(record.evidence[0].input.source, original);
+    assert!(record.sources.contains(&original));
+    assert_ne!(original.id, linked_file.id);
+    assert!(target.project_file(&original.id).is_err());
+    assert!(target.project_link(&new_project)?.is_none());
+    let file = &note.links[0];
+    assert!(record.sources.contains(file));
+    assert_ne!(file.id, managed.id);
+    assert_eq!(target.project_file(&file.id)?.folder_id, new_project);
+    assert_eq!(
+        std::fs::read_to_string(target.managed_file_path(&file.id)?)?,
+        source_text
+    );
+    Ok(())
+}
+
+#[test]
+fn restoring_a_real_pre_evidence_backup_keeps_ratings_separate() -> Result<()> {
+    use crate::portable::Backup;
+    let backup = Backup::from_bytes(include_bytes!(
+        "../../../tests/fixtures/learning-522e154.json"
+    ))?;
+    let db = Store::memory()?;
+    let summary = db.restore_backup(backup)?;
+    assert_eq!(summary.study_notes, 1);
+    let project = db.folders()?[0].id.clone();
+    let note = db.study_notes(&project, "Legacy", None)?.items.remove(0);
+    assert_eq!(note.due_at, Some(1_796_544_138_276));
+    let history = db.study_history(&project, &note.id)?;
+    assert_eq!(history[0].rating, super::super::Rating::Good);
+    assert_eq!(history[0].answer, "It bends.");
+    assert!(history[0].context.is_none());
+    let draft = db.study_attempt_draft(&project, &note.id)?.unwrap();
+    assert!(draft.context.is_none());
+    assert_eq!(draft.answer, "A second attempt");
+    assert!(db.knowledge_map(&project, "", "")?.concepts.is_empty());
+    assert_eq!(
+        db.study_note(&project, &note.id)?.source.unwrap().locator,
+        "Refraction"
+    );
+    Ok(())
+}
