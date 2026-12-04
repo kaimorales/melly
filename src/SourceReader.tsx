@@ -29,12 +29,18 @@ const passagePrompts = {
 };
 type PassageAction = keyof typeof passagePrompts;
 
+function firstVisible(pane: HTMLElement, selector: string) {
+  const top = pane.getBoundingClientRect().top + 24;
+  return [...pane.querySelectorAll<HTMLElement>(selector)].find(item => item.getBoundingClientRect().bottom > top);
+}
+
 export interface SourceReaderProps {
   newExample?:boolean;
   projectId: string;
   tutor?: {route:TutorRoute | null; onSettings():void; onFull(chat:Chat,source:ReaderReference):void; onMap(concept:string, source:ReaderReference):void};
   source: ReaderTarget;
   onBack(): void;
+  onStudyInProject?(target: ReaderTarget): void;
   onAsk(source: ReaderReference): void;
   onNote(source: ReaderReference): void;
   onOpenNote?(id: string, source: ReaderReference): void;
@@ -43,7 +49,7 @@ export interface SourceReaderProps {
   onConnections?(source: ReaderReference): void;
 }
 
-function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, onNavigate, onPractice, onConnections, onOpenNote }: SourceReaderProps & {onNavigate(source: ReaderTarget): void}) {
+function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, onNavigate, onPractice, onConnections, onOpenNote, onStudyInProject }: SourceReaderProps & {onNavigate(source: ReaderTarget): void}) {
   const [place, setPlace] = useState<{page?: number; locator?: string; quote?: string}>({ locator: source.locator, quote: source.quote });
   const [file, setFile] = useState<FileReaderPage | null>(null);
   const [wiki, setWiki] = useState<ReaderWiki | null>(null);
@@ -177,8 +183,7 @@ function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, 
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const saveVisible = () => {
       timeout = undefined;
-      const top = pane.getBoundingClientRect().top;
-      const item = [...pane.querySelectorAll<HTMLElement>(selector)].find(n => n.getBoundingClientRect().bottom > top + 24);
+      const item = firstVisible(pane, selector);
       const locator = item?.dataset.readerSection || item?.dataset.readerLocator;
       if (locator) updatePosition(page, locator);
     };
@@ -309,6 +314,11 @@ function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, 
       <button className="reader-back" type="button" onClick={onBack}><Icon name="chevron" />Back</button>
       <span className="reader-origin">{source.kind === 'wiki' ? 'Offline Wikipedia' : file?.format === 'pdf' ? 'Project PDF' : 'Project file'}</span>
       <div className="reader-right">
+        {wiki && !loading && !rail && onStudyInProject && <button className="text-action" onClick={() => {
+          const pane = viewport.current;
+          const section = pane && firstVisible(pane, '[data-reader-section]');
+          onStudyInProject(selected || {kind:source.kind, id:source.id, title, locator:section?.dataset.readerSection});
+        }}>Study in a project</button>}
         {file?.format === 'pdf' && <div className="reader-mode" aria-label="PDF display">
           <button aria-pressed={!textMode} onClick={() => setTextMode(false)}>Page</button>
           <button aria-pressed={textMode} onClick={() => setTextMode(true)}>Text</button>

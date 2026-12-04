@@ -15,6 +15,23 @@ async function installPack(page: Page) {
   await page.getByRole('button', {name:'Back',exact:true}).click();
 }
 
+test('an offline article can join a study project without losing the selected passage', async ({page}) => {
+  await openAstronomy(page);
+  await installPack(page);
+  await page.getByLabel('Library project').selectOption('');
+  await page.getByRole('searchbox', {name:'Search library'}).fill('Tidal');
+  await page.getByRole('button', {name:/Tidal locking/}).first().click();
+  const passage = 'The Moon rotates once per orbit, keeping approximately the same hemisphere turned toward Earth.';
+  await page.getByText(passage, {exact:true}).first().click();
+  await page.getByRole('button', {name:'Study in a project'}).click();
+  await page.getByRole('region', {name:'Choose a project'}).getByRole('button', {name:'Astronomy',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Tidal locking'})).toBeVisible();
+  await expect(page.getByLabel('Selected passage actions').locator('q')).toHaveText(passage);
+  await expect(page.getByRole('button',{name:'Study in a project'})).toHaveCount(0);
+  await page.locator('.reader-back').click();
+  await expect(page.getByRole('searchbox', {name:'Search library'})).toHaveValue('Tidal');
+});
+
 test('download, read, discuss and return from the inline answer citation', async ({page}) => {
   await openAstronomy(page);
   await installPack(page);
