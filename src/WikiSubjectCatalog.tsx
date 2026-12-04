@@ -104,7 +104,7 @@ function SubjectRow({subject, expanded, onToggle, resume, showPicker, ...actions
     <button className="wiki-subject-toggle" aria-label={(expanded ? 'Close ' : 'Inspect ') + title} aria-describedby={descriptionId}
       aria-controls={expanded ? detailId : undefined} aria-expanded={expanded} onClick={onToggle}>
       <span className="wiki-subject-label"><strong>{title}</strong>
-        <small id={descriptionId}>{[size, smallest.articleCount != null && smallest.articleCount.toLocaleString() + ' entries', installed && 'Downloaded'].filter(Boolean).join(' · ')}</small></span>
+        <small id={descriptionId}>{[size, editions.length > 1 && editions.length + ' editions', installed && 'Downloaded'].filter(Boolean).join(' · ')}</small></span>
       <span className="wiki-inspect">{expanded ? 'Close' : 'Inspect'}<Icon name="chevron"/></span>
     </button>
     {expanded && <section className="wiki-subject-detail" id={detailId} aria-label={title}>

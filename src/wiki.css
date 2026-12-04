@@ -89,6 +89,10 @@
 .wiki-subject-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .wiki-subject-actions .button { min-height: 34px; text-decoration: none; }
 .wiki-subject-actions .button.primary { font-weight: 550; }
+.wiki-samples { flex: 1 0 100%; min-width: 0; padding: 9px 12px; border: 1px solid var(--rule); border-radius: 7px; background: var(--canvas); }
+.wiki-samples :is(ul,p) { margin: 0; }
+.wiki-samples ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr)); gap: 4px 18px; padding-left: 15px; font-size: 13px; }
+.wiki-samples li { overflow-wrap: anywhere; }
 .wiki-custom-topic { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block: 12px; padding: 11px 13px; border: 1px solid var(--wiki-edge); border-radius: 9px; }
 .wiki-custom-topic > div { min-width: 0; }
 .wiki-custom-topic strong { font-size: 13px; font-weight: 550; }
