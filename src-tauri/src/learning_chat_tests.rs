@@ -67,7 +67,6 @@ async fn passage_to_answer(
     let db_path = root.path().join("fresh.sqlite");
     let db = Store::open(&db_path)?;
     let project = db.create_project("Signal notebook")?;
-    let chat = db.create_chat(Some(&project.id))?;
     let file_text = format!(
         "UNSELECTED_NEIGHBOR: first observation.\n{QUOTE}\nUNSELECTED_NEIGHBOR: third observation."
     );
@@ -83,6 +82,7 @@ async fn passage_to_answer(
     std::fs::create_dir(&dir)?;
     std::fs::write(dir.join(TITLE), &file_text)?;
     db.index_project_file(&file, &text_passages(&file_text, None))?;
+    let chat = db.reader_chat(&project.id, "file", &file.id, TITLE)?;
     ensure!(
         compatible::local(&compatible::parse_base(base_url)?),
         "The live acceptance test only supports a loopback server"
@@ -134,6 +134,11 @@ async fn passage_to_answer(
     .await?;
     drop(engine);
     let reopened = Store::open(&db_path)?;
+    let discussion = reopened.reader_chat(&project.id, "file", &location.id, TITLE)?;
+    ensure!(
+        discussion.id == chat.id,
+        "The reading conversation did not resume after relaunch"
+    );
     let answer = reopened.message(&reply.id)?;
     ensure!(
         answer.status == "complete",
@@ -249,6 +254,12 @@ fn offline_archive_and_personal_notes_return_independently_openable_evidence() -
         },
     )?;
     assert_eq!(exact.id, article.id);
+    assert_eq!(exact.figures.len(), 1);
+    assert_eq!(exact.figures[0].number, 1);
+    assert_eq!(
+        article.figures[0].caption,
+        "Two viewpoints of the same hemisphere."
+    );
     assert!(exact.snippet.contains("Tycho"));
     assert!(
         evidence

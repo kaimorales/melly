@@ -752,6 +752,8 @@ fn main() {
             reader::reader_find,
             reader::reader_chat,
             reader::reader_progress,
+            reader::reader_practice_draft,
+            reader::set_reader_practice_draft,
             reader::set_reader_progress,
             project_files::open_pdf_source,
             project_files::project_files,

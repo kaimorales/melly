@@ -47,6 +47,11 @@ impl Store {
             chat_id TEXT NOT NULL UNIQUE REFERENCES chats(id) ON DELETE CASCADE,
             PRIMARY KEY(scope,kind,source_id)
         );
+        CREATE TABLE IF NOT EXISTS reader_practice_drafts(
+            project_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+            passage TEXT NOT NULL, draft TEXT NOT NULL, updated INTEGER NOT NULL,
+            PRIMARY KEY(project_id,passage)
+        );
         CREATE TRIGGER IF NOT EXISTS reader_chat_moved AFTER UPDATE OF folder_id ON chats
         WHEN OLD.folder_id IS NOT NEW.folder_id BEGIN
             DELETE FROM reader_chats WHERE chat_id=NEW.id;
@@ -109,6 +114,58 @@ impl Store {
         )?;
         tx.commit()?;
         self.chat(&chat.id)
+    }
+    pub fn reader_practice_draft(
+        &self,
+        project: &str,
+        source: crate::learning::ReadingSelection,
+    ) -> Result<Option<String>> {
+        let kind = if source.location.kind == crate::learning::ReadingKind::File {
+            "file"
+        } else {
+            "wiki"
+        };
+        self.validate_reader_source(project, kind, &source.location.id)?;
+        let key = source.into_source()?.id;
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT draft FROM reader_practice_drafts WHERE project_id=?1 AND passage=?2",
+                params![project, key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    pub fn set_reader_practice_draft(
+        &self,
+        project: &str,
+        source: crate::learning::ReadingSelection,
+        draft: Option<String>,
+    ) -> Result<()> {
+        let kind = if source.location.kind == crate::learning::ReadingKind::File {
+            "file"
+        } else {
+            "wiki"
+        };
+        self.validate_reader_source(project, kind, &source.location.id)?;
+        self.ensure_active_project(project)?;
+        let key = source.into_source()?.id;
+        let tx = self.conn.unchecked_transaction()?;
+        if let Some(draft) = draft {
+            ensure!(draft.len() <= 65_536, "Practice draft is too long");
+            tx.execute("INSERT INTO reader_practice_drafts VALUES(?1,?2,?3,unixepoch('subsec')*1000)
+              ON CONFLICT(project_id,passage) DO UPDATE SET draft=excluded.draft,updated=excluded.updated",
+              params![project,key,draft])?;
+            tx.execute("DELETE FROM reader_practice_drafts WHERE rowid IN
+              (SELECT rowid FROM reader_practice_drafts WHERE project_id=?1 ORDER BY updated DESC,rowid DESC LIMIT -1 OFFSET 64)",[project])?;
+        } else {
+            tx.execute(
+                "DELETE FROM reader_practice_drafts WHERE project_id=?1 AND passage=?2",
+                params![project, key],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
     pub fn reader_position(
         &self,

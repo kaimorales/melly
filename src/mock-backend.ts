@@ -43,6 +43,7 @@ const chats: Chat[] = [];
 const messages: Message[] = [];
 const composerDrafts = new Map<string, { content: string; attachments: never[]; editing: null; learning?: LearningScope }>();
 const readerChats = new Map<string, string>();
+const readerPractice = new Map<string,string>();
 const recentReading = new Map<string, LearningTarget[]>();
 let sampleProject: string | null = null;
 const listeners = new Map<string, Set<(payload: unknown) => void>>();
@@ -202,6 +203,14 @@ export const mockBackend: Backend = {
         readerChats.set(key, chat.id);
         result = copy(chat);
         break;
+      case 'reader_practice_draft': case 'set_reader_practice_draft': {
+        const source = args.source as import('./learning-source').LearningSource;
+        const key = JSON.stringify([projectId,source.kind,source.id,source.locator,source.quote]);
+        if (command === 'reader_practice_draft') result = readerPractice.get(key) || null;
+        else if (args.draft) readerPractice.set(key, String(args.draft));
+        else readerPractice.delete(key);
+        break;
+      }
       }
       case 'library_remember': {
         const source = {...args.location as LearningTarget, title:String(args.title)};

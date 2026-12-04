@@ -40,6 +40,34 @@ pub struct ReaderPosition {
 }
 
 #[tauri::command]
+pub fn reader_practice_draft(
+    s: State<'_, AppState>,
+    project_id: String,
+    source: melly_core::learning::ReadingSelection,
+) -> Reply<Option<String>> {
+    s.engine
+        .store
+        .lock()
+        .unwrap()
+        .reader_practice_draft(&project_id, source)
+        .map_err(error)
+}
+#[tauri::command]
+pub fn set_reader_practice_draft(
+    s: State<'_, AppState>,
+    project_id: String,
+    source: melly_core::learning::ReadingSelection,
+    draft: Option<String>,
+) -> Reply<()> {
+    s.engine
+        .store
+        .lock()
+        .unwrap()
+        .set_reader_practice_draft(&project_id, source, draft)
+        .map_err(error)
+}
+
+#[tauri::command]
 pub fn reader_chat(
     s: State<'_, AppState>,
     project_id: String,
