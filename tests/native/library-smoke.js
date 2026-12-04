@@ -35,6 +35,40 @@
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }
+  async function saveOneWikipediaArticle() {
+    const title = 'Computer architecture';
+    const name = 'Architecture notebook';
+    await click('Download Wikipedia packs');
+    type(await element('input[aria-label="Find a Wikipedia pack"]'), title);
+    await click('Choose articles');
+    const dialog = await element('.wiki-article-dialog');
+    const result = await waitFor('English Wikipedia search result for ' + title, () =>
+      dialog.querySelector('input[type="checkbox"][aria-label="Computer architecture"]') || dialog.querySelector('[role="alert"]'), 20000);
+    if (result.getAttribute('role') === 'alert') throw new Error('Article search failed: ' + result.textContent);
+    result.click();
+    type(dialog.querySelector('label.field input'), name);
+    await click('Save 1 article');
+    const shelf = await waitFor('new single-article pack', () =>
+      document.querySelector('.wiki-browser h3')?.textContent === name || dialog.querySelector('[role="alert"]'), 25000);
+    if (shelf !== true) throw new Error('Could not save the selection: ' + shelf.textContent);
+    const packs = await invoke('wiki_packs');
+    const pack = packs.find(item => item.title === name);
+    if (!pack || pack.articles !== 1 || !pack.bytes)
+      throw new Error('The saved native pack did not contain exactly one article.');
+    const listed = await invoke('wiki_browse', {packId:pack.id, after:null});
+    if (listed.next || listed.items.length !== 1 || listed.items[0].title !== title)
+      throw new Error('The native index returned an article outside the selection.');
+    const row = await waitFor('selected article on the offline shelf', () =>
+      [...document.querySelectorAll('.wiki-browser .wiki-result strong')].find(item => item.textContent === title));
+    row.closest('button').click();
+    const sections = await waitFor('selected offline article in the reader', () => {
+      if (document.querySelector('.reader-page-head h1')?.textContent !== title) return false;
+      const content = [...document.querySelectorAll('.reader-wiki [data-reader-section]')]
+        .filter(section => section.querySelector('[data-passage-text]')?.textContent.trim());
+      return content.length > 1 && content.length;
+    });
+    return {articles:pack.articles, bytes:pack.bytes, sections};
+  }
   try {
     if (!document.querySelector('.app.native')) throw new Error('Expected the native frontend');
     const libraryStart = performance.now();
@@ -127,6 +161,7 @@
     const mapSource = await waitFor('map source', () => [...document.querySelectorAll('.concept-map .study-list-row')].find(row => row.textContent.includes('Attention seminar.txt')));
     mapSource.click();
     await waitFor('exact transcript citation', () => document.querySelector('[aria-label="Selected passage actions"] q')?.textContent === detail.sources[0].quote);
+    let articleSelection;
     if (window.__MELLY_SMOKE_SURFACE__ === 'reader' || window.__MELLY_SMOKE_SURFACE__ === 'map') {
       await click('Try it myself');
       await labeledButton('See learning evidence');
@@ -137,7 +172,9 @@
     } else {
       await click('Library');
       await element('input[aria-label="Search library"]');
-      if (['catalog', 'editions'].includes(window.__MELLY_SMOKE_SURFACE__)) {
+      if (window.__MELLY_SMOKE_SURFACE__ === 'selection') {
+        articleSelection = await saveOneWikipediaArticle();
+      } else if (['catalog', 'editions'].includes(window.__MELLY_SMOKE_SURFACE__)) {
         await click('Download Wikipedia packs');
         const subjectSearch = await element('input[aria-label="Find a Wikipedia pack"]');
         const subject = name => document.querySelector('button[aria-label="Inspect ' + name + '"]');
@@ -169,7 +206,7 @@
     }
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     samples.sort((a, b) => a - b);
-    await finish({ ok: true, firstLibraryMs, searchDisplayMs, lookupMedianMs: samples[12], lookupP95Ms: samples[23], samples: samples.length, corpusSize, transcriptPractice: true });
+    await finish({ ok: true, firstLibraryMs, searchDisplayMs, lookupMedianMs: samples[12], lookupP95Ms: samples[23], samples: samples.length, corpusSize, transcriptPractice: true, articleSelection });
   } catch (error) {
     await finish({ ok: false, error: String(error) });
   }
