@@ -1,6 +1,7 @@
 use crate::{AppState, Reply, error};
 use melly_core::projects::{ProjectFile, valid_name};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use tauri::State;
 
 fn transcript_name(title: &str, fallback: &str) -> Reply<String> {
@@ -83,28 +84,6 @@ pub async fn lecture_capture_audio(
         {
             return Err("Choose an .m4a filename for the recording.".into());
         }
-        let parent = dest.parent().ok_or("Choose a recording destination")?;
-        let staging = tempfile::Builder::new()
-            .prefix(".melly-recording-")
-            .suffix(".m4a")
-            .tempfile_in(parent)
-            .map_err(|_| "Cannot write a recording in that folder.")?
-            .into_temp_path();
-        if native_session(&app, &staging, &language, true)
-            .await?
-            .is_none()
-        {
-            return Ok(None);
-        }
-        staging
-            .persist(&dest)
-            .map_err(|failure| match failure.path.keep() {
-                Ok(path) => format!(
-                    "Could not move the recording. Your audio is at {}.",
-                    path.display()
-                ),
-                Err(_) => "Could not save the recording. Check available storage.".to_owned(),
-            })?;
         dest
     } else {
         let Some(path) = crate::attachments::pick_path(&app, false).await? else {
@@ -112,6 +91,23 @@ pub async fn lecture_capture_audio(
         };
         path
     };
+    // Native pickers are cancellable and do not own audio. From this point Quit
+    // stops the native session and waits for its recording or finished transcript to save.
+    let _capture = s
+        .lecture_capture
+        .try_lock()
+        .map_err(|_| "Finish the current lecture capture first.")?;
+    if s.shutdown_requested.load(Ordering::Acquire) {
+        return Ok(None);
+    }
+    if record
+        && !record_to(&audio, async |staging| {
+            native_session(&app, staging, &language, true).await
+        })
+        .await?
+    {
+        return Ok(None);
+    }
     let stem = audio
         .file_stem()
         .and_then(|value| value.to_str())
@@ -121,6 +117,42 @@ pub async fn lecture_capture_audio(
         return Ok(None);
     };
     save(&s, project_id, name, text).await.map(Some)
+}
+
+async fn record_to(
+    dest: &Path,
+    record: impl AsyncFnOnce(&Path) -> Reply<Option<String>>,
+) -> Reply<bool> {
+    let parent = dest.parent().ok_or("Choose a recording destination")?;
+    let staging = tempfile::Builder::new()
+        .prefix(".melly-recording-")
+        .suffix(".m4a")
+        .tempfile_in(parent)
+        .map_err(|_| "Cannot write a recording in that folder.")?
+        .into_temp_path();
+    if record(&staging).await?.is_none() {
+        return Ok(false);
+    }
+    staging
+        .persist(dest)
+        .map_err(|failure| match failure.path.keep() {
+            Ok(path) => format!(
+                "Could not move the recording. Your audio is at {}.",
+                path.display()
+            ),
+            Err(_) => "Could not save the recording. Check available storage.".to_owned(),
+        })?;
+    Ok(true)
+}
+
+pub(crate) fn finish_for_quit() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        unsafe extern "C" {
+            fn melly_lecture_finish_for_quit();
+        }
+        melly_lecture_finish_for_quit();
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -163,6 +195,16 @@ async fn native_session(
         .ok_or("Melly's window is unavailable")?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.run_on_main_thread(move || {
+        // A Quit can arrive between selecting a destination and opening the
+        // recorder, or between promoting a recording and starting transcription.
+        if window
+            .state::<AppState>()
+            .shutdown_requested
+            .load(Ordering::Acquire)
+        {
+            let _ = tx.send(Ok(None));
+            return;
+        }
         let Ok(native) = window.ns_window() else {
             let _ = tx.send(Err("Window is unavailable".into()));
             return;
@@ -195,5 +237,29 @@ mod tests {
         assert_eq!(transcript_name("  Modes  ", "Audio").unwrap(), "Modes.txt");
         assert_eq!(transcript_name("", "Week 2").unwrap(), "Week 2.txt");
         assert!(transcript_name("../escape", "Audio").is_err());
+    }
+
+    #[tokio::test]
+    async fn stopping_saves_recorded_audio_and_discard_keeps_the_old_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("Lecture.m4a");
+        std::fs::write(&dest, b"previous recording").unwrap();
+        let cancelled = record_to(&dest, async |staging| {
+            std::fs::write(staging, b"partial recording").unwrap();
+            Ok(None)
+        })
+        .await
+        .unwrap();
+        assert!(!cancelled);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"previous recording");
+        let saved = record_to(&dest, async |staging| {
+            std::fs::write(staging, b"finished recording").unwrap();
+            Ok(Some(String::new()))
+        })
+        .await
+        .unwrap();
+        assert!(saved);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"finished recording");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

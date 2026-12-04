@@ -52,12 +52,14 @@ static MellyLecture *activeLecture;
 }
 - (void)cancel:(id)sender { [self finish:0 text:@""]; }
 - (void)windowClosed:(NSNotification *)notification {
-    if (self.recorder.isRecording) [self.recorder stop];
-    else [self finish:0 text:@""];
+    if (self.recorder.isRecording) [self stop:nil];
+    else if (!self.recorder) [self finish:0 text:@""];
 }
 - (void)stop:(id)sender {
     if (!self.recorder.isRecording) return;
-    [self.recorder stop];
+    // AVAudioRecorder.stop closes the file. Complete after the stop in finish:
+    // so Rust can promote it before the application exits.
+    [self finish:1 text:@""];
 }
 - (void)audioRecorderDidFinishRecording:(AVAudioRecorder *)recorder successfully:(BOOL)flag {
     [self finish:flag ? 1 : -1 text:flag ? @"" : @"The microphone recording was interrupted."];
@@ -234,6 +236,12 @@ static MellyLecture *activeLecture;
     }});
 }
 @end
+
+void melly_lecture_finish_for_quit(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [activeLecture windowClosed:nil];
+    });
+}
 
 void melly_lecture(NSWindow *window, const char *path, const char *locale, bool record,
                    void *context, LectureCompletion complete) {

@@ -43,6 +43,7 @@ struct AppState {
     file_edits: Mutex<file_edits::FileEdits>,
     coding_approvals: Mutex<coding_tools::Approvals>,
     project_operations: Arc<Mutex<()>>,
+    lecture_capture: Arc<tokio::sync::Mutex<()>>,
     project_scans: Mutex<std::collections::HashMap<String, CancellationToken>>,
     login: Mutex<login_state::LoginState>,
     plan_namespaces: Mutex<AuthNamespaces>,
@@ -648,6 +649,7 @@ fn main() {
             app.manage(AppState {
                 engine,
                 project_operations: Arc::new(Mutex::new(())),
+                lecture_capture: Arc::default(),
                 project_scans: Mutex::new(std::collections::HashMap::new()),
                 login: Mutex::new(login_state::LoginState::default()),
                 plan_namespaces: Mutex::new(namespaces),
@@ -826,6 +828,8 @@ fn main() {
             auth::begin_shutdown();
             state.login.lock().unwrap().cancel();
             state.engine.stop_all();
+            lecture::finish_for_quit();
+            let capture = state.lecture_capture.clone();
             let engine = state.engine.clone();
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
@@ -839,7 +843,11 @@ fn main() {
                 };
                 // Stop can remove the chat before a detached rotating renewal
                 // finishes. Its lifetime is tracked independently of the chat.
-                let _ = tokio::join!(persist_chat, auth::drain_pending(auth::EXIT_DRAIN_TIMEOUT));
+                let _ = tokio::join!(
+                    persist_chat,
+                    auth::drain_pending(auth::EXIT_DRAIN_TIMEOUT),
+                    async { drop(capture.lock().await) }
+                );
                 app.state::<AppState>()
                     .shutdown_complete
                     .store(true, std::sync::atomic::Ordering::Release);
