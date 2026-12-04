@@ -23,7 +23,20 @@ pub fn profile(app: &tauri::App) -> Result<PathBuf> {
     Ok(path)
 }
 
+#[path = "../../crates/melly-core/tests/fixtures/night_sky.rs"]
+mod night_sky;
+
 pub fn run(app: &tauri::AppHandle) -> Result<()> {
+    let archive = app
+        .state::<crate::AppState>()
+        .profile_dir
+        .join("night-sky.zim");
+    night_sky::fixture(&archive);
+    let wiki = app.state::<crate::wiki::WikiState>();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let pack = wiki.library.import(&archive, &cancel, &|_, _, _| {})?;
+    wiki.library.index(&pack.id, &cancel, &|_, _, _| {})?;
+
     let window = app
         .get_webview_window("main")
         .context("Missing Melly window")?;
@@ -54,7 +67,15 @@ pub fn run(app: &tauri::AppHandle) -> Result<()> {
         println!("MELLY_SMOKE {}", event.payload());
         handle.exit(0);
     });
-    window.eval(include_str!("../../tests/native/library-smoke.js"))?;
+    let surface = match std::env::var("MELLY_SMOKE_SURFACE").as_deref() {
+        Ok("reader") => "reader",
+        Ok("map") => "map",
+        _ => "library",
+    };
+    window.eval(format!(
+        "window.__MELLY_SMOKE_SURFACE__='{surface}';\n{}",
+        include_str!("../../tests/native/library-smoke.js")
+    ))?;
     Ok(())
 }
 

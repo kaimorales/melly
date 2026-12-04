@@ -4,13 +4,15 @@ version = "1.0.0"
 edition = "2024"
 
 [features]
-native-smoke = []
+native-smoke = ["dep:md-5", "dep:zstd"]
 
 [build-dependencies]
 cc = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+md-5 = { version = "0.10", optional = true }
+zstd = { version = "0.13", optional = true }
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
 melly-core = { path = "../crates/melly-core" }

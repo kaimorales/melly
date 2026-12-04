@@ -91,9 +91,59 @@
     if (remaining.length) throw new Error('Graded question remained in the due queue');
     await click('Library');
     await element('input[aria-label="Search library"]');
+    const byTitle = (selector, title) => waitFor(title, () => [...document.querySelectorAll(selector)].find(e => e.textContent === title));
+    (await byTitle('.library-row strong', 'Offline Wikipedia')).closest('button').click();
+    (await byTitle('.wiki-result strong', 'Night sky')).closest('button').click();
+    (await byTitle('.wiki-result strong', 'Moon')).closest('button').click();
+    await element('[data-reader-section="Motion"]');
+    const image = await element('.archived-figure img');
+    if (!image.src.startsWith('data:image/png;base64,')) throw new Error('Archived image did not resolve locally');
+    (await byTitle('.reader-wiki .reader-inline-link', 'libration')).click();
+    await waitFor('offline article hyperlink', () => document.querySelector('.reader-wiki')?.textContent.includes('The angle of view shifts slightly.'));
+    await click('Library');
+    await element('input[aria-label="Search library"]');
+    await click('Lecture capture');
+    await click('Paste a transcript');
+    const capture = await element('[aria-label="Lecture capture"]');
+    type(capture.querySelector('input[maxlength="100"]'), 'Attention seminar');
+    type(capture.querySelector('textarea'), 'The attention output is a weighted sum of the values.');
+    await click('Save transcript');
+    const passage = await element('[data-passage-text]');
+    if (!passage.textContent.includes('weighted sum')) throw new Error('Saved transcript did not open in the reader');
+    passage.click();
+    await click('Try it myself');
+    const question = await element('.tutor-question');
+    const numbers = /values are (\d+) and (\d+)/.exec(question.textContent);
+    if (!numbers) throw new Error('The reader did not offer a worked transfer question');
+    const calculated = (Number(numbers[1]) + 3 * Number(numbers[2])) / 4;
+    type(await element('[aria-label="Passage practice"] textarea'), String(calculated));
+    await click('Check my answer');
+    await click('Save for review');
+    await waitFor('recall saved', () => document.querySelector('[aria-label="Passage practice"]')?.textContent.includes('Saved for review'));
+    await click('See learning evidence');
+    await waitFor('worked evidence on the map', () => document.querySelector('.concept-state')?.textContent.includes('Demonstrated'));
+    const detail = await invoke('knowledge_detail', {projectId, name:'Weighted sum'});
+    const attempt = detail.evidence[0];
+    if (attempt.firstAnswer !== String(calculated) || attempt.usedHint || detail.notes.length !== 1 || detail.concept.dueAt <= Date.now())
+      throw new Error('First answer, future review, or note link missing');
+    if (detail.sources[0].title !== 'Attention seminar.txt') throw new Error('Wrong transcript provenance');
+    const mapSource = await waitFor('map source', () => [...document.querySelectorAll('.concept-map .study-list-row')].find(row => row.textContent.includes('Attention seminar.txt')));
+    mapSource.click();
+    await waitFor('exact transcript citation', () => document.querySelector('[aria-label="Selected passage actions"] q')?.textContent === detail.sources[0].quote);
+    if (window.__MELLY_SMOKE_SURFACE__ === 'reader' || window.__MELLY_SMOKE_SURFACE__ === 'map') {
+      await click('Try it myself');
+      await labeledButton('See learning evidence');
+      if (window.__MELLY_SMOKE_SURFACE__ === 'map') {
+        await click('See learning evidence');
+        await element('.concept-attempt summary');
+      }
+    } else {
+      await click('Library');
+      await element('input[aria-label="Search library"]');
+    }
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     samples.sort((a, b) => a - b);
-    await finish({ ok: true, firstLibraryMs, searchDisplayMs, lookupMedianMs: samples[12], lookupP95Ms: samples[23], samples: samples.length, corpusSize });
+    await finish({ ok: true, firstLibraryMs, searchDisplayMs, lookupMedianMs: samples[12], lookupP95Ms: samples[23], samples: samples.length, corpusSize, transcriptPractice: true });
   } catch (error) {
     await finish({ ok: false, error: String(error) });
   }

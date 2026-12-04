@@ -33,13 +33,14 @@ try {
     if (!report) throw new Error('The native frontend did not complete the smoke test.');
     const result = JSON.parse(report.slice('MELLY_SMOKE '.length));
     if (!result.ok) throw new Error(result.error);
+    if (!result.transcriptPractice) throw new Error('The transcript to map journey did not finish.');
     if (result.samples !== 25) throw new Error('The native search checks did not finish.');
     const persisted = execFileSync('/usr/bin/sqlite3', ['-readonly', join(profile, 'melly.sqlite3'), `
       SELECT (SELECT count(*) FROM study_notes),
              count(*) FROM study_attempts
       WHERE rating='good' AND answer='Two lenses.' AND next_due_at > reviewed_at;`],
     {encoding: 'utf8'}).trim();
-    if (persisted !== result.corpusSize + '|1') throw new Error('The indexed notes or review did not survive shutdown.');
+    if (persisted !== (result.corpusSize + 1) + '|1') throw new Error('The indexed notes or review did not survive shutdown.');
     const launch = JSON.parse(await readFile(join(profile, 'startup-metric.json'), 'utf8'));
     if (process.env.MELLY_SMOKE_SNAPSHOT) {
       await copyFile(join(profile, 'library.png'), resolve(process.env.MELLY_SMOKE_SNAPSHOT), constants.COPYFILE_EXCL);
