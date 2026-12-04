@@ -252,3 +252,49 @@ fn an_attempted_exercise_is_due_tomorrow_and_retries_keep_its_date() -> Result<(
     assert!(db.study_save_after(&p, &n, Some(&a.id)).is_err());
     Ok(())
 }
+
+#[test]
+fn pages_keep_equal_timestamp_attempts_and_self_corrections_report_explicit_gaps() -> Result<()> {
+    let db = Store::memory()?;
+    let p = db.create_folder("Practice")?.id;
+    let mut ids = Vec::new();
+    for i in 0..65 {
+        let mut a = assessment(&format!("example-{i}"));
+        a.basis = Basis::SelfRated;
+        a.outcome = Outcome::Ungraded;
+        db.record_at(&p, &a, 100)?;
+        ids.push(a.id);
+    }
+    let detail = db.knowledge_detail(&p, "Weighted sum")?;
+    assert_eq!(detail.concept.state, LearningState::Encountered);
+    let mut seen: Vec<_> = detail.evidence.into_iter().map(|e| e.input.id).collect();
+    let mut before = detail.next_evidence;
+    while let Some(id) = before {
+        let page = db.knowledge_evidence(&p, "Weighted sum", Some(&id))?;
+        seen.extend(page.items.into_iter().map(|e| e.input.id));
+        before = page.next;
+    }
+    ids.reverse();
+    assert_eq!(seen, ids);
+    let correction = |outcome| AssessmentUpdate {
+        revision: None,
+        proposal: None,
+        outcome: Some(outcome),
+        reason: Some("I confused the coefficients.".into()),
+    };
+    db.knowledge_update(&p, &ids[0], &correction(Outcome::Incorrect))?;
+    assert_eq!(
+        db.knowledge_detail(&p, "Weighted sum")?.concept.state,
+        LearningState::Learning
+    );
+    db.knowledge_update(&p, &ids[0], &correction(Outcome::Correct))?;
+    assert_eq!(
+        db.knowledge_detail(&p, "Weighted sum")?.concept.state,
+        LearningState::Encountered
+    );
+    assert!(
+        db.knowledge_evidence(&p, "Dot product", Some(&ids[0]))
+            .is_err()
+    );
+    Ok(())
+}

@@ -689,6 +689,7 @@ fn main() {
             wiki::wiki_discard_download,
             knowledge::knowledge_map,
             knowledge::knowledge_detail,
+            knowledge::knowledge_evidence,
             knowledge::knowledge_encounter,
             knowledge::knowledge_record,
             knowledge::knowledge_update,

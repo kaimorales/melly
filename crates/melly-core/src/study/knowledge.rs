@@ -124,11 +124,18 @@ pub struct ConceptNote {
     pub title: String,
 }
 #[derive(Debug, Serialize)]
+pub struct EvidencePage {
+    pub items: Vec<Evidence>,
+    pub next: Option<String>,
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ConceptDetail {
     pub concept: Concept,
     pub sources: Vec<StudySource>,
     pub notes: Vec<ConceptNote>,
     pub evidence: Vec<Evidence>,
+    pub next_evidence: Option<String>,
 }
 
 fn text_field(value: &str, max: usize, label: &str) -> Result<()> {
@@ -297,9 +304,11 @@ impl Store {
             .optional()?
             .context("Attempt unavailable in this project")?;
         let encoded = serde_json::to_string(change)?;
-        tx.execute("INSERT INTO concept_amendments(attempt,at,change) SELECT ?1,?2,?3
+        let inserted=tx.execute("INSERT INTO concept_amendments(attempt,at,change) SELECT ?1,?2,?3
             WHERE (SELECT change FROM concept_amendments WHERE attempt=?1 ORDER BY rowid DESC LIMIT 1) IS NOT ?3",params![id,current_time(),encoded])?;
-        map::recompute(&tx, project, &name)?;
+        if inserted > 0 && (change.outcome.is_some() || change.proposal.is_some()) {
+            map::recompute(&tx, project, &name)?;
+        }
         tx.commit()?;
         Ok(())
     }

@@ -45,6 +45,7 @@ export interface ConceptDetail {
   sources: StudySource[];
   notes: { id: string; title: string }[];
   evidence: Evidence[];
+  nextEvidence: string | null;
 }
 function write<T>(projectId: string, command: string, args: Record<string, unknown>) {
   return backend.invoke<T>(command, { projectId, ...args }).then(result => { studyChanged(projectId); return result; });
@@ -53,6 +54,7 @@ export const knowledge = {
   goal: (projectId: string) => backend.invoke<string | null>('knowledge_goal', {projectId}),
   setGoal: (projectId: string, name: string | null) => write<void>(projectId, 'knowledge_set_goal', {name}),
   map: (projectId: string, focus = '', query = '') => backend.invoke<Neighborhood>('knowledge_map', {projectId, focus, query}),
+  evidence: (projectId:string,name:string,before:string) => backend.invoke<{items:Evidence[];next:string|null}>('knowledge_evidence',{projectId,name,before}),
   detail: (projectId: string, name: string) => backend.invoke<ConceptDetail>('knowledge_detail', {projectId, name}),
   encounter: (projectId: string, name: string, source: StudySource | null = null, noteId: string | null = null) => write<void>(projectId, 'knowledge_encounter', {name, source, noteId}),
   record: (projectId: string, input: Assessment) => write<void>(projectId, 'knowledge_record', {input}),

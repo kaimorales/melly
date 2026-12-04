@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ConceptEvidence } from './ConceptEvidence';
+import { ConceptHistory } from './ConceptHistory';
 import { ConceptDiagram } from './ConceptDiagram';
 import { ConceptRelations } from './ConceptRelations';
 import { knowledge, type Concept, type ConceptDetail, type LearningState, type Neighborhood } from './knowledge-api';
@@ -104,10 +104,7 @@ export function KnowledgeMap({ projectId, focus = '', source, noteId, onBack, on
         {detail.notes.map(n => <button className="study-list-row" key={n.id} onClick={() => onNote(n.id)}><strong>{n.title}</strong><small>Project note</small></button>)}
         {!detail.sources.length && !detail.notes.length && <p className="study-muted">Open Connections on a passage or note to link it here.</p>}
       </section>
-      <section className="study-block"><h3>Learning evidence</h3>
-        {detail.evidence.map(item => <ConceptEvidence key={item.id} projectId={projectId} item={item} onRead={onRead} />)}
-        {!detail.evidence.length && <p className="study-muted">No attempts recorded yet.</p>}
-      </section>
+      <ConceptHistory key={focus} projectId={projectId} detail={detail} onRead={onRead} />
     </>}
     {!area && !error && <p role="status">Opening map…</p>}
     {goal && <section className="study-block"><div className="study-heading-row"><h3>Learning goal</h3>

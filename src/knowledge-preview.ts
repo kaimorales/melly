@@ -4,7 +4,7 @@ import { studyPreview } from './study-preview';
 import type { Source } from './types';
 import type { StudyNote, StudySource } from './study-types';
 
-type Node = Omit<ConceptDetail,'notes'> & { noteIds: string[]; citationId: string };
+type Node = Omit<ConceptDetail,'notes'|'nextEvidence'> & { noteIds: string[]; citationId: string };
 type Graph = {nodes: Map<string, Node>; edges: ConceptEdge[]; goal: string | null};
 const projects = new Map<string,Graph>();
 const key = (s: string) => s.toLowerCase();
@@ -42,7 +42,8 @@ function recompute(n:Node) {
   for(const e of [...n.evidence].reverse()) {
     const fresh=!seen.has(e.variant);seen.add(e.variant);
     const score=e.correction?.outcome ?? e.proposal?.outcome ?? e.outcome;
-    if(score==='ungraded' || (e.basis==='self' && !e.proposal))continue;
+    const reportedGap = e.correction && (score==='partial' || score==='incorrect');
+    if(score==='ungraded' || (e.basis==='self' && !e.proposal && !reportedGap))continue;
     if(score!=='correct') {first=null;state='learning';continue;}
     if(e.usedHint) {if(state==='encountered')state='learning';continue;}
     if(first===null) {first=e.at;state='demonstrated';}
@@ -93,9 +94,16 @@ export function knowledgePreview<T>(command:string,args:Record<string,unknown>):
         }
         throw new Error('Attempt unavailable in this project.');
       }
+      case 'knowledge_evidence':{
+        const records=g.nodes.get(key(name))?.evidence ?? [];
+        const index=records.findIndex(e=>e.id===args.before);
+        if(index===-1)throw new Error('Earlier attempts unavailable in this concept.');
+        const items=records.slice(index+1,index+31);
+        return {items,next:records.length>index+31?items.at(-1)?.id:null};
+      }
       case 'knowledge_detail':{
         const n=g.nodes.get(key(name));if(!n)throw new Error('Concept unavailable in this project.');
-        return {concept:summary(n),sources:n.sources,notes:linkedNotes(n).map(note=>({id:note.id,title:note.body || note.question})),evidence:n.evidence.slice(0,30)};
+        return {concept:summary(n),sources:n.sources,notes:linkedNotes(n).map(note=>({id:note.id,title:note.body || note.question})),evidence:n.evidence.slice(0,30),nextEvidence:n.evidence.length>30?n.evidence[29].id:null};
       }
       case 'knowledge_map':{
         const focus=key(String(args.focus||'')),query=key(String(args.query||''));

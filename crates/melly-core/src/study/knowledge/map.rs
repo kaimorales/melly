@@ -93,7 +93,9 @@ pub(super) fn recompute(db: &Connection, p: &str, name: &str) -> Result<()> {
             .as_ref()
             .or(proposal.as_ref())
             .unwrap_or(&outcome);
-        let assessed = basis != "self" || proposal.is_some();
+        // An explicitly reported gap is actionable. Self-confidence alone cannot establish a demonstration.
+        let reported_gap = correction.is_some() && (result == "partial" || result == "incorrect");
+        let assessed = basis != "self" || proposal.is_some() || reported_gap;
         if result == "ungraded" || !assessed {
             continue;
         }
@@ -176,7 +178,44 @@ impl Store {
             .context("Concept unavailable in this project")?;
         let sources=self.conn.prepare("SELECT source FROM concept_sources WHERE project=?1 AND name=?2 ORDER BY rowid DESC LIMIT 40")?.query_map([p,name],|r|json(r.get(0)?))?.collect::<rusqlite::Result<_>>()?;
         let notes=self.conn.prepare("SELECT n.id,substr(coalesce(nullif(n.body,''),n.question),1,160) FROM concept_notes c JOIN study_notes n ON n.id=c.note WHERE project=?1 AND name=?2 ORDER BY n.updated_at DESC LIMIT 40")?.query_map([p,name],|r|Ok(ConceptNote{id:r.get(0)?,title:r.get(1)?}))?.collect::<rusqlite::Result<_>>()?;
-        let evidence=self.conn.prepare("SELECT input,at FROM concept_attempts WHERE project=?1 AND name=?2 ORDER BY at DESC,rowid DESC LIMIT 30")?.query_map([p,name],|r|Ok(Evidence{input:json(r.get(0)?)?,at:r.get(1)?,revision:None,correction:None,proposal:None}))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let page = self.knowledge_evidence(p, name, None)?;
+        Ok(ConceptDetail {
+            concept,
+            sources,
+            notes,
+            evidence: page.items,
+            next_evidence: page.next,
+        })
+    }
+    pub fn knowledge_evidence(
+        &self,
+        p: &str,
+        name: &str,
+        before: Option<&str>,
+    ) -> Result<EvidencePage> {
+        self.ensure_active_project(p)?;
+        name_field(name)?;
+        let (at, sequence) = if let Some(id) = before {
+            valid_id(id)?;
+            self.conn
+                .query_row(
+                    "SELECT at,rowid FROM concept_attempts WHERE project=?1 AND name=?2 AND id=?3",
+                    [p, name, id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .context("Earlier attempts unavailable in this concept")?
+        } else {
+            (i64::MAX, i64::MAX)
+        };
+        let mut evidence=self.conn.prepare("SELECT input,at FROM concept_attempts WHERE project=?1 AND name=?2 AND (at,rowid)<(?3,?4)
+            ORDER BY at DESC,rowid DESC LIMIT 31")?.query_map(params![p,name,at,sequence],|r|Ok(Evidence{input:json(r.get(0)?)?,at:r.get(1)?,revision:None,correction:None,proposal:None}))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let next = if evidence.len() > 30 {
+            evidence.pop();
+            evidence.last().map(|e| e.input.id.clone())
+        } else {
+            None
+        };
         let mut amended = Vec::with_capacity(evidence.len());
         let mut changes = self.conn.prepare(
             "SELECT change FROM concept_amendments WHERE attempt=?1 ORDER BY rowid DESC",
@@ -203,11 +242,9 @@ impl Store {
             }
             amended.push(e);
         }
-        Ok(ConceptDetail {
-            concept,
-            sources,
-            notes,
-            evidence: amended,
+        Ok(EvidencePage {
+            items: amended,
+            next,
         })
     }
     pub fn knowledge_goal(&self, p: &str) -> Result<Option<String>> {

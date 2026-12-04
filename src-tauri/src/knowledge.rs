@@ -20,6 +20,18 @@ pub async fn knowledge_detail(
     query(s, move |db| db.knowledge_detail(&project_id, &name)).await
 }
 #[tauri::command]
+pub async fn knowledge_evidence(
+    s: State<'_, AppState>,
+    project_id: String,
+    name: String,
+    before: Option<String>,
+) -> Reply<EvidencePage> {
+    query(s, move |db| {
+        db.knowledge_evidence(&project_id, &name, before.as_deref())
+    })
+    .await
+}
+#[tauri::command]
 pub async fn knowledge_encounter(
     s: State<'_, AppState>,
     project_id: String,

@@ -36,3 +36,27 @@ test('a scheduled transfer exercise survives leaving and keeps first and revised
   await expect(page.getByText('99',{exact:true})).toBeVisible();
   await expect(page.getByText('I used the wrong weights.')).toBeVisible();
 });
+
+test('older evidence stays inspectable after a concept accumulates over thirty attempts',async({page})=>{
+  await page.goto('/');
+  await page.getByRole('button',{name:'Try an example'}).click();
+  await page.getByRole('button',{name:'Project options for Astronomy'}).click();
+  await page.getByRole('menuitem',{name:'Open library'}).click();
+  const projectId=await page.getByLabel('Library project').inputValue();
+  await page.evaluate(async projectId=>{
+    const url=performance.getEntriesByType('resource').find(entry=>/\/src\/mock-backend\.ts(?:\?|$)/.test(entry.name))!.name;
+    const {mockBackend}=await import(url);
+    for(let i=0;i<32;i++)await mockBackend.invoke('knowledge_record',{projectId,input:{
+      id:crypto.randomUUID(),concept:'Orbit',question:'Prediction '+i,criterion:'Use the given orbit.',firstAnswer:'An example answer.',usedHint:false,
+      variant:'orbit-'+i,outcome:'ungraded',basis:'self',reason:'Compare the explanation.',
+      source:{kind:'wiki',id:'sample/orbit',locator:'Law',quote:'Kepler describes the orbit.',title:'Orbit'},
+    }});
+  },projectId);
+  await page.getByRole('button',{name:'Knowledge map',exact:true}).click();
+  await page.getByRole('button',{name:/Orbit.*Encountered/}).click();
+  await expect(page.locator('.concept-attempt')).toHaveCount(30);
+  await page.getByRole('button',{name:'Earlier attempts'}).click();
+  await expect(page.locator('.concept-attempt')).toHaveCount(32);
+  await page.getByText('Prediction 0',{exact:true}).click();
+  await expect(page.getByText('An example answer.',{exact:true}).last()).toBeVisible();
+});
