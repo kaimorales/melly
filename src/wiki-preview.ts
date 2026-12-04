@@ -3,6 +3,7 @@ import type { WikiCatalogEntry, WikiHit, WikiPack, WikiProgress } from './wiki-t
 
 const id = 'fbd2eee1-73e5-49e1-ad88-7529a2339194';
 const entry: WikiCatalogEntry = {
+  collection: 'example-astronomy', articleCount: 2, pictures: false,
   id, title: 'Astronomy · example pack', description: 'Two articles in the browser preview.',
   language: 'eng', date: '', edition: 'nopic', bytes: 8400,
 };
@@ -26,7 +27,7 @@ let transfer: WikiProgress | undefined;
 
 export async function previewWiki(command: string, args: Record<string, unknown> = {}, emit?: (event: string, value: unknown) => void): Promise<unknown> {
   switch (command) {
-    case 'wiki_catalog': return [entry].filter(e => !args.query || (e.title + ' Wikipedia').toLowerCase().includes(String(args.query).toLowerCase()));
+    case 'wiki_catalog': return {entries: [entry].filter(e => (!args.language || e.language === args.language) && (!args.query || (e.title + ' Wikipedia').toLowerCase().includes(String(args.query).toLowerCase()))), next: null};
     case 'wiki_packs': return installed ? [pack] : [];
     case 'wiki_progress': return transfer ? [{ ...transfer }] : [];
     case 'wiki_import': throw new Error('Use the native Mac app to choose a .zim file.');
@@ -53,6 +54,10 @@ export async function previewWiki(command: string, args: Record<string, unknown>
     case 'wiki_discard_download': if (transfer?.phase === 'paused' && args.id === transfer.id) transfer = undefined; return;
     case 'wiki_index': if (installed && args.packId === id) return pack; throw new Error('Unknown preview pack.');
     case 'wiki_remove': if (args.packId === id) installed = false; return;
+    case 'wiki_browse': {
+      if (!installed || args.packId !== id) throw new Error('This preview pack is unavailable.');
+      return {items: pages.map(p => ({packId:id,path:p.path,title:p.title,snippet:''})).sort((a,b) => a.title.localeCompare(b.title)), next:null};
+    }
     case 'wiki_search': {
       if (!installed || (args.packId && args.packId !== id)) return [];
       const terms = String(args.query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);

@@ -8,7 +8,14 @@ use std::{sync::OnceLock, time::Duration};
 use url::Url;
 use uuid::Uuid;
 
+#[derive(Debug, Serialize)]
+pub struct CatalogPage {
+    pub entries: Vec<CatalogEntry>,
+    pub next: Option<u32>,
+}
+
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CatalogEntry {
     pub id: String,
     pub title: String,
@@ -16,6 +23,9 @@ pub struct CatalogEntry {
     pub language: String,
     pub date: String,
     pub edition: String,
+    pub collection: String,
+    pub article_count: Option<u64>,
+    pub pictures: Option<bool>,
     pub bytes: u64,
     #[serde(skip)]
     pub(super) manifest: Url,
@@ -40,8 +50,7 @@ fn field<'a>(node: Node<'a, '_>, name: &str) -> &'a str {
         .trim()
 }
 
-fn catalog(xml: &str) -> Result<Vec<CatalogEntry>> {
-    let doc = Document::parse(xml)?;
+fn catalog(doc: &Document<'_>) -> Vec<CatalogEntry> {
     let mut out = Vec::new();
     for node in doc
         .descendants()
@@ -85,6 +94,13 @@ fn catalog(xml: &str) -> Result<Vec<CatalogEntry>> {
                 .unwrap_or_default()
                 .to_owned(),
             edition: field(node, "flavour").to_owned(),
+            collection: field(node, "name").to_owned(),
+            article_count: field(node, "articleCount").parse().ok(),
+            pictures: field(node, "tags").split(';').find_map(|tag| match tag {
+                "_pictures:yes" => Some(true),
+                "_pictures:no" => Some(false),
+                _ => None,
+            }),
             bytes: link
                 .attribute("length")
                 .and_then(|n| n.parse().ok())
@@ -92,7 +108,7 @@ fn catalog(xml: &str) -> Result<Vec<CatalogEntry>> {
             manifest: url,
         });
     }
-    Ok(out)
+    out
 }
 pub(super) async fn metadata_xml(url: Url) -> Result<String> {
     let response = client()?
@@ -131,9 +147,9 @@ fn standalone_entry(xml: &str) -> Result<Vec<CatalogEntry>> {
     } else {
         raw
     };
-    catalog(&format!(
+    Ok(catalog(&Document::parse(&format!(
         r#"<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:opds="https://specs.opds.io/opds-1.2">{body}</feed>"#
-    ))
+    ))?))
 }
 
 pub async fn catalog_entry(id: &str) -> Result<CatalogEntry> {
@@ -148,21 +164,52 @@ pub async fn catalog_entry(id: &str) -> Result<CatalogEntry> {
         .context("This edition is no longer available in the Kiwix catalog")
 }
 
-pub async fn search_catalog(query: &str) -> Result<Vec<CatalogEntry>> {
+const PAGE_SIZE: u32 = 40;
+
+fn catalog_page(xml: &str, start: u32) -> Result<CatalogPage> {
+    let doc = Document::parse(xml)?;
+    let root = doc.root_element();
+    let total: u32 = field(root, "totalResults").parse()?;
+    let at: u32 = field(root, "startIndex").parse()?;
+    let count: u32 = field(root, "itemsPerPage").parse()?;
+    ensure!(at == start && count <= PAGE_SIZE, "Unexpected catalog page");
+    // Count source entries even if Melly skipped an unsupported archive on this page.
+    let next = at
+        .checked_add(count)
+        .filter(|end| count > 0 && *end < total);
+    Ok(CatalogPage {
+        entries: catalog(&doc),
+        next,
+    })
+}
+
+pub async fn search_catalog_page(query: &str, language: &str, start: u32) -> Result<CatalogPage> {
     ensure!(query.len() <= 256, "Catalog search is too long");
+    ensure!(
+        language.is_empty()
+            || (language.len() == 3 && language.bytes().all(|c| c.is_ascii_lowercase())),
+        "Invalid catalog language"
+    );
     let mut url = Url::parse("https://opds.library.kiwix.org/catalog/v2/entries")?;
     {
         let mut params = url.query_pairs_mut();
         params
             .append_pair("category", "wikipedia")
-            .append_pair("count", "60");
-        if query.trim().is_empty() {
-            params.append_pair("lang", "eng");
-        } else {
+            .append_pair("count", &PAGE_SIZE.to_string())
+            .append_pair("start", &start.to_string());
+        if !language.is_empty() {
+            params.append_pair("lang", language);
+        }
+        if !query.trim().is_empty() {
             params.append_pair("q", query.trim());
         }
     }
-    catalog(&metadata_xml(url).await?)
+    catalog_page(&metadata_xml(url).await?, start)
+}
+
+pub async fn search_catalog(query: &str) -> Result<Vec<CatalogEntry>> {
+    let language = if query.trim().is_empty() { "eng" } else { "" };
+    Ok(search_catalog_page(query, language, 0).await?.entries)
 }
 pub(super) struct Manifest {
     pub bytes: u64,
@@ -218,6 +265,28 @@ pub(super) fn metalink(xml: &str) -> Result<Manifest> {
 mod tests {
     use super::*;
     #[test]
+    fn groups_available_editions_and_pages_over_filtered_entries() {
+        let xml = r#"<feed><totalResults>6</totalResults><startIndex>2</startIndex><itemsPerPage>2</itemsPerPage>
+          <entry><id>urn:uuid:c257ef3f-a2a8-752d-ccce-745fd2bad7b7</id><name>sky</name><articleCount>73</articleCount>
+          <tags>_pictures:no;_details:yes</tags><flavour>nopic</flavour>
+          <link href="https://download.kiwix.org/zim/wikipedia/sky.zim.meta4" type="application/x-zim" length="1000"/></entry>
+          <entry><title>Unsupported link</title></entry></feed>"#;
+        let page = catalog_page(xml, 2).unwrap();
+        assert_eq!(page.entries.len(), 1);
+        let entry = &page.entries[0];
+        assert_eq!(entry.collection, "sky");
+        assert_eq!(entry.article_count, Some(73));
+        assert_eq!(entry.pictures, Some(false));
+        assert_eq!(page.next, Some(4));
+        assert!(catalog_page(xml, 0).is_err());
+        assert!(
+            catalog_page(&xml.replace(">6<", ">4<"), 2)
+                .unwrap()
+                .next
+                .is_none()
+        );
+    }
+    #[test]
     fn ignores_non_kiwix_catalog_destinations() {
         let entry = |url: &str| {
             format!(
@@ -225,7 +294,7 @@ mod tests {
             )
         };
         assert_eq!(
-            catalog(&entry(
+            standalone_entry(&entry(
                 "https://lb.download.kiwix.org/zim/wikipedia/sample.zim.meta4"
             ))
             .unwrap()[0]
@@ -233,7 +302,7 @@ mod tests {
             1000
         );
         assert!(
-            catalog(&entry("https://example.com/zim/wikipedia/x.zim.meta4"))
+            standalone_entry(&entry("https://example.com/zim/wikipedia/x.zim.meta4"))
                 .unwrap()
                 .is_empty()
         );

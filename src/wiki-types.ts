@@ -8,7 +8,11 @@ export interface WikiPack {
   indexedArticles: number;
 }
 export interface WikiHit { packId: string; path: string; title: string; snippet: string }
+export interface WikiCatalogPage { entries: WikiCatalogEntry[]; next: number | null }
 export interface WikiCatalogEntry {
+  collection: string;
+  articleCount: number | null;
+  pictures: boolean | null;
   id: string;
   title: string;
   description: string;

@@ -1,11 +1,13 @@
 //! Offline reference archives owned by the user's local Melly profile.
 mod archive;
+mod browse;
+pub use browse::{TitleCursor, TitlePage};
 mod download;
 mod partial;
 pub use download::download;
 
 mod catalog;
-pub use catalog::{CatalogEntry, catalog_entry, search_catalog};
+pub use catalog::{CatalogEntry, CatalogPage, catalog_entry, search_catalog, search_catalog_page};
 
 mod library;
 pub use library::WikiLibrary;

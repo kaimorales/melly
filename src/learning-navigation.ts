@@ -2,7 +2,8 @@ import type { LearningSource, LearningTarget } from './learning-source';
 
 export type LibraryPage =
   | { screen: 'home'; query?: string }
-  | { screen: 'wiki' | 'packs' }
+  | { screen: 'wiki'; packId?: string; query?: string }
+  | { screen: 'packs'; query?: string }
   | { screen: 'reader'; source: LearningTarget }
   | { screen: 'notes'; noteId?: string; tab?: 'notes' | 'review' }
   | { screen: 'capture'; source: LearningSource; mode: 'note' | 'practice' }

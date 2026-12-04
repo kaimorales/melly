@@ -318,6 +318,23 @@ impl WikiLibrary {
             .context("Pack is unavailable")?;
         archive::image(&a, path)
     }
+    pub fn browse(
+        &self,
+        pack_id: &str,
+        after: Option<&super::TitleCursor>,
+        limit: usize,
+    ) -> Result<super::TitlePage> {
+        let _guard = self
+            .installed
+            .read()
+            .map_err(|_| anyhow::anyhow!("Pack library unavailable"))?;
+        super::browse::titles(
+            &self.pack_path(pack_id)?.join("index.sqlite3"),
+            pack_id,
+            after,
+            limit,
+        )
+    }
     pub fn references(
         &self,
         query: &str,

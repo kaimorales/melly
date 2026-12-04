@@ -678,6 +678,7 @@ fn main() {
             wiki::wiki_cancel,
             wiki::wiki_import,
             wiki::wiki_remove,
+            wiki::wiki_browse,
             wiki::wiki_search,
             wiki::wiki_article,
             wiki::wiki_image,

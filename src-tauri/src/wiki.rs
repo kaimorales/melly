@@ -1,7 +1,8 @@
 //! Native ownership of installed Wikipedia archives, user-initiated transfers and progress events.
 use crate::Reply;
 use melly_core::wiki::{
-    self as archives, CatalogEntry, WikiArticle, WikiHit, WikiLibrary, WikiPack, WikiProgress,
+    self as archives, CatalogEntry, CatalogPage, WikiArticle, WikiHit, WikiLibrary, WikiPack,
+    WikiProgress,
 };
 use std::{
     collections::HashMap,
@@ -153,18 +154,27 @@ pub async fn wiki_discard_download(s: State<'_, WikiState>, id: String) -> Reply
     blocking(move || library.discard_download(&id)).await
 }
 #[tauri::command]
-pub async fn wiki_catalog(s: State<'_, WikiState>, query: String) -> Reply<Vec<CatalogEntry>> {
-    let entries = archives::search_catalog(&query)
-        .await
-        .map_err(|e| e.to_string())?;
+pub async fn wiki_catalog(
+    s: State<'_, WikiState>,
+    query: String,
+    language: Option<String>,
+    start: Option<u32>,
+) -> Reply<CatalogPage> {
+    let page = archives::search_catalog_page(
+        &query,
+        language.as_deref().unwrap_or("eng"),
+        start.unwrap_or_default(),
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     let mut cache = s.catalog.lock().map_err(|_| "Pack catalog unavailable")?;
     if cache.len() > 500 {
         cache.clear();
     }
-    for entry in &entries {
+    for entry in &page.entries {
         cache.insert(entry.id.clone(), entry.clone());
     }
-    Ok(entries)
+    Ok(page)
 }
 #[tauri::command]
 pub async fn wiki_download(
@@ -225,6 +235,15 @@ pub async fn wiki_import(
 pub async fn wiki_remove(s: State<'_, WikiState>, pack_id: String) -> Reply<()> {
     let library = s.library.clone();
     blocking(move || library.remove(&pack_id)).await
+}
+#[tauri::command]
+pub async fn wiki_browse(
+    s: State<'_, WikiState>,
+    pack_id: String,
+    after: Option<archives::TitleCursor>,
+) -> Reply<archives::TitlePage> {
+    let library = s.library.clone();
+    blocking(move || library.browse(&pack_id, after.as_ref(), 32)).await
 }
 #[tauri::command]
 pub async fn wiki_search(
