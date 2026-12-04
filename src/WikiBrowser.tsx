@@ -47,10 +47,10 @@ export function WikiBrowser({ onOpen, onManage, initialPackId = '', initialQuery
     return () => { current = false; window.clearTimeout(timer); };
   }, [packs, term, pack, after]);
   return <section className="wiki-browser" aria-label="Offline Wikipedia">
-    <div className="wiki-section-head"><h3>{selected?.title || 'Offline Wikipedia'}</h3>{onManage && !!packs?.length && <button className="text-action" onClick={onManage}>Download more packs</button>}</div>
+    <div className="wiki-section-head"><h3>{selected?.title || 'Offline Wikipedia'}</h3>{onManage && !!packs?.length && <button className="button" onClick={onManage}><Icon name="plus" />Download more packs</button>}</div>
     {error && <p className="wiki-error" role="alert">{error}</p>}
     {packs?.length === 0 && <div className="wiki-empty"><p>Download a Wikipedia pack or import a .zim archive to read and search on this Mac.</p>
-      {onManage && <button className="button" onClick={onManage}>Download Wikipedia packs</button>}</div>}
+      {onManage && <button className="button primary" onClick={onManage}>Download Wikipedia packs</button>}</div>}
     {!!packs?.length && <>
       <div className="wiki-search-field"><Icon name="search" /><input aria-label="Search offline articles" type="search" maxLength={256}
         value={query} placeholder="Search offline articles…" onChange={event => change(pack, event.target.value)} /></div>
@@ -59,17 +59,19 @@ export function WikiBrowser({ onOpen, onManage, initialPackId = '', initialQuery
       </select></label>
       {packs.some(p => (!pack || pack === p.id) && !p.searchReady) && <small className="wiki-muted">Article titles are available. Full-text results grow as indexing finishes.</small>}
       {!pack && !term ? <div className="wiki-results">{packs.map(item => <button type="button" className="wiki-result" key={item.id} onClick={() => change(item.id,'')}>
-        <strong>{item.title}</strong><small>{item.articles.toLocaleString()} articles</small></button>)}</div> :
+        <span className="wiki-result-body"><strong>{item.title}</strong><small>{item.articles.toLocaleString()} articles</small></span>
+        <Icon name="chevron" /></button>)}</div> :
         <div aria-busy={!results && !error} className="wiki-results">
           {!results && !error && <p className="wiki-muted" role="status">{term ? 'Searching on this Mac…' : 'Loading titles…'}</p>}
           {results && !results.items.length && <p className="wiki-muted">No matching articles.</p>}
           {results?.items.map(hit => <button type="button" key={hit.packId + ':' + hit.path} className="wiki-result" onClick={() => onOpen(hit)}>
-            <strong>{hit.title}</strong>{hit.snippet && <span>{hit.snippet}</span>}
-            {!pack && packs.length > 1 && <small>{packs.find(item => item.id === hit.packId)?.title}</small>}
+            <span className="wiki-result-body"><strong>{hit.title}</strong>{hit.snippet && <span>{hit.snippet}</span>}
+              {!pack && packs.length > 1 && <small>{packs.find(item => item.id === hit.packId)?.title}</small>}
+            </span><Icon name="chevron" />
           </button>)}
           {!term && (cursors.length > 1 || results?.next) && <div className="wiki-packs-actions">
-            {cursors.length > 1 && <button className="text-action" onClick={() => setCursors(cursors.slice(0,-1))}>Previous titles</button>}
-            {results?.next && <button className="text-action" onClick={() => setCursors([...cursors, results.next])}>Next titles</button>}
+            {cursors.length > 1 && <button className="button" onClick={() => setCursors(cursors.slice(0,-1))}>Previous titles</button>}
+            {results?.next && <button className="button" onClick={() => setCursors([...cursors, results.next])}>Next titles</button>}
           </div>}
         </div>}
     </>}

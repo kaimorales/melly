@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Dialog } from './dialogs';
+import { Icon } from './icons';
 import { WikiCatalog } from './WikiCatalog';
 import { WikiBrowser } from './WikiBrowser';
 import { wikiLanguageLabel } from './WikiLanguageFilter';
@@ -71,34 +72,42 @@ export function WikiPacks({ location, onChange, onBrowse }: {
   }
   const report = (reason: unknown) => { if (mounted.current) setError(String(reason)); };
   return <section className="wiki-packs" aria-label="Wikipedia packs">
-    <div className="wiki-section-head"><h2>Wikipedia packs</h2>
-      <div className="wiki-pack-actions"><a className="text-action" href={wikiArchiveDirectory} onClick={event => {
+    <div className="wiki-section-head">
+      <h2>Wikipedia packs</h2>
+      <button className="button" onClick={() => void importPack()}><Icon name="folder" />Import .zim…</button>
+    </div>
+    <div className="wiki-pack-nav">
+      <div className="study-tabs" role="group" aria-label="Pack library">
+        <button aria-pressed={!location.installed} onClick={() => onChange({...location, installed:false, resumeId:undefined, resumeEdition:undefined})}>Catalog</button>
+        <button aria-pressed={!!location.installed} onClick={() => onChange({...location, installed:true, resumeId:undefined, resumeEdition:undefined})}>Downloaded{packs.length > 0 && ` (${packs.length})`}</button>
+      </div>
+      <a className="wiki-archive-link" href={wikiArchiveDirectory} aria-label="Older editions of Wikipedia on Kiwix" onClick={event => {
         event.preventDefault();
         void backend.invoke('open_source', {source:{id:'',kind:'web',title:'Kiwix Wikipedia archive',url:wikiArchiveDirectory,chatId:null,messageId:null,snippet:''}}).catch(report);
-      }}>Older Wikipedia editions <span aria-hidden="true">↗</span></a>
-        <button className="text-action" onClick={() => void importPack()}>Import .zim…</button></div></div>
-    <div className="study-tabs" role="group" aria-label="Pack library">
-      <button aria-pressed={!location.installed} onClick={() => onChange({...location, installed:false, resumeId:undefined, resumeEdition:undefined})}>Catalog</button>
-      <button aria-pressed={!!location.installed} onClick={() => onChange({...location, installed:true, resumeId:undefined, resumeEdition:undefined})}>Downloaded{packs.length > 0 && ` (${packs.length})`}</button>
+      }}>Older editions <Icon name="external" /></a>
     </div>
     {active.map(job => <div key={job.id} className="wiki-progress"><div className="wiki-progress-line">
       <span>{job.title && `${job.title} · `}{phases[job.phase] || job.phase}{job.total > 0 && ` · ${Math.floor(100 * job.completed / job.total)}%`}</span>
       {job.phase === 'paused' ? <div className="wiki-pack-actions">
-        <button className="text-action" onClick={() => void run(job.id, 'wiki_download', { id: job.id })}>Resume</button>
-        <button className="text-action" onClick={() => { setError(''); setDiscard(job); }}>Discard</button></div> :
-        <button className="text-action" onClick={() => void backend.invoke('wiki_cancel', { id: job.id }).catch(report)}>
+        <button className="button primary" onClick={() => void run(job.id, 'wiki_download', { id: job.id })}>Resume</button>
+        <button className="button" onClick={() => { setError(''); setDiscard(job); }}>Discard</button></div> :
+        <button className="button" onClick={() => void backend.invoke('wiki_cancel', { id: job.id }).catch(report)}>
           {['downloading', 'checking', 'indexing'].includes(job.phase) ? 'Pause' : 'Cancel'}</button>}</div>
       <progress aria-label={phases[job.phase] || job.phase} max={job.total || 1} value={job.total ? job.completed : undefined} /></div>)}
     {error && !remove && !discard && <p role="alert" className="wiki-error">{error}</p>}
     {location.installed ? <section aria-label="Downloaded packs">
-      {!packs.length && <p className="wiki-muted">Your downloaded and imported packs appear here.</p>}
+      {!packs.length && <div className="wiki-empty">
+        <Icon name="book" /><h3>No downloaded packs yet</h3>
+        <p>Download a pack from the catalog or import a .zim archive to read offline.</p>
+        <button className="button primary" onClick={() => onChange({...location, installed:false, resumeId:undefined, resumeEdition:undefined})}>Find packs</button>
+      </div>}
       {packs.map(pack => <div className="wiki-pack-row" key={pack.id}><div><strong>{pack.title}</strong>
         <small>{wikiLanguageLabel(pack.language)} · {pack.articles.toLocaleString()} articles · {wikiSize(pack.bytes)}</small>
         {!pack.searchReady && <small>{pack.indexedArticles.toLocaleString()} of {pack.articles.toLocaleString()} articles indexed</small>}</div>
         <div className="wiki-pack-actions">{!pack.searchReady && !active.some(job => job.id === pack.id && job.phase === 'indexing') &&
-          <button className="text-action" onClick={() => void run(pack.id, 'wiki_index', {packId:pack.id})}>Resume indexing</button>}
+          <button className="button" onClick={() => void run(pack.id, 'wiki_index', {packId:pack.id})}>Resume indexing</button>}
           <button className="button" autoFocus={location.resumeId === pack.id} onClick={() => onBrowse(pack.id)}>Browse</button>
-          <button className="text-action" onClick={() => { setError(''); setRemove(pack); }} aria-label={`Remove ${pack.title}`}>Remove</button></div></div>)}
+          <button className="button" onClick={() => { setError(''); setRemove(pack); }} aria-label={`Remove ${pack.title}`}>Remove</button></div></div>)}
     </section> : <WikiCatalog location={location} onChange={onChange} packs={packs} active={active}
       onDownload={id => void run(id, 'wiki_download', {id})} onBrowse={onBrowse} />}
     {discard && <Dialog title="Discard paused download?" onClose={() => setDiscard(null)}>
