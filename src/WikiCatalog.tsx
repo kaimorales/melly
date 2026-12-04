@@ -60,10 +60,12 @@ export function WikiCatalog({initialQuery, packs, active, onDownload}: {
       editions.set(entry.id, entry);
       collections.set(key, editions);
     }
-    return [...collections].map(([key, items]) => ({
+    const groups = [...collections].map(([key, items]) => ({
       key, editions: [...items.values()].sort((a, b) => (a.bytes || Infinity) - (b.bytes || Infinity)),
     }));
-  }, [entries]);
+    if (!request.query) groups.sort((a, b) => a.editions[0].title.localeCompare(b.editions[0].title));
+    return groups;
+  }, [entries, request.query]);
   return <section aria-label="Wikipedia pack catalog">
     <form className="wiki-catalog-query" onSubmit={event => {
       event.preventDefault(); setRequest({...request, query: query.trim(), start: 0});
@@ -76,7 +78,12 @@ export function WikiCatalog({initialQuery, packs, active, onDownload}: {
     </select></label>
     <div className="wiki-catalog-list" aria-busy={busy}>
       {groups.map(group => <CatalogCollection key={group.key} editions={group.editions} active={active} packs={packs} onDownload={onDownload} />)}
-      {!groups.length && !busy && !error && <p className="wiki-muted">No matching packs. Try a broader subject or search all languages.</p>}
+      {!groups.length && !busy && !error && <div>
+        <p className="wiki-muted">No matching packs. Try a broader subject or search all languages.</p>
+        {request.query && <button className="text-action" onClick={() => {
+          setQuery(''); setRequest({query:'', language:request.language, start:0});
+        }}>Browse all collections</button>}
+      </div>}
       {busy && <p className="wiki-muted" role="status">Searching Kiwix…</p>}
       {error && <p className="wiki-error" role="alert">{error} <button className="text-action" onClick={() => setRequest({...request})}>Retry</button></p>}
       {next !== null && !busy && !error && <button className="text-action" onClick={() => setRequest({...request, start:next})}>More collections</button>}

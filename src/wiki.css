@@ -26,7 +26,7 @@
 .wiki-progress-line{justify-content:space-between;font-size:13px}
 .wiki-progress progress{width:100%;height:4px;accent-color:var(--ink)}
 .wiki-catalog-query{margin:15px 0 8px}
-.wiki-catalog-list{max-height:330px;overflow:auto;overscroll-behavior:contain}
+.wiki-catalog-list{min-width:0}
 @media(max-width:580px){.wiki-pack-row{align-items:flex-start;flex-direction:column}.wiki-pack-actions{justify-content:flex-start}.wiki-result,.wiki-pack-actions button{min-height:38px}}
 .wiki-edition{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:5px;font-size:12px}
 .wiki-edition select{max-width:100%;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:3px 5px}

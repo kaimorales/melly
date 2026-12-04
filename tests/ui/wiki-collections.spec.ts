@@ -8,6 +8,10 @@ test('a library miss can find a collection, download an edition and browse its t
   await page.getByRole('button', {name:'Find a Wikipedia pack'}).click();
   const catalogSearch = page.getByRole('searchbox', {name:'Find a Wikipedia pack'});
   await expect(catalogSearch).toHaveValue('Astronomy');
+  await catalogSearch.fill('unavailable subject');
+  await page.getByRole('button', {name:'Search', exact:true}).click();
+  await page.getByRole('button', {name:'Browse all collections'}).click();
+  await expect(catalogSearch).toHaveValue('');
   await expect(page.getByText('No pictures', {exact:true})).toBeVisible();
   await page.getByRole('button', {name:'Download', exact:true}).click();
   await page.getByRole('button', {name:'Browse', exact:true}).click();
