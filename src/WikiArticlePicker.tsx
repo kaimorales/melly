@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { backend } from './backend';
 import { Dialog } from './dialogs';
-import type { WikiPack } from './wiki-types';
+import type { WikiPack, WikiProgress } from './wiki-types';
 import './wiki-article-picker.css';
 
 interface ArticleMatch { id:number; title:string; words:number }
@@ -26,6 +26,7 @@ function ArticleDialog({topic,onClose,onBrowse}: Props & {onClose:()=>void}) {
   const [searchError,setSearchError] = useState('');
   const [saveError,setSaveError] = useState('');
   const [saving,setSaving] = useState(false);
+  const [completed,setCompleted] = useState(0);
   const [stopping,setStopping] = useState(false);
   const job = useRef<string | null>(null);
   const mounted = useRef(true);
@@ -33,6 +34,16 @@ function ArticleDialog({topic,onClose,onBrowse}: Props & {onClose:()=>void}) {
     mounted.current = true;
     return () => { mounted.current = false; };
   },[]);
+  useEffect(() => {
+    if (!saving) return;
+    let active = true;
+    const subscription = backend.listen<WikiProgress>('wiki-progress',event => {
+      if (!active || event.id !== job.current) return;
+      if (event.phase === 'articles') setCompleted(event.completed);
+      if (event.phase === 'indexing') setCompleted(chosen.length);
+    }).catch(()=>undefined);
+    return () => { active = false; void subscription.then(stop=>stop?.()); };
+  },[saving,chosen.length]);
   useEffect(() => {
     let current = true;
     setSearchError(''); setMatches([]); setLoading(true);
@@ -49,7 +60,7 @@ function ArticleDialog({topic,onClose,onBrowse}: Props & {onClose:()=>void}) {
   async function save() {
     if (job.current || !chosen.length || !name.trim()) return;
     const jobId = crypto.randomUUID();
-    job.current = jobId; setSaving(true); setSaveError('');
+    job.current = jobId; setCompleted(0); setSaving(true); setSaveError('');
     try {
       const pack = await backend.invoke<WikiPack>('wiki_save_articles',{name:name.trim(),ids:chosen.map(item=>item.id),jobId});
       if (mounted.current) { onClose(); onBrowse(pack.id); }
@@ -87,6 +98,10 @@ function ArticleDialog({topic,onClose,onBrowse}: Props & {onClose:()=>void}) {
       {chosen.map(article=><button key={article.id} className="text-action" aria-label={'Remove '+article.title} disabled={saving} onClick={()=>toggle(article)}>{article.title} ×</button>)}
     </details>}
     <label className="field">Pack name<input maxLength={100} value={name} disabled={saving} onChange={e=>setName(e.target.value)}/></label>
+    {saving && chosen.length > 1 && <div className="wiki-selection-progress">
+      <span role="status">{completed === chosen.length ? 'Building offline search…' : completed+' of '+chosen.length+' articles received'}</span>
+      <progress aria-label="Articles received" value={completed} max={chosen.length}/>
+    </div>}
     {saveError && <p role="alert" className="dialog-error">{saveError}</p>}
     <div className="dialog-actions"><button className="button" disabled={stopping} onClick={close}>{stopping ? 'Stopping…' : saving ? 'Stop saving' : 'Cancel'}</button>
       <button className="button primary" disabled={saving || !chosen.length || !name.trim()} onClick={()=>void save()}>{saving ? 'Saving articles…' : !chosen.length ? 'Save articles' : 'Save '+chosen.length+(chosen.length === 1 ? ' article' : ' articles')}</button></div>

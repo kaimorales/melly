@@ -12,4 +12,6 @@
 .wiki-selection-review summary { width:fit-content; cursor:pointer; font-size:13px; }
 .wiki-selection-review button { margin:5px 5px 0 0; }
 .wiki-article-dialog .field { margin-top:14px; }
+.wiki-selection-progress { display:grid; gap:4px; margin:10px 0; font-size:12px; color:var(--secondary); }
+.wiki-selection-progress progress { width:100%; accent-color:var(--ink); }
 .wiki-article-dialog .button:not(.primary) { border:1px solid var(--control-border); }
