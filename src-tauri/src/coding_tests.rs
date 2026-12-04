@@ -7,6 +7,9 @@ use tokio_util::sync::CancellationToken;
 // xcode-select is administrator-managed. The caller's DEVELOPER_DIR and PATH
 // must not turn an arbitrary directory into a sandbox-readable toolchain.
 #[cfg(target_os = "macos")]
+const APPLE_CLT: &str = "/Library/Developer/CommandLineTools";
+
+#[cfg(target_os = "macos")]
 fn xcode_bundle(developer: &Path) -> Option<&Path> {
     let bundle = developer.parent()?.parent()?;
     let name = bundle.file_name()?.to_str()?;
@@ -22,12 +25,22 @@ fn xcode_bundle(developer: &Path) -> Option<&Path> {
 }
 
 #[cfg(target_os = "macos")]
-fn selected_xcode_developer() -> Option<PathBuf> {
-    use std::process::{Command, Stdio};
+fn xcode_runtime_directory(runner: &Path) -> Option<&Path> {
+    runner
+        .ancestors()
+        .find(|directory| xcode_bundle(directory).is_some())
+}
+
+#[cfg(target_os = "macos")]
+async fn selected_xcode_developer() -> Option<PathBuf> {
+    use std::process::Stdio;
+    use tokio::process::Command;
     let selected = Command::new("/usr/bin/xcode-select")
         .env_clear()
+        .kill_on_drop(true)
         .arg("--print-path")
         .output()
+        .await
         .ok()?;
     if !selected.status.success() {
         return None;
@@ -35,6 +48,9 @@ fn selected_xcode_developer() -> Option<PathBuf> {
     let path = Path::new(std::str::from_utf8(&selected.stdout).ok()?.trim())
         .canonicalize()
         .ok()?;
+    if path == Path::new(APPLE_CLT) {
+        return Some(path);
+    }
     let bundle = xcode_bundle(&path)?;
     let binary = bundle.join("Contents/MacOS/Xcode");
     if binary.canonicalize().ok()? != binary {
@@ -42,6 +58,7 @@ fn selected_xcode_developer() -> Option<PathBuf> {
     }
     let signed = Command::new("/usr/bin/codesign")
         .env_clear()
+        .kill_on_drop(true)
         .args([
             "--verify",
             "-R=anchor apple and identifier \"com.apple.dt.Xcode\"",
@@ -50,8 +67,66 @@ fn selected_xcode_developer() -> Option<PathBuf> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
+        .await
         .ok()?;
     signed.success().then_some(path)
+}
+
+#[cfg(target_os = "macos")]
+struct AppleRustTools {
+    compiler: PathBuf,
+    sdk: PathBuf,
+}
+
+#[cfg(target_os = "macos")]
+impl AppleRustTools {
+    // Only call with the canonical, system-selected directory verified above.
+    fn resolve(developer: &Path) -> Result<Self> {
+        let (compiler, sdk) = if developer == Path::new(APPLE_CLT) {
+            ("usr/bin/clang", "SDKs/MacOSX.sdk")
+        } else {
+            ensure!(
+                xcode_bundle(developer).is_some(),
+                "Unrecognized Apple developer directory"
+            );
+            (
+                "Toolchains/XcodeDefault.xctoolchain/usr/bin/clang",
+                "Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk",
+            )
+        };
+        let compiler = developer
+            .join(compiler)
+            .canonicalize()
+            .context("The selected macOS toolchain is missing clang")?;
+        let sdk = developer
+            .join(sdk)
+            .canonicalize()
+            .context("The selected macOS toolchain is missing its SDK")?;
+        ensure!(
+            compiler.starts_with(developer)
+                && compiler.is_file()
+                && sdk.starts_with(developer)
+                && sdk.is_dir(),
+            "The macOS compiler and SDK must stay within the selected developer installation"
+        );
+        Ok(Self { compiler, sdk })
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn developer_for_suite(
+    needs_developer: bool,
+    cancel: &CancellationToken,
+    lookup: impl std::future::Future<Output = Option<PathBuf>>,
+) -> Result<Option<PathBuf>> {
+    if !needs_developer {
+        return Ok(None);
+    }
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => bail!("Check cancelled"),
+        path = lookup => Ok(path),
+    }
 }
 
 pub(crate) struct Suite {
@@ -292,7 +367,30 @@ impl Suite {
 "#,
         );
         let mut command = tokio::process::Command::new("/usr/bin/sandbox-exec");
-        if let Some(developer) = selected_xcode_developer() {
+        let rust_check = self
+            .manifest
+            .as_ref()
+            .is_some_and(|(name, _)| name == "Cargo.toml");
+        // A venv's interpreter can resolve into the bundled Xcode Python. Its
+        // standard library lives outside bin, within that same Developer tree.
+        let bundled_python = self
+            .manifest
+            .is_none()
+            .then(|| xcode_runtime_directory(&runner))
+            .flatten();
+        let apple_developer = developer_for_suite(
+            rust_check || bundled_python.is_some(),
+            &cancel,
+            selected_xcode_developer(),
+        )
+        .await?;
+        if let Some(bundled) = bundled_python {
+            ensure!(
+                apple_developer.as_deref() == Some(bundled),
+                "The Python runtime must belong to the system-selected Xcode installation"
+            );
+        }
+        if let Some(developer) = apple_developer.as_ref() {
             let mut value = std::ffi::OsString::from("APPLE_DEVELOPER=");
             value.push(developer);
             command.arg("-D").arg(value);
@@ -329,6 +427,14 @@ impl Suite {
                 "(deny file-read-data (regex (param \"{name}\")))\n"
             ));
         }
+        let apple_tools = if rust_check {
+            let selected = apple_developer
+                .as_deref()
+                .context("Select an installed Apple developer toolchain to run Rust checks")?;
+            Some(AppleRustTools::resolve(selected)?)
+        } else {
+            None
+        };
         let mut paths = vec![
             copy.join("node_modules/.bin"),
             self.runner
@@ -342,6 +448,16 @@ impl Suite {
         ];
         if let Some(home) = &home {
             paths.push(home.join(".cargo/bin"));
+        }
+        if let Some(tools) = &apple_tools {
+            paths.insert(
+                0,
+                tools
+                    .compiler
+                    .parent()
+                    .context("Missing system compiler directory")?
+                    .to_owned(),
+            );
         }
         command
             .args(["-p", &policy])
@@ -362,6 +478,19 @@ impl Suite {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        if let Some(tools) = &apple_tools {
+            // The /usr/bin proxies call xcrun/xcodebuild, which loads Xcode GUI frameworks.
+            // rustc accepts SDKROOT, and Cargo passes this actual compiler to rustc and rustdoc.
+            command
+                .env("SDKROOT", &tools.sdk)
+                .env("CC", &tools.compiler);
+            for linker in [
+                "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER",
+                "CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER",
+            ] {
+                command.env(linker, &tools.compiler);
+            }
+        }
         if let Some(home) = &home {
             command.env("RUSTUP_HOME", home.join(".rustup"));
         }
@@ -369,6 +498,7 @@ impl Suite {
             linked::root_identity(project)? == self.identity,
             "The linked project changed after approval"
         );
+        ensure!(!cancel.is_cancelled(), "Check cancelled");
         command.as_std_mut().process_group(0);
         let mut child = command
             .spawn()
@@ -489,6 +619,18 @@ mod tests {
     fn versioned_xcode_scope_is_only_the_selected_bundles_developer_directory() {
         let installed = Path::new("/Applications/Xcode_26.6.app/Contents/Developer");
         assert_eq!(
+            xcode_runtime_directory(
+                &installed.join("Library/Frameworks/Python3.framework/Versions/3/bin/python3")
+            ),
+            Some(installed)
+        );
+        assert!(
+            xcode_runtime_directory(Path::new(
+                "/Users/learner/Xcode.app/Contents/Developer/usr/bin/python3"
+            ))
+            .is_none()
+        );
+        assert_eq!(
             xcode_bundle(installed),
             Some(Path::new("/Applications/Xcode_26.6.app"))
         );
@@ -583,7 +725,28 @@ class Scope(unittest.TestCase):
         )?;
         std::fs::write(
             root.join("src/lib.rs"),
-            "#[test] fn sample() { assert_eq!(2 + 2, 4); }",
+            r#"/// ```
+/// assert_eq!(synthetic_melly_check::sample(), 4);
+/// ```
+pub fn sample() -> usize { 2 + 2 }
+#[test] fn sample_works() { assert_eq!(sample(), 4); }"#,
+        )?;
+        std::fs::write(
+            root.join("build.rs"),
+            r#"
+use std::{env, path::PathBuf};
+fn main() {
+    let cc = PathBuf::from(env::var_os("CC").expect("verified system compiler"));
+    let linker = PathBuf::from(env::var_os("RUSTC_LINKER").expect("Cargo's actual linker"));
+    let sdk = PathBuf::from(env::var_os("SDKROOT").expect("system SDK"));
+    assert_eq!(cc, linker);
+    assert_eq!(cc.canonicalize().unwrap(), cc);
+    assert_eq!(sdk.canonicalize().unwrap(), sdk);
+    assert!(cc.is_file() && !cc.starts_with("/usr/bin") && sdk.is_dir());
+    let developer = cc.ancestors().find(|p| p.ends_with("Contents/Developer") || p.ends_with("Library/Developer/CommandLineTools")).unwrap();
+    assert!(sdk.starts_with(developer));
+}
+"#,
         )?;
         let result = Suite::detect(&root, None)?
             .run(&root, CancellationToken::new())
@@ -610,6 +773,32 @@ class Scope(unittest.TestCase):
             result["stdout"].as_str().unwrap().contains("1 passed"),
             "{result}"
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn unnecessary_xcode_probes_are_skipped_and_slow_verification_can_be_cancelled()
+    -> Result<()> {
+        let cancel = CancellationToken::new();
+        let skipped = developer_for_suite(false, &cancel, async {
+            panic!("A check with its own runtime looked up the Xcode installation")
+        })
+        .await?;
+        assert!(skipped.is_none());
+
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let lookup = async {
+            started.send(()).unwrap();
+            std::future::pending::<Option<PathBuf>>().await
+        };
+        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            tokio::join!(developer_for_suite(true, &cancel, lookup), async {
+                ready.await.unwrap();
+                cancel.cancel();
+            })
+        })
+        .await?;
+        assert_eq!(result.unwrap_err().to_string(), "Check cancelled");
         Ok(())
     }
 

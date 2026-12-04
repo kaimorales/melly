@@ -2,13 +2,13 @@
 
 ## Course workspace — December 4, 2026
 
-The full local run passed 295 Rust tests, 153 Chromium tests and seven installer tests. Twelve opt-in Rust tests were skipped. TypeScript, rustfmt and all-target Clippy passed. A synthetic HTTP regression confirmed Ollama course requests carry the complete 4,000-character English test answer, fixed rubric and three excerpts at an 8,192-token context.
+Local verification passed 296 Rust tests, 153 Chromium tests and seven installer tests. Twelve opt-in Rust tests were skipped. TypeScript, rustfmt and all-target Clippy passed. A synthetic HTTP regression confirmed Ollama course requests carry the complete 4,000-character English test answer, fixed rubric and three excerpts at an 8,192-token context.
 
 An isolated signed Mac app ran the full Intro Physics workflow across two launches. The real webview imported the syllabus, slide PDF, notes, practice set and answer key, showed per-file import progress, reported all five duplicates on a repeat drop, opened a sourced topic and rendered the cited slide on page 2. After relaunch it restored the original answer and worked example. SQLite independently confirmed the three attempts, the assistance distinction and the scheduled review. The tutor used the real provider transport with a synthetic loopback HTTP server.
 
 Rust regressions exercised controlled-clock delayed recall, uncertainty, original answers and revisions, a disputed grade, invalid or cancelled proposals, an interrupted connection, mixed-scope citations, source removal, export and restore, and adoption of an existing project with its legacy evidence. Browser regressions covered the current course workflow and used the isolated historical entry to check existing behavior. Native lesson-window dispatch rejected direct chat execution and an attempt to bypass the controller to change a grade.
 
-The hosted runner had previously denied a test access to its versioned Apple Xcode toolchain. The runner now scopes access to the administrator-selected, Apple-signed Developer directory. Local tests exercised the system Command Line Tools route.
+The hosted Mac exposed an extra dependency in the system compiler launcher. It tried to open an Xcode GUI framework while linking an isolated Rust fixture. The runner now selects the compiler and SDK directly from the verified Developer installation. It can cancel toolchain verification before launching a child. A local Command Line Tools fixture checked the linker and SDK used for a unit test and a doctest. The original cancellation test kept its three-second deadline.
 
 No large model was loaded for routine tests. These runs establish product behavior using synthetic course material. They do not measure tutor accuracy on personal coursework or human retention. The [evaluation protocol](research-to-design.md) specifies a same-model comparison with unseen one-week tasks.
 
