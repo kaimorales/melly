@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { backend } from './backend';
+import { Fragment, useMemo, type ReactNode } from 'react';
+import { ArchivedFigure } from './ArchivedFigure';
 import { Icon } from './icons';
 import { findWords } from './reader-search';
-import { collapseWhitespace, containsLocation, wikiTarget, type FileReaderPage, type ReaderBlock, type ReaderHit, type ReaderReference, type ReaderTarget, type ReaderWiki, type WikiInlineLink } from './reader-types';
+import { collapseWhitespace, containsLocation, wikiTarget, type FileReaderPage, type ReaderBlock, type ReaderHit, type ReaderReference, type ReaderTarget, type ReaderWiki, type WikiInlineLink, type WikiFigure } from './reader-types';
 
 interface PassageProps {
   block: ReaderBlock;
@@ -121,31 +121,6 @@ export function FilePageBody({ data, textMode, selection, onSelect }: {
   </article>;
 }
 
-function OfflineImage({ packId, path, alt }: { packId: string; path: string; alt: string }) {
-  const ref = useRef<HTMLElement>(null);
-  const [src, setSrc] = useState('');
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    let current = true;
-    const element = ref.current;
-    if (!element) return;
-    const observer = new IntersectionObserver(entries => {
-      if (!entries.some(entry => entry.isIntersecting)) return;
-      observer.disconnect();
-      void backend.invoke<string>('wiki_image', { packId, path }).then(result => {
-        if (!current) return;
-        if (/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(result)) setSrc(result);
-        else setError(true);
-      }).catch(() => { if (current) setError(true); });
-    }, { rootMargin: '160px' });
-    observer.observe(element);
-    return () => { current = false; observer.disconnect(); };
-  }, [packId, path]);
-  return <figure ref={ref} className="reader-wiki-image">
-    {src ? <img src={src} alt={alt} loading="lazy" /> : <figcaption>{error ? 'Image unavailable in this pack' : (alt || 'Loading image…')}</figcaption>}
-  </figure>;
-}
-
 export function WikiPageBody({ article, selection, onSelect, onNavigate, query, hit, hits }: {
   query?: string; hit?: ReaderHit; hits: ReaderHit[];
   article: ReaderWiki; selection: ReaderReference | null; onSelect(block: ReaderBlock): void; onNavigate(source: ReaderTarget): void;
@@ -167,27 +142,36 @@ export function WikiPageBody({ article, selection, onSelect, onNavigate, query, 
       linked.add(JSON.stringify([link.path, link.fragment || '']));
     }
     const remaining = section.links.filter(link => !linked.has(JSON.stringify([link.path, link.fragment || ''])));
-    return {paragraphs, remaining};
+    const figures = new Map<number, WikiFigure[]>();
+    for (const image of section.images || []) {
+      const at = image.afterParagraph ?? section.paragraphs.length;
+      const group = figures.get(at) || [];
+      group.push(image); figures.set(at, group);
+    }
+    return {paragraphs, remaining, figures};
   }), [article]);
   return <article className="reader-prose reader-wiki">
     {article.sections.map((section, sectionIndex) => {
-      const { paragraphs, remaining } = inlineSections[sectionIndex];
+      const { paragraphs, remaining, figures } = inlineSections[sectionIndex];
+      const figuresAt = (position: number) => figures.get(position)?.map((image, index) =>
+        <ArchivedFigure key={index} packId={article.packId} image={image}
+          captionInText={!!image.caption && section.paragraphs[position] === image.caption} />);
       return <section key={section.id} data-reader-section={section.id}>
       {section.heading && section.heading !== article.title && <h2>{section.heading}</h2>}
       {section.paragraphs.map((text, i) => {
         const count = matchCounts.get(JSON.stringify([section.id, i]));
-        return <Passage key={i} block={{ locator: section.id, label: section.heading || 'Introduction', text }}
+        return <Fragment key={i}>{figuresAt(i)}<Passage block={{ locator: section.id, label: section.heading || 'Introduction', text }}
           selected={selection} onSelect={onSelect} query={count ? query : undefined} matchCount={count}
           activeMatch={hit?.locator === section.id && hit.paragraph === i ? hit.matchStart : undefined}
-          links={paragraphs.get(i)} openLink={(link, label) => onNavigate(wikiTarget(article.packId, link.path, label, link.fragment || ''))} />;
+          links={paragraphs.get(i)} openLink={(link, label) => onNavigate(wikiTarget(article.packId, link.path, label, link.fragment || ''))} /></Fragment>;
       })}
-      {section.images?.slice(0, 12).map((img, i) => <OfflineImage key={i} packId={article.packId} path={img.path} alt={img.alt} />)}
+      {figuresAt(section.paragraphs.length)}
       {remaining.length > 0 && <details className="reader-wiki-links">
         <summary>Links in this section <span>{remaining.length}</span></summary>
         <ul>{remaining.map((link, i) => <li key={i}><button type="button" onClick={() =>
           onNavigate(wikiTarget(article.packId, link.path, link.label, link.fragment || ''))}>{link.label || link.path}</button></li>)}</ul>
       </details>}
-      {!section.heading && !section.paragraphs.length && !section.links.length && sectionIndex === 0 && <p className="reader-caption">No readable text in this section.</p>}
+      {!section.heading && !section.paragraphs.length && !section.links.length && !section.images?.length && sectionIndex === 0 && <p className="reader-caption">No readable text in this section.</p>}
     </section>;})}
     {article.truncated && <p className="reader-caption">This long article has been shortened for the reader.</p>}
   </article>;

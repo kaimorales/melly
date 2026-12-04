@@ -175,3 +175,9 @@ Each reply exposes its sources in one closed, keyboard-accessible disclosure; in
 ## Conversation position
 
 The transcript follows new content while the reader is at the end. Scrolling up or opening a disclosure preserves the visible reading anchor, including late code/math layout. A small **Jump to latest** control resumes following; older history and citation jumps keep their existing bounded reads. Resize observation is scoped to the mounted conversation, with no idle polling or animated scrolling.
+
+### Offline collection browsing and source figures
+
+The pack catalog requests one bounded Kiwix OPDS page on explicit discovery. `wiki_catalog(query, language, start)` returns entries and a nullable next offset. Collection names group available editions; article counts, image availability and download sizes come from each catalog entry. Installed packs expose `wiki_browse(packId, after)` for a page of titles ordered by title and row ID. It reads the existing local SQLite index without decoding archive blobs. Full-text queries use `wiki_search`.
+
+Article sections expose figures at their original paragraph position with available archived captions, creator, license and original-file credit link. Learning citations retain up to three numbered figure labels for a section. `![Figure](melly-figure:SOURCE_ID/NUMBER)` resolves only against that answer’s saved Wikipedia sources. Melly resolves section metadata through `wiki_figure(packId, path, section, number)` and loads validated raster bytes using `wiki_image`. A passage-only model request includes available numbers; additional caption text is shared when offline Wikipedia is selected as a retrieval source. Image data stays local.

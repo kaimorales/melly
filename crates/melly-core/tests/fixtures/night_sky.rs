@@ -3,6 +3,12 @@ use md5::{Digest, Md5};
 use std::{fs, path::Path};
 
 pub fn fixture(path: &Path) {
+    const IMAGE: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2,
+        0, 0, 0, 123, 64, 232, 221, 0, 0, 0, 15, 73, 68, 65, 84, 120, 156, 99, 248, 127, 197, 65,
+        74, 221, 5, 0, 12, 5, 2, 153, 38, 110, 34, 236, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96,
+        130,
+    ];
     let articles = [
         (
             b'C',
@@ -16,13 +22,14 @@ pub fn fixture(path: &Path) {
             0,
             "Moon",
             "Moon",
-            "<p>Earth has a natural satellite.</p><h2 id='Motion'>Motion</h2><p>Tycho stays visible because the same lunar face points toward Earth.</p><p>See <a href='./Libration#Geometry'>libration</a>.</p>",
+            "<p>Earth has a natural satellite.</p><h2 id='Motion'>Motion</h2><p>Tycho stays visible because the same lunar face points toward Earth.</p><p>See <a href='./Libration#Geometry'>libration</a>.</p><figure data-file-author='Test observatory' data-file-license='CC0'><img src='./orbit.png' alt='Two orbital positions'><figcaption>Two viewpoints of the same hemisphere.</figcaption></figure>",
         ),
+        (b'C', 2, "orbit.png", "", ""),
         (b'M', 1, "Language", "Language", "eng"),
         (b'M', 1, "Title", "Title", "Night sky"),
     ];
     let mut data = vec![0u8; 80];
-    data.extend_from_slice(b"text/html\0text/plain\0\0");
+    data.extend_from_slice(b"text/html\0text/plain\0image/png\0\0");
     let mut offsets = Vec::new();
     let mut blobs = Vec::new();
     for (i, (ns, mime, url, title, content)) in articles.iter().enumerate() {
@@ -37,7 +44,11 @@ pub fn fixture(path: &Path) {
         data.push(0);
         data.extend_from_slice(title.as_bytes());
         data.push(0);
-        blobs.push(content.as_bytes());
+        blobs.push(if *mime == 2 {
+            IMAGE
+        } else {
+            content.as_bytes()
+        });
     }
     let dir = data.len() as u64;
     for off in &offsets {

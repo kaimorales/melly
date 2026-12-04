@@ -400,6 +400,7 @@ impl WikiLibrary {
                 path: found.path,
                 title: found.title,
                 section_id: section.id.clone(),
+                figures: section.figure_labels(),
                 quote: section.paragraphs[i].chars().take(1400).collect(),
             });
             if out.len() == limit {

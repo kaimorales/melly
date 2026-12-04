@@ -260,6 +260,12 @@ fn offline_archive_and_personal_notes_return_independently_openable_evidence() -
         article.figures[0].caption,
         "Two viewpoints of the same hemisphere."
     );
+    assert_eq!(exact.figures.len(), 1);
+    assert_eq!(exact.figures[0].number, 1);
+    assert_eq!(
+        article.figures[0].caption,
+        "Two viewpoints of the same hemisphere."
+    );
     assert!(exact.snippet.contains("Tycho"));
     assert!(
         evidence

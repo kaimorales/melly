@@ -1,0 +1,5 @@
+.archived-figure{display:block;margin:14px 0;color:var(--secondary);font-size:12px;line-height:1.5}
+.archived-figure img{display:block;max-width:100%;height:auto;max-height:420px;object-fit:contain;border-radius:3px}
+.archived-caption{display:block;margin-top:4px}
+.archived-credit{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-top:4px}
+.archived-credit .text-action{font:inherit}

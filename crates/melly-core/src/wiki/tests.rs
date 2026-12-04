@@ -27,7 +27,22 @@ fn installed_archive_can_answer_a_question_without_the_title() {
     assert_eq!(citations[0].section_id, "Motion");
     assert!(citations[0].quote.contains("Tycho"));
     let article = fresh.article(&pack.id, &citations[0].path).unwrap();
-    let link = &article.sections.last().unwrap().links[0];
+    let section = article.sections.last().unwrap();
+    let figure = &section.images[0];
+    assert_eq!(figure.caption, "Two viewpoints of the same hemisphere.");
+    assert_eq!(figure.after_paragraph, 2);
+    assert_eq!(
+        (&figure.author, &figure.license),
+        (&"Test observatory".to_owned(), &"CC0".to_owned())
+    );
+    assert_eq!(citations[0].figures[0].number, 1);
+    assert!(
+        fresh
+            .image(&pack.id, &figure.path)
+            .unwrap()
+            .starts_with("data:image/png;base64,iVBOR")
+    );
+    let link = &section.links[0];
     assert_eq!(link.fragment.as_deref(), Some("Geometry"));
     assert_eq!(
         fresh.article(&pack.id, &link.path).unwrap().sections[0].id,

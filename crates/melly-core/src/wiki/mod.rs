@@ -15,6 +15,7 @@ pub use library::WikiLibrary;
 mod index;
 
 mod article;
+mod figure;
 
 mod cluster;
 
@@ -51,6 +52,7 @@ pub struct WikiReference {
     pub title: String,
     pub section_id: String,
     pub quote: String,
+    pub figures: Vec<FigureLabel>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -90,10 +92,44 @@ pub struct WikiLink {
     pub fragment: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WikiImage {
+    pub caption: String,
+    pub author: String,
+    pub license: String,
+    pub credit_url: Option<String>,
+    pub after_paragraph: usize,
     pub path: String,
     pub alt: String,
+}
+
+/// A short label is enough for a model to select a figure. It never receives image bytes.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct FigureLabel {
+    pub number: u8,
+    pub caption: String,
+}
+
+impl WikiSection {
+    pub fn figure_labels(&self) -> Vec<FigureLabel> {
+        self.images
+            .iter()
+            .enumerate()
+            .filter_map(|(i, image)| {
+                let label = if image.caption.is_empty() {
+                    &image.alt
+                } else {
+                    &image.caption
+                };
+                (!label.trim().is_empty()).then(|| FigureLabel {
+                    number: (i + 1) as u8,
+                    caption: label.chars().take(180).collect(),
+                })
+            })
+            .take(3)
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]

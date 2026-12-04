@@ -265,6 +265,29 @@ pub async fn wiki_article(
     blocking(move || library.article(&pack_id, &path)).await
 }
 #[tauri::command]
+pub async fn wiki_figure(
+    s: State<'_, WikiState>,
+    pack_id: String,
+    path: String,
+    section: String,
+    number: usize,
+) -> Reply<archives::WikiImage> {
+    if !(1..=12).contains(&number) {
+        return Err("Invalid archive figure number".into());
+    }
+    let library = s.library.clone();
+    blocking(move || {
+        let article = library.article(&pack_id, &path)?;
+        article
+            .sections
+            .into_iter()
+            .find(|item| item.id == section)
+            .and_then(|item| item.images.into_iter().nth(number - 1))
+            .ok_or_else(|| anyhow::anyhow!("This figure is unavailable in the cited edition"))
+    })
+    .await
+}
+#[tauri::command]
 pub async fn wiki_image(s: State<'_, WikiState>, pack_id: String, path: String) -> Reply<String> {
     let library = s.library.clone();
     blocking(move || library.image(&pack_id, &path)).await

@@ -35,11 +35,20 @@ export interface FileReaderPage {
 }
 export interface WikiLink { label: string; path: string; fragment?: string | null }
 export interface WikiInlineLink { paragraph: number; start: number; end: number; path: string; fragment?: string | null }
+export interface WikiFigure {
+  path: string;
+  alt: string;
+  caption?: string;
+  author?: string;
+  license?: string;
+  creditUrl?: string | null;
+  afterParagraph?: number;
+}
 export interface WikiSection {
   id: string; heading: string; paragraphs: string[];
   links: WikiLink[];
   inlineLinks?: WikiInlineLink[];
-  images?: {path: string; alt: string}[];
+  images?: WikiFigure[];
 }
 export interface ReaderWiki { packId: string; path: string; title: string; sections: WikiSection[]; truncated?: boolean }
 export interface ReaderHit { page: number; locator: string; label: string; quote: string; snippet: string; paragraph?: number; matchStart?: number }

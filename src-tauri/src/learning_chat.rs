@@ -16,6 +16,7 @@ pub struct LocalLearning {
 impl LocalLearning {
     fn resolve(&self, project: Option<&str>, selection: &ReadingSelection) -> Result<Source> {
         let loc = &selection.location;
+        let mut figures = Vec::new();
         let (title, quote) = match loc.kind {
             ReadingKind::File => reader::resolve_passage(
                 &self.store,
@@ -33,6 +34,7 @@ impl LocalLearning {
                     .iter()
                     .find(|s| s.id == loc.locator)
                     .context("This section is unavailable in the installed edition")?;
+                figures = section.figure_labels();
                 let normalized = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
                 let text = normalized(&section.paragraphs.join(" "));
                 let quote = normalized(&selection.quote);
@@ -42,12 +44,14 @@ impl LocalLearning {
                 (article.title, text[offset..offset + quote.len()].to_owned())
             }
         };
-        ReadingSelection {
+        let mut source = ReadingSelection {
             location: loc.clone(),
             title,
             quote,
         }
-        .into_source()
+        .into_source()?;
+        source.figures = figures;
+        Ok(source)
     }
 }
 
@@ -72,14 +76,14 @@ impl LearningLookup for LocalLearning {
                     id: serde_json::to_string(&(hit.pack_id, hit.path))?,
                     locator: hit.section_id,
                 };
-                sources.push(
-                    ReadingSelection {
-                        location,
-                        title: hit.title,
-                        quote: hit.quote,
-                    }
-                    .into_source()?,
-                );
+                let mut source = ReadingSelection {
+                    location,
+                    title: hit.title,
+                    quote: hit.quote,
+                }
+                .into_source()?;
+                source.figures = hit.figures;
+                sources.push(source);
             }
         }
         ensure!(!cancel.is_cancelled(), "Request cancelled");

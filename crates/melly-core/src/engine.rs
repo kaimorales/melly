@@ -950,12 +950,28 @@ impl Engine {
                     json!(turn.project_sources),
                 )?;
             } else {
-                let evidence: Vec<_> = turn.project_sources.iter().map(|source| json!({
-                    "id": source.id, "kind": source.kind, "title": source.title, "snippet": source.snippet
-                })).collect();
+                let mut has_figures = false;
+                let evidence: Vec<_> = turn.project_sources.iter().map(|source| {
+                    let mut data = json!({"id":source.id, "kind":source.kind, "title":source.title, "snippet":source.snippet});
+                    if !source.figures.is_empty() {
+                        has_figures = true;
+                        // A passage-only turn shares the selected words and available figure numbers.
+                        // Additional caption text is included only with library-wide Wikipedia permission.
+                        data["figures"] = if turn.learning_scope.wiki {
+                            json!(source.figures)
+                        } else {
+                            json!(source.figures.iter().map(|f| f.number).collect::<Vec<_>>())
+                        };
+                    }
+                    data
+                }).collect();
                 add_reference(
                     &mut messages,
-                    "Passages from the selected learning sources",
+                    if has_figures {
+                        "Passages from the selected learning sources. To show a relevant archived figure use ![Figure](melly-figure:SOURCE_ID/NUMBER) with an exact supplied source ID and listed figure number. Only describe visual details stated by the source."
+                    } else {
+                        "Passages from the selected learning sources"
+                    },
                     json!(evidence),
                 )?;
             }

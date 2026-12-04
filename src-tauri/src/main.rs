@@ -682,6 +682,7 @@ fn main() {
             wiki::wiki_browse,
             wiki::wiki_search,
             wiki::wiki_article,
+            wiki::wiki_figure,
             wiki::wiki_image,
             wiki::wiki_progress,
             wiki::wiki_index,

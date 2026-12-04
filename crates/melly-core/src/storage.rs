@@ -547,6 +547,7 @@ impl Store {
                 let id: String = r.get(0)?;
                 let snippet: String = r.get(3)?;
                 Ok(Source {
+                    figures: Vec::new(),
                     reading: None,
                     id: format!("chat:{id}"),
                     kind: "chat".into(),

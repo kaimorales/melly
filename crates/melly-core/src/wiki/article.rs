@@ -1,4 +1,4 @@
-use super::{WikiArticle, WikiImage, WikiInlineLink, WikiLink, WikiSection};
+use super::{WikiArticle, WikiInlineLink, WikiLink, WikiSection};
 use anyhow::Result;
 use percent_encoding::percent_decode_str;
 use scraper::{ElementRef, Html, Selector};
@@ -110,11 +110,11 @@ fn paragraph_text(
     (out, links, truncated)
 }
 
-fn text(e: ElementRef<'_>) -> String {
+pub(super) fn text(e: ElementRef<'_>) -> String {
     paragraph_text(e, None, 0, 4096).0
 }
 
-fn local_url(article_path: &str, href: &str) -> Option<(String, Option<String>)> {
+pub(super) fn local_url(article_path: &str, href: &str) -> Option<(String, Option<String>)> {
     if href.len() > 4096
         || href.contains('\\')
         || href.chars().any(char::is_control)
@@ -232,17 +232,16 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
             "img" => {
                 if reader
                     && current.images.len() < 12
-                    && let Some((path, _)) =
-                        element.attr("src").and_then(|href| local_url(path, href))
+                    && let Some(image) =
+                        super::figure::extract(element, path, current.paragraphs.len())
                 {
-                    let alt: String = element
-                        .attr("alt")
-                        .unwrap_or("")
-                        .chars()
-                        .take(512)
-                        .collect();
-                    used += path.len() + alt.len();
-                    current.images.push(WikiImage { path, alt });
+                    used += image.path.len()
+                        + image.alt.len()
+                        + image.caption.len()
+                        + image.author.len()
+                        + image.license.len()
+                        + image.credit_url.as_ref().map_or(0, String::len);
+                    current.images.push(image);
                 }
             }
             _ => {
@@ -302,6 +301,30 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn figures_keep_their_own_caption_and_credit() {
+        let page = extract("pack", "Orbits", "Orbits", br#"
+          <p>Introduction.</p><figure><a href="https://commons.wikimedia.org/wiki/File:Moon.png"><img src="../I/moon.png" alt="Orbit"></a>
+          <figcaption>Orbital plane. <span itemprop="creator">Sample artist</span> <a rel="license">CC BY</a></figcaption></figure>
+          <p>Details.</p><figure><img src="./diagram.webp"><figcaption>Second figure.</figcaption></figure>
+          <img src="//example.com/tracker.png">
+        "#).unwrap();
+        let images = &page.sections[0].images;
+        assert_eq!(images.len(), 2);
+        assert_eq!(images[0].after_paragraph, 1);
+        assert_eq!(images[0].author, "Sample artist");
+        assert_eq!(images[0].license, "CC BY");
+        assert_eq!(
+            images[0].credit_url.as_deref(),
+            Some("https://commons.wikimedia.org/wiki/File:Moon.png")
+        );
+        assert_eq!(images[1].caption, "Second figure.");
+        assert!(
+            images[1].author.is_empty()
+                && images[1].license.is_empty()
+                && images[1].credit_url.is_none()
+        );
+    }
     #[test]
     fn navigation_stays_inside_the_archive() {
         assert_eq!(
