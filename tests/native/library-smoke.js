@@ -205,6 +205,12 @@
           const illustrated = await waitFor('illustrated Computer science edition', () => edition('Full articles and images'));
           illustrated.click();
           await waitFor('illustrated subject size', () => illustrated.checked && !full.checked && hasDownloadSize(illustrated));
+          full.click();
+          await click('Show sample articles');
+          const sample = await waitFor('sample titles from the selected pack', () =>
+            details.querySelector('.wiki-samples li') || details.querySelector('.wiki-samples [role="alert"]'), 25000);
+          if (sample.getAttribute('role') === 'alert') throw new Error('Sample titles failed: ' + sample.textContent);
+          details.scrollIntoView({block:'center'});
         }
       }
     }
