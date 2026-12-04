@@ -167,8 +167,8 @@ pub(crate) fn restore_study(
     notes: &[BackupNote],
     map: &HashMap<String, String>,
     files: &HashMap<&str, &str>,
+    missing: &mut HashMap<(String, String), String>,
 ) -> Result<()> {
-    let mut missing = HashMap::<(String, String), String>::new();
     for n in notes {
         let p = &map[&n.project_id];
         let id = &map[&n.id];

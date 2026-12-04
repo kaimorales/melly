@@ -1,5 +1,6 @@
 import { readerPreview, readerPreviewFiles, readerPreviewPassages } from './reader-preview';
 import { previewWiki } from './wiki-preview';
+import { clearKnowledgePreview, knowledgePreview } from './knowledge-preview';
 import { clearStudyPreview, studyPreview } from './study-preview';
 import type { LearningScope, LearningTarget } from './learning-source';
 import type { Backend, Bootstrap, Chat, Connection, Folder, Message, ProviderView, SendInput, Settings, Source, StreamUpdate } from './types';
@@ -163,8 +164,9 @@ export const mockBackend: Backend = {
       if (args.fileId && projectId !== sampleProject) throw new Error('This sample file belongs to the Astronomy project.');
       return readerPreview(command,args) as T;
     }
-    if (command.startsWith('study_')) {
+    if (command.startsWith('study_') || command.startsWith('knowledge_')) {
       if (!folders.some(f => f.id === projectId && !f.archived)) throw new Error('Project unavailable.');
+      if (command.startsWith('knowledge_')) return knowledgePreview<T>(command,args);
       return studyPreview<T>(command,args,projectId === sampleProject ? readerPreviewPassages() : []);
     }
     let result: unknown;
@@ -182,7 +184,7 @@ export const mockBackend: Backend = {
         const ids = new Set(chats.filter((c) => c.folderId === folder.id).map((c) => c.id));
         for (let i = messages.length - 1; i >= 0; i--) if (ids.has(messages[i].chatId)) messages.splice(i, 1);
         for (let i = chats.length - 1; i >= 0; i--) if (ids.has(chats[i].id)) chats.splice(i, 1);
-        clearStudyPreview(folder.id); recentReading.delete(folder.id);
+        clearKnowledgePreview(folder.id); clearStudyPreview(folder.id); recentReading.delete(folder.id);
         folders.splice(folders.indexOf(folder), 1); break;
       }
       case 'project_link': result = args.folderId === sampleProject && sampleProject ? {folderId:sampleProject,name:'Observation journal',status:'Example folder'} : null; break;

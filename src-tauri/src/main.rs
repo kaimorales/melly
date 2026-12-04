@@ -22,6 +22,7 @@ mod project_files;
 mod reader;
 mod secure_input;
 mod study;
+mod knowledge;
 mod usage;
 mod wiki;
 use melly_core::{
@@ -683,6 +684,15 @@ fn main() {
             wiki::wiki_progress,
             wiki::wiki_index,
             wiki::wiki_discard_download,
+            knowledge::knowledge_map,
+            knowledge::knowledge_detail,
+            knowledge::knowledge_encounter,
+            knowledge::knowledge_record,
+            knowledge::knowledge_update,
+            knowledge::knowledge_connect,
+            knowledge::knowledge_disconnect,
+            knowledge::knowledge_goal,
+            knowledge::knowledge_set_goal,
             study::study_notes,
             study::study_annotations,
             study::study_export_markdown,

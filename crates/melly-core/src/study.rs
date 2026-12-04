@@ -126,6 +126,7 @@ impl crate::storage::Store {
                 DROP TABLE old_study_attempts; DROP TABLE old_study_drafts;",
             )?;
         }
+        tx.execute_batch(include_str!("study/knowledge/schema.sql"))?;
         tx.commit()?;
         Ok(())
     }
@@ -173,3 +174,5 @@ pub struct AttemptDraft {
 pub(crate) mod portable;
 #[cfg(test)]
 mod tests;
+
+pub mod knowledge;

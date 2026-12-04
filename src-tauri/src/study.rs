@@ -3,7 +3,7 @@ use crate::{AppState, Reply, error};
 use melly_core::{storage::Store, study::*};
 use tauri::State;
 
-async fn query<T: Send + 'static>(
+pub(crate) async fn query<T: Send + 'static>(
     s: State<'_, AppState>,
     op: impl FnOnce(&Store) -> anyhow::Result<T> + Send + 'static,
 ) -> Reply<T> {

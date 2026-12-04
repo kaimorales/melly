@@ -20,6 +20,8 @@ pub struct Backup {
     attachments: Vec<Attachment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     study: Vec<crate::study::portable::BackupNote>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    knowledge: Vec<crate::study::knowledge::portable::ProjectGraph>,
 }
 #[derive(Serialize, Deserialize)]
 struct File {
@@ -129,6 +131,12 @@ impl Backup {
             .map(|f| (f.id.as_str(), f.folder.as_str()))
             .collect();
         let mut total = crate::study::portable::validate(&self.study, &folders, &file_owners)?;
+        total += crate::study::knowledge::portable::validate(
+            &self.knowledge,
+            &folders,
+            &file_owners,
+            &self.study,
+        )?;
         for message in &self.messages {
             ensure!(
                 (0..=4_102_444_800_000i64).contains(&message.created_at),
@@ -356,6 +364,10 @@ impl Store {
             });
         }
         let study = self.backup_study(folder, MAX_BYTES.saturating_sub(size))?;
+        let knowledge = self.backup_knowledge(
+            folder,
+            MAX_BYTES.saturating_sub(size + serde_json::to_vec(&study)?.len()),
+        )?;
         let backup = Backup {
             version: 1,
             folders,
@@ -364,6 +376,7 @@ impl Store {
             files,
             attachments,
             study,
+            knowledge,
         };
         backup.validate()?;
         Ok(backup)
@@ -487,7 +500,21 @@ impl Store {
                 .iter()
                 .map(|f| (f.id.as_str(), f.folder.as_str()))
                 .collect();
-            crate::study::portable::restore_study(&tx, &backup.study, &map, &file_owners)?;
+            let mut missing = HashMap::new();
+            crate::study::portable::restore_study(
+                &tx,
+                &backup.study,
+                &map,
+                &file_owners,
+                &mut missing,
+            )?;
+            crate::study::knowledge::portable::restore(
+                &tx,
+                &backup.knowledge,
+                &map,
+                &file_owners,
+                &mut missing,
+            )?;
             let note_owners: HashMap<_, _> = backup
                 .study
                 .iter()
