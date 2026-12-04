@@ -1,5 +1,13 @@
 # Melly verification
 
+## Catalog coverage and discoverability — December 4, 2026
+
+Melly traversed the 31 pages of the live Kiwix Wikipedia catalog and resolved all 1,226 edition records across 319 languages. The collection lookup returned formats split across public result pages, including the complete Thai encyclopedia. The English illustrated edition exposed a validated manifest for 127,418,087,648 bytes. This check fetched metadata only. The catalog also offered Simple English as a distinct collection.
+
+Browser tests covered an empty Library, choosing a project without losing the open article, action-first passage selection in PDFs and Wikipedia, and restoring the catalog after reading offline. The standard suites passed 265 Rust tests, 142 browser tests and seven installer tests. Ten opt-in Rust tests were skipped in the standard run. `npm run check` passed.
+
+Three native runs exercised the ordinary Library, the unfiltered public catalog and the English illustrated edition picker in the signed Mac test app. Use `MELLY_SMOKE_SURFACE=catalog` or `editions` for the opt-in live catalog checks. The default native workflow uses an offline fixture.
+
 ## Learning harness — December 4, 2026
 
 The complete standard suites passed 263 Rust tests, 133 browser tests and seven installer tests. Nine opt-in Rust cases were skipped by the standard command. TypeScript, rustfmt and all-target Clippy passed. The capture shutdown check verified saving and discarding with a simulated recorder.
