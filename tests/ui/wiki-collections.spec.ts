@@ -98,6 +98,7 @@ test('English Wikipedia shows three directly selectable sizes and sends the chos
   const textOnly = english.getByRole('radio', {name:'Full articles · 7.0 GiB'});
   const images = english.getByRole('radio', {name:'Full articles and images · 17.0 GiB'});
   await expect(textOnly).toBeChecked();
+  await expect(textOnly).toHaveAccessibleDescription('No images');
   await expect(english.getByRole('button', {name:'Download 7.0 GiB', exact:true})).toBeEnabled();
   await intros.check();
   await expect(english.getByRole('button', {name:'Download 3.0 GiB', exact:true})).toBeEnabled();
@@ -215,12 +216,63 @@ test('the catalog starts in English and keeps pagination and focus when browsing
   await expect(page.getByRole('region',{name:'Downloaded packs'}).getByRole('button',{name:'Remove Astronomy · example pack'})).toBeVisible();
 });
 
+test('a failed English edition lookup leaves topic downloads and the local shelf usable, then recovers on retry', async ({page}) => {
+  await stubCatalog(page, `
+    if (command === 'wiki_catalog' && !args.query) args = {...args, query:'Astronomy'};
+    if (command === 'wiki_catalog_editions' && args.collection === '${englishFamily}' && !window.__familyAvailable) {
+      throw new Error('English edition service unavailable');
+    }
+  `);
+  await openCatalog(page);
+  const english = page.getByRole('region', {name:'English Wikipedia', exact:true});
+  await expect(english.getByRole('alert')).toContainText('English edition service unavailable');
+  await expect(english.getByRole('button', {name:/^Download/})).toHaveCount(0);
+  const astronomy = page.locator('.wiki-collection').filter({hasText:'Astronomy · example pack'});
+  await astronomy.getByRole('button', {name:'Download', exact:true}).click();
+  await page.getByRole('button', {name:'Downloaded (1)'}).click();
+  await page.getByRole('region', {name:'Downloaded packs'}).getByRole('button', {name:'Browse', exact:true}).click();
+  await expect(page.getByRole('button', {name:'Moon',exact:true})).toBeVisible();
+  await page.getByRole('button', {name:'Back',exact:true}).click();
+  await page.getByRole('button', {name:'Catalog',exact:true}).click();
+  const retry = english.getByRole('button', {name:'Retry English editions'});
+  await expect(retry).toBeVisible();
+  await page.evaluate(() => Reflect.set(window,'__familyAvailable',true));
+  await retry.click();
+  await expect(english.getByRole('radio')).toHaveCount(3);
+  await expect(english.getByRole('button', {name:/^Download /})).toBeEnabled();
+  await expect(english.getByRole('alert')).toHaveCount(0);
+  await expect(astronomy.getByRole('button', {name:'Browse', exact:true})).toBeEnabled();
+});
+
+test('a paused illustrated English edition is preselected and resumes its own transfer', async ({page}) => {
+  const pausedId = 'b1bdb6d7-0960-448a-8b77-6210b511aa32';
+  await stubCatalog(page, `
+    if (command === 'wiki_catalog_editions' && args.collection === '${englishFamily}') {
+      const base = {collection:'${englishFamily}', title:'Wikipedia', language:'eng', date:'', description:'', articleCount:12};
+      return [
+        {...base,id:'aaa62c5f-fc17-47f6-9e35-095a758b9743',edition:'nopic',pictures:false,bytes:1024**3},
+        {...base,id:'${pausedId}',edition:'maxi',pictures:true,bytes:3*1024**3},
+      ];
+    }
+    if (command === 'wiki_progress') return [{
+      id:'${pausedId}', title:'Wikipedia', phase:window.__resumed ? 'downloading' : 'paused', completed:1, total:3,
+    }];
+    if (command === 'wiki_download') { window.__resumed = args.id; return; }
+  `);
+  await openCatalog(page);
+  const english = page.getByRole('region', {name:'English Wikipedia', exact:true});
+  await expect(english.getByRole('radio', {name:'Full articles and images · 3.0 GiB'})).toBeChecked();
+  await english.getByRole('button', {name:'Resume download',exact:true}).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window,'__resumed'))).toBe(pausedId);
+  await expect(english.getByRole('button', {name:'In progress',exact:true})).toBeDisabled();
+});
+
 test('the published archive directory and local ZIM import are available directly from the catalog', async ({page}) => {
   await page.goto('/');
   await page.evaluate(() => { window.open = (url) => { Reflect.set(window,'archiveUrl',String(url)); return null; }; });
   await page.getByRole('button',{name:'Library',exact:true}).click();
   await page.getByRole('button',{name:'Download Wikipedia packs',exact:true}).click();
-  const archive = page.getByRole('link',{name:'Older Wikipedia editions'});
+  const archive = page.getByRole('link',{name:'Older editions of Wikipedia on Kiwix'});
   await expect(archive).toHaveAttribute('href','https://download.kiwix.org/zim/wikipedia/');
   await archive.click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window,'archiveUrl'))).toBe('https://download.kiwix.org/zim/wikipedia/');
