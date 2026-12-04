@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 mod facets;
 pub use facets::catalog_languages;
+mod examples;
+pub use examples::pack_examples;
 mod subjects;
 pub use subjects::subject_catalog;
 

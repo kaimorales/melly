@@ -10,8 +10,8 @@ pub use download::download;
 
 mod catalog;
 pub use catalog::{
-    CatalogEntry, CatalogPage, catalog_editions, catalog_entry, catalog_languages, search_catalog,
-    search_catalog_page, search_catalog_scope, subject_catalog,
+    CatalogEntry, CatalogPage, catalog_editions, catalog_entry, catalog_languages, pack_examples,
+    search_catalog, search_catalog_page, search_catalog_scope, subject_catalog,
 };
 
 mod library;

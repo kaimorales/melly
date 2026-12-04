@@ -57,6 +57,11 @@ function previewPages(packId: string) {
 export async function previewWiki(command: string, args: Record<string, unknown> = {}, emit?: (event: string, value: unknown) => void): Promise<unknown> {
   switch (command) {
     case 'wiki_subject_catalog': return catalog;
+    case 'wiki_pack_examples': {
+      const packId = String(args.id);
+      if (!catalog.some(item => item.id === packId)) throw new Error('Unknown preview edition.');
+      return previewPages(packId).slice(0,6).map(page => page.title);
+    }
     case 'wiki_find_articles': return findPreviewArticles(String(args.query || ''));
     case 'wiki_save_articles': {
       const pack = savePreviewArticles(String(args.jobId), String(args.name), args.ids as number[]);

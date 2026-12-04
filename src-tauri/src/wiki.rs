@@ -19,10 +19,13 @@ struct Job {
     last_emit: Instant,
 }
 
+type ExampleTitles = Arc<tokio::sync::OnceCell<Vec<String>>>;
+
 #[derive(Clone)]
 pub struct WikiState {
     pub library: Arc<WikiLibrary>,
     catalog: Arc<Mutex<HashMap<String, CatalogEntry>>>,
+    examples: Arc<Mutex<HashMap<String, ExampleTitles>>>,
     jobs: Arc<Mutex<HashMap<String, Job>>>,
 }
 
@@ -31,6 +34,7 @@ impl WikiState {
         Self {
             library: Arc::new(WikiLibrary::new(root)),
             catalog: Default::default(),
+            examples: Default::default(),
             jobs: Default::default(),
         }
     }
@@ -54,6 +58,18 @@ impl WikiState {
             cache.insert(entry.id.clone(), entry.clone());
         }
         Ok(())
+    }
+    async fn edition(&self, id: &str) -> Reply<CatalogEntry> {
+        let cached = self
+            .catalog
+            .lock()
+            .map_err(|_| "Pack catalog unavailable")?
+            .get(id)
+            .cloned();
+        match cached {
+            Some(entry) => Ok(entry),
+            None => archives::catalog_entry(id).await.map_err(|e| e.to_string()),
+        }
     }
     fn start(&self, id: &str, app: &tauri::AppHandle) -> Reply<Task> {
         let mut jobs = self
@@ -194,6 +210,32 @@ pub async fn wiki_subject_catalog(s: State<'_, WikiState>) -> Reply<Vec<CatalogE
     Ok(editions)
 }
 #[tauri::command]
+pub async fn wiki_pack_examples(s: State<'_, WikiState>, id: String) -> Reply<Vec<String>> {
+    let entry = s.edition(&id).await?;
+    let slot = {
+        let mut cache = s.examples.lock().map_err(|_| "Pack preview unavailable")?;
+        if cache.len() >= 128 && !cache.contains_key(&id) {
+            cache.clear();
+        }
+        cache.entry(id.clone()).or_default().clone()
+    };
+    let titles = slot
+        .get_or_try_init(|| archives::pack_examples(&entry))
+        .await
+        .cloned()
+        .map_err(|e| e.to_string())?;
+    if titles.is_empty() {
+        let mut cache = s.examples.lock().map_err(|_| "Pack preview unavailable")?;
+        if cache
+            .get(&id)
+            .is_some_and(|current| Arc::ptr_eq(current, &slot))
+        {
+            cache.remove(&id);
+        }
+    }
+    Ok(titles)
+}
+#[tauri::command]
 pub async fn wiki_catalog_languages() -> Reply<Vec<String>> {
     archives::catalog_languages()
         .await
@@ -217,19 +259,10 @@ pub async fn wiki_download(
     s: State<'_, WikiState>,
     id: String,
 ) -> Reply<WikiPack> {
-    let cached = s
-        .catalog
-        .lock()
-        .map_err(|_| "Pack catalog unavailable")?
-        .get(&id)
-        .cloned();
     let task = s.start(&id, &app)?;
-    let entry = match cached {
-        Some(entry) => entry,
-        None => tokio::select! {
-            _=task.token.cancelled() => return Err("Pack operation cancelled".into()),
-            result=archives::catalog_entry(&id) => result.map_err(|e| e.to_string())?,
-        },
+    let entry = tokio::select! {
+        _=task.token.cancelled() => return Err("Pack operation cancelled".into()),
+        result=s.edition(&id) => result?,
     };
     archives::download(
         s.library.clone(),
