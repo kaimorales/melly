@@ -6,7 +6,6 @@ async function openCatalog(page: Page) {
   await page.getByRole('button', {name:'Download Wikipedia packs', exact:true}).click();
 }
 
-const englishFamily = 'wikipedia_en_all';
 const topicPackId = 'fbd2eee1-73e5-49e1-ad88-7529a2339194';
 
 async function stubCatalog(page: Page, commands: string) {
@@ -19,136 +18,199 @@ async function stubCatalog(page: Page, commands: string) {
   });
 }
 
-test('a library miss can find a collection, download an edition and browse its titles offline', async ({page, context}) => {
+test('a library search can find a subject, inspect its pack and read a downloaded article offline', async ({page, context}) => {
   await page.goto('/');
   await page.getByRole('button', {name:'Library', exact:true}).click();
-  const librarySearch = page.getByRole('searchbox', {name:'Search library'});
-  await librarySearch.fill('Astronomy');
+  await page.getByRole('searchbox', {name:'Search library'}).fill('Astronomy');
   await page.getByRole('button', {name:'Find a Wikipedia pack'}).click();
-  const catalogSearch = page.getByRole('searchbox', {name:'Find a Wikipedia pack'});
-  await expect(catalogSearch).toHaveValue('Astronomy');
-  await expect(catalogSearch).toBeFocused();
-  await expect(page.locator('.wiki-language summary')).toContainText('English');
-  await expect(page.locator('.wiki-collection').filter({hasText:'Astronomy · example pack'})).toBeVisible();
-  await expect(page.getByRole('region', {name:'English Wikipedia', exact:true})).toHaveCount(0);
-  await catalogSearch.fill('unavailable subject');
-  await page.getByRole('button', {name:'Search', exact:true}).click();
-  await page.getByRole('button', {name:'Browse all collections'}).click();
-  await expect(catalogSearch).toHaveValue('');
-  const astronomy = page.locator('.wiki-collection').filter({hasText:'Astronomy · example pack'});
-  await expect(astronomy.getByText('No pictures', {exact:true})).toBeVisible();
-  await astronomy.getByRole('button', {name:'Download', exact:true}).click();
-  await astronomy.getByRole('button', {name:'Browse', exact:true}).click();
+  const search = page.getByRole('searchbox', {name:'Find a Wikipedia pack'});
+  await expect(search).toHaveValue('Astronomy');
+  await expect(search).toBeFocused();
+  const inspect = page.getByRole('button', {name:/^Inspect Astronomy/});
+  await expect(inspect).toBeVisible();
+  await search.fill('unavailable subject zzz');
+  await expect(inspect).toHaveCount(0);
+  await expect(page.getByRole('button', {name:/^Download [0-9]/})).toHaveCount(0);
+  await search.fill('Astronomy');
+  await inspect.click();
+  const detail = page.getByRole('region', {name:/^Astronomy/});
+  await expect(detail).toContainText('2 archive entries');
+  await detail.getByRole('button', {name:/^Download /}).click();
+  await detail.getByRole('button', {name:'Browse', exact:true}).click();
   await context.setOffline(true);
-  await expect(page.getByRole('heading', {name:'Astronomy · example pack'})).toBeVisible();
-  const search = page.getByRole('searchbox', {name:'Search offline articles'});
+  const lookup = page.getByRole('searchbox', {name:'Search offline articles'});
   await expect(page.getByRole('button', {name:'Moon', exact:true})).toBeVisible();
-  await search.fill('Tidal');
+  await lookup.fill('Tidal');
   await page.getByRole('button', {name:/^Tidal locking/}).click();
   await expect(page.getByRole('heading', {name:'Tidal locking', exact:true})).toBeVisible();
   await page.getByRole('button', {name:'Back', exact:true}).click();
-  await expect(search).toHaveValue('Tidal');
+  await expect(lookup).toHaveValue('Tidal');
+  await page.getByRole('button', {name:'Back', exact:true}).click();
+  await expect(search).toHaveValue('Astronomy');
+  await expect(detail.getByRole('button', {name:'Browse', exact:true})).toBeFocused();
 });
 
-test('collection editions show distinct image availability, size and download identity', async ({page}) => {
+test('subject search filters all English packs by subject and related terms without another catalog request', async ({page}) => {
   await stubCatalog(page, `
-    if (command === 'wiki_catalog' || (command === 'wiki_catalog_editions' && args.collection === 'sky')) {
-      const base = {collection:'sky',title:'Astronomy',description:'A selection of articles.',language:'eng',date:'2026-01-01',articleCount:15};
-      const editions = [{...base,id:'text',edition:'nopic',bytes:1024*1024,pictures:false},{...base,id:'images',edition:'maxi',bytes:5*1024*1024,pictures:true}];
-      if (command === 'wiki_catalog_editions') { window.__editionReads = true; return editions; }
-      return {entries:editions.slice(0,1),next:1,total:editions.length};
+    if (['wiki_subject_catalog','wiki_catalog','wiki_catalog_editions'].includes(command)) {
+      window.__catalogCalls = [...(window.__catalogCalls || []),command];
     }
-    if (command === 'wiki_download') { window.__downloaded = args.id; return; }
   `);
   await openCatalog(page);
-  await expect(page.getByText('15 articles', {exact:false})).toBeVisible();
-  const astronomy = page.locator('.wiki-collection').filter({hasText:'Astronomy'});
-  const editions = astronomy.locator('summary[aria-label="Editions of Astronomy"]');
-  await expect(editions).toContainText('1 MiB');
-  expect(await page.evaluate(() => Reflect.get(window,'__editionReads'))).toBeUndefined();
-  await editions.click();
-  await astronomy.getByRole('radio',{name:'Full articles and images · 5 MiB'}).check();
-  await expect(editions).toContainText('5 MiB');
-  await expect(astronomy.getByText('No pictures', {exact:true})).toHaveCount(0);
-  await astronomy.getByRole('button', {name:'Download',exact:true}).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as {__downloaded?:string}).__downloaded)).toBe('images');
+  const search = page.getByRole('searchbox', {name:'Find a Wikipedia pack'});
+  await expect(search).toBeVisible();
+  const names = ['Computer science','Chemistry','Physics','Mathematics'];
+  for (const name of names) await expect(page.getByRole('button',{name:'Inspect ' + name,exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Inspect English Wikipedia',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:/^Download [0-9]/})).toHaveCount(0);
+  const calls = () => page.evaluate(() => Reflect.get(window,'__catalogCalls'));
+  const initial = await calls();
+  expect(initial).toContain('wiki_subject_catalog');
+  for (const [query, subject] of [['Computer science','Computer science'],['chemistry','Chemistry'],['physics','Physics'],['maths','Mathematics'],['computer architecture','Computer science'],['artificial intelligence','Computer science']]) {
+    await search.fill(query);
+    await expect(page.getByRole('button', {name:'Inspect ' + subject, exact:true})).toBeVisible();
+    await expect(page.getByRole('button', {name:'Inspect English Wikipedia',exact:true})).toHaveCount(0);
+  }
+  await search.fill('');
+  await expect(page.getByRole('button',{name:'Inspect Chemistry',exact:true})).toBeVisible();
+  expect(await calls()).toEqual(initial);
 });
 
-test('English Wikipedia shows three directly selectable sizes and sends the chosen edition UUID', async ({page}) => {
-  const ids = {
-    mini:'81dc09b9-8c46-4e68-9c79-000000000001',
-    nopic:'81dc09b9-8c46-4e68-9c79-000000000002',
-    maxi:'81dc09b9-8c46-4e68-9c79-000000000003',
-  };
+test('a narrower search can save only selected articles to a named pack and read them offline', async ({page,context}) => {
   await stubCatalog(page, `
-    if (command === 'wiki_catalog_editions' && args.collection === '${englishFamily}' && args.language === 'eng') {
-      const base = {collection:'${englishFamily}',title:'Wikipedia',description:'',language:'eng',date:'2026-01-01',articleCount:1234};
+    if (command === 'wiki_save_articles') window.__savedArticles = args;
+    if (command === 'wiki_download') { throw new Error('A custom pack must not download a complete subject'); }
+  `);
+  await openCatalog(page);
+  await page.getByRole('searchbox',{name:'Find a Wikipedia pack'}).fill('computer architecture');
+  await page.getByRole('button',{name:'Choose articles',exact:true}).click();
+  const dialog = page.getByRole('dialog',{name:'Choose Wikipedia articles'});
+  const architecture = dialog.getByRole('checkbox',{name:'Computer architecture',exact:true});
+  const cpu = dialog.getByRole('checkbox',{name:'Central processing unit',exact:true});
+  const instruction = dialog.getByRole('checkbox',{name:'Instruction set architecture',exact:true});
+  await expect(architecture).toBeVisible();
+  await expect(cpu).toBeVisible();
+  await architecture.check();
+  await instruction.check();
+  await expect(cpu).not.toBeChecked();
+  await dialog.getByRole('textbox',{name:'Pack name',exact:true}).fill('My architecture course');
+  await dialog.getByRole('button',{name:'Save 2 articles',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'My architecture course',exact:true})).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window,'__savedArticles')?.ids?.length)).toBe(2);
+  await context.setOffline(true);
+  await expect(page.getByRole('button',{name:'Central processing unit',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Instruction set architecture',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Computer architecture',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Computer architecture',exact:true})).toBeVisible();
+  await expect(page.locator('[data-passage-text]').first()).toBeVisible();
+});
+
+test('a custom pack keeps selections across searches and a failed save', async ({page}) => {
+  await stubCatalog(page, `
+    if (command === 'wiki_save_articles' && !window.__saveRetried) {
+      window.__saveRetried = true;
+      throw new Error('Offline for this attempt');
+    }
+  `);
+  await openCatalog(page);
+  await page.getByRole('searchbox',{name:'Find a Wikipedia pack'}).fill('artificial intelligence');
+  await page.getByRole('button',{name:'Choose articles',exact:true}).click();
+  const dialog = page.getByRole('dialog',{name:'Choose Wikipedia articles'});
+  await expect(dialog.getByRole('button',{name:'Save articles',exact:true})).toBeDisabled();
+  await dialog.getByRole('checkbox',{name:'Machine learning',exact:true}).check();
+  const search = dialog.getByRole('searchbox',{name:'Search Wikipedia articles'});
+  await search.fill('computer architecture');
+  await search.press('Enter');
+  await dialog.getByRole('checkbox',{name:'Instruction set architecture',exact:true}).check();
+  await dialog.getByRole('textbox',{name:'Pack name'}).fill('Systems and learning');
+  const save = dialog.getByRole('button',{name:'Save 2 articles',exact:true});
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('Offline for this attempt');
+  await expect(dialog.getByRole('textbox',{name:'Pack name'})).toHaveValue('Systems and learning');
+  await save.click();
+  await expect(page.getByRole('heading',{name:'Systems and learning',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Machine learning',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Instruction set architecture',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Computer architecture',exact:true})).toHaveCount(0);
+});
+
+test('inspecting a subject exposes its contents, size and exact downloadable edition before any transfer', async ({page}) => {
+  const textId = '81dc09b9-8c46-4e68-9c79-000000000002';
+  const imagesId = '81dc09b9-8c46-4e68-9c79-000000000003';
+  await stubCatalog(page, `
+    if (command === 'wiki_subject_catalog') {
+      const base = {collection:'wikipedia_en_chemistry',title:'Chemistry by Wikipedia',description:'A synthetic set of chemistry articles.',language:'eng',date:'2026-01-01',articleCount:1234};
       return [
-        {...base,id:'${ids.maxi}',edition:'maxi',pictures:true,bytes:17*1024**3},
-        {...base,id:'${ids.mini}',edition:'mini',pictures:false,bytes:3*1024**3},
-        {...base,id:'${ids.nopic}',edition:'nopic',pictures:false,bytes:7*1024**3},
+        {...base,id:'${imagesId}',edition:'maxi',pictures:true,bytes:17*1024**2,previewUrl:'https://library.kiwix.org/viewer#chemistry-images'},
+        {...base,id:'${textId}',edition:'nopic',pictures:false,bytes:7*1024**2,previewUrl:'https://library.kiwix.org/viewer#chemistry-text'},
       ];
     }
     if (command === 'wiki_download') { window.__downloaded = args.id; return; }
   `);
   await page.setViewportSize({width:390,height:760});
   await openCatalog(page);
-  const english = page.getByRole('region', {name:'English Wikipedia', exact:true});
-  const intros = english.getByRole('radio', {name:'Article introductions · 3.0 GiB'});
-  const textOnly = english.getByRole('radio', {name:'Full articles · 7.0 GiB'});
-  const images = english.getByRole('radio', {name:'Full articles and images · 17.0 GiB'});
+  const inspect = page.getByRole('button',{name:'Inspect Chemistry',exact:true});
+  await inspect.focus();
+  await inspect.press('Enter');
+  const detail = page.getByRole('region',{name:'Chemistry',exact:true});
+  await expect(detail).toContainText('1,234 archive entries');
+  await expect(detail).toContainText('A synthetic set of chemistry articles.');
+  const textOnly = detail.getByRole('radio',{name:'Full articles · 7 MiB'});
+  const images = detail.getByRole('radio',{name:'Full articles and images · 17 MiB'});
   await expect(textOnly).toBeChecked();
   await expect(textOnly).toHaveAccessibleDescription('No images');
-  await expect(english.getByRole('button', {name:'Download 7.0 GiB', exact:true})).toBeEnabled();
-  await intros.check();
-  await expect(english.getByRole('button', {name:'Download 3.0 GiB', exact:true})).toBeEnabled();
+  const preview = detail.getByRole('link',{name:'Preview articles online'});
+  await expect(preview).toHaveAttribute('href','https://library.kiwix.org/viewer#chemistry-text');
+  await expect(detail.getByRole('button', {name:'Download 7 MiB',exact:true})).toBeEnabled();
   await images.focus();
   await images.press('Space');
   await expect(images).toBeChecked();
+  await expect(preview).toHaveAttribute('href','https://library.kiwix.org/viewer#chemistry-images');
   expect(await page.evaluate(() => Reflect.get(window,'__downloaded'))).toBeUndefined();
-  const download = english.getByRole('button', {name:'Download 17.0 GiB', exact:true});
+  const download = detail.getByRole('button',{name:'Download 17 MiB',exact:true});
   await download.focus();
   await download.press('Enter');
-  await expect.poll(() => page.evaluate(() => Reflect.get(window,'__downloaded'))).toBe(ids.maxi);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window,'__downloaded'))).toBe(imagesId);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
-test('getting the first pack opens the catalog directly from an empty offline shelf', async ({page}) => {
+test('getting the first pack from the empty shelf opens subject search and keeps the full encyclopedia optional', async ({page}) => {
   await page.goto('/');
-  await page.getByRole('button', {name:'Library', exact:true}).click();
+  await page.getByRole('button', {name:'Library',exact:true}).click();
   await page.getByRole('button', {name:'Offline Wikipedia',exact:true}).click();
   await page.getByRole('button', {name:'Download Wikipedia packs',exact:true}).click();
-  const english = page.getByRole('region', {name:'English Wikipedia', exact:true});
-  await expect(english.getByRole('heading', {name:'English Wikipedia', exact:true})).toBeVisible();
-  await expect(english.getByRole('button', {name:/^Download .+iB$/})).toBeEnabled();
-  await expect(page.getByRole('searchbox', {name:'Find a Wikipedia pack'})).not.toBeFocused();
-  const currentEdition = english.getByRole('radio', {checked:true});
-  for (let i = 0; i < 9 && !await currentEdition.evaluate(element => element === document.activeElement); i++) {
-    await page.keyboard.press('Tab');
-  }
-  await expect(currentEdition).toBeFocused();
-  await expect(page.getByRole('searchbox', {name:'Find a Wikipedia pack'})).toBeVisible();
+  await expect(page.getByRole('searchbox', {name:'Find a Wikipedia pack'})).toBeFocused();
+  await expect(page.getByRole('button',{name:'Inspect Computer science',exact:true})).toBeVisible();
+  const inspect = page.getByRole('button',{name:'Inspect English Wikipedia',exact:true});
+  await expect(inspect).toHaveAttribute('aria-expanded','false');
+  await inspect.focus();
+  await inspect.press('Enter');
+  const english = page.getByRole('region',{name:'English Wikipedia',exact:true});
+  await expect(english.getByRole('radio')).toHaveCount(3);
+  await expect(english.getByRole('radio',{name:/^Full articles ·/})).toBeChecked();
+  await expect(english.getByRole('button',{name:/^Download /})).toBeEnabled();
 });
 
-test('searching for English Wikipedia opens the edition picker and returns to the installed edition offline', async ({page,context}) => {
+test('searching for English Wikipedia allows inspecting and reopening the selected edition offline', async ({page,context}) => {
   await page.goto('/');
   await page.getByRole('button', {name:'Open learning library'}).click();
-  const search = page.getByRole('searchbox', {name:'Search library'});
-  await search.fill('English Wikipedia');
+  await page.getByRole('searchbox', {name:'Search library'}).fill('English Wikipedia');
   await page.getByRole('button', {name:'Find a Wikipedia pack'}).click();
-  await expect(page.getByRole('searchbox', {name:'Find a Wikipedia pack'})).toHaveValue('English Wikipedia');
-  const english = page.getByRole('region', {name:'English Wikipedia', exact:true});
-  const intros = english.getByRole('radio', {name:/^Article introductions/});
+  const search = page.getByRole('searchbox', {name:'Find a Wikipedia pack'});
+  await expect(search).toHaveValue('English Wikipedia');
+  await page.getByRole('button',{name:'Inspect English Wikipedia',exact:true}).click();
+  const english = page.getByRole('region', {name:'English Wikipedia',exact:true});
+  const intros = english.getByRole('radio',{name:/^Article introductions/});
   await intros.check();
-  await english.getByRole('button', {name:/^Download /}).click();
-  await english.getByRole('button', {name:'Browse',exact:true}).click();
+  await english.getByRole('button',{name:/^Download /}).click();
+  await english.getByRole('button',{name:'Browse',exact:true}).click();
   await context.setOffline(true);
   await expect(page.getByRole('heading',{name:/English Wikipedia/})).toBeVisible();
-  await expect(page.getByRole('button', {name:'Moon',exact:true})).toBeVisible();
-  await page.getByRole('button', {name:'Back',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Moon',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
   await expect(intros).toBeChecked();
-  await expect(english.getByRole('button', {name:'Browse',exact:true})).toBeFocused();
-  await expect(page.getByRole('searchbox', {name:'Find a Wikipedia pack'})).toHaveValue('English Wikipedia');
+  await expect(english.getByRole('button',{name:'Browse',exact:true})).toBeFocused();
+  await expect(search).toHaveValue('English Wikipedia');
 });
 
 test('the catalog starts in English and keeps pagination and focus when browsing another language', async ({page}) => {
@@ -170,7 +232,7 @@ test('the catalog starts in English and keeps pagination and focus when browsing
     }
   `);
   await openCatalog(page);
-  await expect(page.getByText('English topic pack', {exact:true})).toBeVisible();
+  await expect(page.getByRole('button', {name:'Inspect Computer science', exact:true})).toBeVisible();
   const languages = page.locator('.wiki-language summary');
   await expect(languages).toContainText('English');
   expect(await page.evaluate(() => Reflect.get(window,'__languageReads') || 0)).toBe(0);
@@ -216,55 +278,45 @@ test('the catalog starts in English and keeps pagination and focus when browsing
   await expect(page.getByRole('region',{name:'Downloaded packs'}).getByRole('button',{name:'Remove Astronomy · example pack'})).toBeVisible();
 });
 
-test('a failed English edition lookup leaves topic downloads and the local shelf usable, then recovers on retry', async ({page}) => {
+test('a failed subject catalog keeps the local shelf accessible and can be retried', async ({page}) => {
   await stubCatalog(page, `
-    if (command === 'wiki_catalog' && !args.query) args = {...args, query:'Astronomy'};
-    if (command === 'wiki_catalog_editions' && args.collection === '${englishFamily}' && !window.__familyAvailable) {
-      throw new Error('English edition service unavailable');
-    }
+    if (command === 'wiki_subject_catalog' && !window.__catalogAvailable) throw new Error('Subject catalog offline');
+    if (command === 'wiki_packs') return [{id:'local',title:'Saved course',language:'eng',bytes:1234,articles:2,searchReady:true,indexedArticles:2}];
   `);
   await openCatalog(page);
-  const english = page.getByRole('region', {name:'English Wikipedia', exact:true});
-  await expect(english.getByRole('alert')).toContainText('English edition service unavailable');
-  await expect(english.getByRole('button', {name:/^Download/})).toHaveCount(0);
-  const astronomy = page.locator('.wiki-collection').filter({hasText:'Astronomy · example pack'});
-  await astronomy.getByRole('button', {name:'Download', exact:true}).click();
-  await page.getByRole('button', {name:'Downloaded (1)'}).click();
-  await page.getByRole('region', {name:'Downloaded packs'}).getByRole('button', {name:'Browse', exact:true}).click();
-  await expect(page.getByRole('button', {name:'Moon',exact:true})).toBeVisible();
-  await page.getByRole('button', {name:'Back',exact:true}).click();
-  await page.getByRole('button', {name:'Catalog',exact:true}).click();
-  const retry = english.getByRole('button', {name:'Retry English editions'});
-  await expect(retry).toBeVisible();
-  await page.evaluate(() => Reflect.set(window,'__familyAvailable',true));
-  await retry.click();
-  await expect(english.getByRole('radio')).toHaveCount(3);
-  await expect(english.getByRole('button', {name:/^Download /})).toBeEnabled();
-  await expect(english.getByRole('alert')).toHaveCount(0);
-  await expect(astronomy.getByRole('button', {name:'Browse', exact:true})).toBeEnabled();
+  await expect(page.getByRole('alert')).toContainText('Subject catalog offline');
+  await page.getByRole('button',{name:'Downloaded (1)'}).click();
+  await expect(page.getByRole('region',{name:'Downloaded packs'}).getByText('Saved course',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Catalog',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('Subject catalog offline');
+  await page.evaluate(() => Reflect.set(window,'__catalogAvailable',true));
+  await page.getByRole('button',{name:'Retry',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Inspect Mathematics',exact:true})).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('a paused illustrated English edition is preselected and resumes its own transfer', async ({page}) => {
+test('inspecting a subject with a paused edition resumes that exact transfer', async ({page}) => {
   const pausedId = 'b1bdb6d7-0960-448a-8b77-6210b511aa32';
   await stubCatalog(page, `
-    if (command === 'wiki_catalog_editions' && args.collection === '${englishFamily}') {
-      const base = {collection:'${englishFamily}', title:'Wikipedia', language:'eng', date:'', description:'', articleCount:12};
+    if (command === 'wiki_subject_catalog') {
+      const base = {collection:'wikipedia_en_physics', title:'Physics by Wikipedia', language:'eng', date:'', description:'', articleCount:12};
       return [
-        {...base,id:'aaa62c5f-fc17-47f6-9e35-095a758b9743',edition:'nopic',pictures:false,bytes:1024**3},
-        {...base,id:'${pausedId}',edition:'maxi',pictures:true,bytes:3*1024**3},
+        {...base,id:'aaa62c5f-fc17-47f6-9e35-095a758b9743',edition:'nopic',pictures:false,bytes:1024**2},
+        {...base,id:'${pausedId}',edition:'maxi',pictures:true,bytes:3*1024**2},
       ];
     }
     if (command === 'wiki_progress') return [{
-      id:'${pausedId}', title:'Wikipedia', phase:window.__resumed ? 'downloading' : 'paused', completed:1, total:3,
+      id:'${pausedId}', title:'Physics', phase:window.__resumed ? 'downloading' : 'paused', completed:1, total:3,
     }];
     if (command === 'wiki_download') { window.__resumed = args.id; return; }
   `);
   await openCatalog(page);
-  const english = page.getByRole('region', {name:'English Wikipedia', exact:true});
-  await expect(english.getByRole('radio', {name:'Full articles and images · 3.0 GiB'})).toBeChecked();
-  await english.getByRole('button', {name:'Resume download',exact:true}).click();
+  await page.getByRole('button',{name:'Inspect Physics',exact:true}).click();
+  const detail = page.getByRole('region', {name:'Physics',exact:true});
+  await expect(detail.getByRole('radio', {name:'Full articles and images · 3 MiB'})).toBeChecked();
+  await detail.getByRole('button', {name:'Resume download',exact:true}).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window,'__resumed'))).toBe(pausedId);
-  await expect(english.getByRole('button', {name:'In progress',exact:true})).toBeDisabled();
+  await expect(detail.getByRole('button', {name:'In progress',exact:true})).toBeDisabled();
 });
 
 test('the published archive directory and local ZIM import are available directly from the catalog', async ({page}) => {

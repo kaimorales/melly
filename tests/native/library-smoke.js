@@ -139,25 +139,31 @@
       await element('input[aria-label="Search library"]');
       if (['catalog', 'editions'].includes(window.__MELLY_SMOKE_SURFACE__)) {
         await click('Download Wikipedia packs');
-        const english = await element('section[aria-label="English Wikipedia"]');
-        const radio = (name) => [...english.querySelectorAll('input[type="radio"]')].find(input =>
-          input.getAttribute('aria-label')?.startsWith(name + ' · '));
-        const downloadSize = (input) => {
-          const size = input.getAttribute('aria-label').split(' · ').at(-1);
-          if (!/^\d+(?:[.,]\d+)? [GMK]iB$/.test(size)) return false;
-          return [...english.querySelectorAll('button:not(:disabled)')].some(button => button.textContent.trim() === 'Download ' + size);
-        };
-        const textEdition = await waitFor('full English articles and download size', () => {
-          const input = radio('Full articles');
-          return input?.checked && downloadSize(input) && input;
-        }, 20000);
+        const subjectSearch = await element('input[aria-label="Find a Wikipedia pack"]');
+        const subject = name => document.querySelector('button[aria-label="Inspect ' + name + '"]');
+        await waitFor('live English subject packs', () =>
+          ['Computer science','Mathematics','Chemistry','Physics'].every(subject), 20000);
         if (!document.querySelector('.wiki-language summary')?.textContent.includes('English'))
-          throw new Error('The topic catalog did not open in English.');
-        await waitFor('live English topic catalog', () => document.querySelector('.wiki-collection'), 20000);
+          throw new Error('The subject catalog did not open in English.');
         if (window.__MELLY_SMOKE_SURFACE__ === 'editions') {
-          const illustrated = await waitFor('illustrated English edition', () => radio('Full articles and images'));
+          type(subjectSearch, 'computer science');
+          await waitFor('filtered subject results', () => subject('Computer science') && !subject('Chemistry'));
+          subject('Computer science').click();
+          const details = await element('[aria-label="Computer science"]');
+          const edition = name => [...details.querySelectorAll('input[type="radio"]')].find(input =>
+            input.getAttribute('aria-label')?.startsWith(name + ' · '));
+          const hasDownloadSize = input => {
+            const size = input?.getAttribute('aria-label')?.split(' · ').at(-1);
+            if (!size || !/^\d+(?:[.,]\d+)? [GMK]iB$/.test(size)) return false;
+            return [...details.querySelectorAll('button:not(:disabled)')].some(button => button.textContent.trim() === 'Download ' + size);
+          };
+          const full = await waitFor('subject entry count, full text and its size', () => {
+            const input = edition('Full articles');
+            return /[0-9][0-9,]* archive entries/.test(details.textContent) && input?.checked && hasDownloadSize(input) && input;
+          });
+          const illustrated = await waitFor('illustrated Computer science edition', () => edition('Full articles and images'));
           illustrated.click();
-          await waitFor('illustrated edition and its download size', () => illustrated.checked && !textEdition.checked && downloadSize(illustrated));
+          await waitFor('illustrated subject size', () => illustrated.checked && !full.checked && hasDownloadSize(illustrated));
         }
       }
     }

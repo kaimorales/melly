@@ -10,8 +10,9 @@ async function openAstronomy(page: Page) {
 
 async function installPack(page: Page) {
   await page.getByRole('button', {name:'Download Wikipedia packs'}).click();
-  const astronomy = page.locator('.wiki-collection').filter({hasText:'Astronomy · example pack'});
-  await astronomy.getByRole('button', {name:'Download', exact:true}).click();
+  await page.getByRole('button', {name:/^Inspect Astronomy/}).click();
+  const astronomy = page.getByRole('region', {name:/^Astronomy/});
+  await astronomy.getByRole('button', {name:/^Download /}).click();
   await expect(astronomy.getByRole('button', {name:'Browse', exact:true})).toBeVisible();
   await page.getByRole('button', {name:'Back',exact:true}).click();
 }
@@ -99,4 +100,5 @@ test('project choice limits library results and ordinary chat launches with no p
   await page.getByRole('searchbox', {name:'Search library'}).fill('Tycho');
   await expect(page.getByText('No matching passages.',{exact:false})).toBeVisible();
   expect(commands).not.toContain('wiki_catalog');
+  expect(commands).not.toContain('wiki_subject_catalog');
 });

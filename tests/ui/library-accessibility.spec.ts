@@ -42,8 +42,9 @@ test('narrow offline library can search an installed pack and attach a note to t
   await mainLibrary(page);
   await page.getByRole('combobox',{name:'Library project'}).selectOption('');
   await page.getByRole('button',{name:'Download Wikipedia packs'}).click();
-  const astronomy = page.locator('.wiki-collection').filter({hasText:'Astronomy · example pack'});
-  await astronomy.getByRole('button', {name:'Download', exact:true}).click();
+  await page.getByRole('button', {name:/^Inspect Astronomy/}).click();
+  const astronomy = page.getByRole('region', {name:/^Astronomy/});
+  await astronomy.getByRole('button', {name:/^Download /}).click();
   await expect(astronomy.getByRole('button', {name:'Browse', exact:true})).toBeVisible();
   await context.setOffline(true);
   await page.getByRole('button',{name:'Back',exact:true}).click();
@@ -110,6 +111,7 @@ test('late project results stay out of the new project and idle reading stays of
   await page.clock.fastForward(60_000);
   expect(await reads()).toEqual(atRest);
   expect(atRest).not.toContain('wiki_catalog');
+  expect(atRest).not.toContain('wiki_subject_catalog');
 });
 
 test('returning from a draft excerpt focuses its original button and leaves the question intact', async ({page}) => {
