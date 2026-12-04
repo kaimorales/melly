@@ -1,4 +1,6 @@
 //! Offline reference archives owned by the user's local Melly profile.
+mod selection;
+pub use selection::{ArticleMatch, find_articles, save_articles};
 mod archive;
 mod browse;
 pub use browse::{TitleCursor, TitlePage};

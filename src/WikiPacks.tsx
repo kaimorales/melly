@@ -12,7 +12,7 @@ export { WikiBrowser };
 export type { WikiHit, WikiPack } from './wiki-types';
 
 const phases: Record<string, string> = {
-  starting: 'Preparing pack', downloading: 'Downloading', verifying: 'Verifying archive',
+  starting: 'Preparing pack', articles: 'Saving articles', downloading: 'Downloading', verifying: 'Verifying archive',
   checking: 'Checking saved bytes', paused: 'Download paused', copying: 'Importing archive', titles: 'Reading article titles', indexing: 'Indexing article text',
 };
 

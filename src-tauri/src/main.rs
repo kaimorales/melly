@@ -683,6 +683,8 @@ fn main() {
             wiki::wiki_download,
             wiki::wiki_cancel,
             wiki::wiki_import,
+            wiki::wiki_find_articles,
+            wiki::wiki_save_articles,
             wiki::wiki_remove,
             wiki::wiki_browse,
             wiki::wiki_search,

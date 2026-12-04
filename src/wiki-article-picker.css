@@ -1,0 +1,15 @@
+.wiki-article-dialog { width:min(490px,100%); }
+.wiki-selection-help { margin:4px 0 14px; color:var(--secondary); }
+.wiki-selection-search { display:flex; gap:6px; margin-bottom:10px; }
+.wiki-selection-search input { flex:1; min-width:0; padding:6px 9px; border:1px solid var(--control-border); border-radius:7px; background:var(--panel); }
+.wiki-selection-list { max-height:min(34vh,280px); overflow:auto; border:1px solid var(--control-border); border-radius:8px; }
+.wiki-selection-list label { display:flex; align-items:center; gap:9px; min-height:37px; padding:6px 9px; cursor:pointer; }
+.wiki-selection-list label + label { border-top:1px solid var(--rule); }
+.wiki-selection-list label:has(input:checked), .wiki-selection-list label:hover { background:var(--selected); }
+.wiki-selection-list input { flex:none; accent-color:var(--ink); }
+.wiki-selection-list small { margin-left:auto; color:var(--secondary); white-space:nowrap; }
+.wiki-selection-review { margin-top:9px; }
+.wiki-selection-review summary { width:fit-content; cursor:pointer; font-size:13px; }
+.wiki-selection-review button { margin:5px 5px 0 0; }
+.wiki-article-dialog .field { margin-top:14px; }
+.wiki-article-dialog .button:not(.primary) { border:1px solid var(--control-border); }

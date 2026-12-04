@@ -174,6 +174,24 @@ impl WikiLibrary {
         token: &CancellationToken,
         progress: Progress<'_>,
     ) -> Result<String> {
+        self.publish_staged(stage, token, progress, false)
+    }
+    pub(super) fn publish_selection(
+        &self,
+        stage: Stage,
+        token: &CancellationToken,
+        progress: Progress<'_>,
+    ) -> Result<WikiPack> {
+        let id = self.publish_staged(stage, token, progress, true)?;
+        self.index(&id, token, progress)
+    }
+    fn publish_staged(
+        &self,
+        stage: Stage,
+        token: &CancellationToken,
+        progress: Progress<'_>,
+        index_before_publish: bool,
+    ) -> Result<String> {
         let archive = Zim::new(stage.path().join("archive.zim"))
             .context("Could not open this ZIM archive")?;
         let id = archive.header.uuid.to_string();
@@ -210,13 +228,22 @@ impl WikiLibrary {
             token,
             progress,
         )?;
+        if index_before_publish {
+            index::index_sections(
+                &archive,
+                &stage.path().join("index.sqlite3"),
+                articles,
+                token,
+                progress,
+            )?;
+        }
         let pack = WikiPack {
             id,
             title,
             language,
             articles,
-            search_ready: false,
-            indexed_articles: 0,
+            search_ready: index_before_publish,
+            indexed_articles: if index_before_publish { articles } else { 0 },
             bytes: archive.store.len(),
         };
         let mut manifest = File::create(stage.path().join("pack.json"))?;

@@ -1,4 +1,5 @@
-import { Fragment, useMemo, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { backend } from './backend';
 import { ArchivedFigure } from './ArchivedFigure';
 import { Icon } from './icons';
 import { findWords } from './reader-search';
@@ -175,5 +176,21 @@ export function WikiPageBody({ article, selection, onSelect, onNavigate, choosin
       {!section.heading && !section.paragraphs.length && !section.links.length && !section.images?.length && sectionIndex === 0 && <p className="reader-caption">No readable text in this section.</p>}
     </section>;})}
     {article.truncated && <p className="reader-caption">This long article has been shortened for the reader.</p>}
+    {article.originalUrl && <ArticleCredit key={article.originalUrl} url={article.originalUrl}/>}
   </article>;
+}
+
+function ArticleCredit({url}: {url:string}) {
+  const [error,setError] = useState('');
+  const selectedRevision = /^https:\/\/en\.wikipedia\.org\/wiki\/[^?]+\?oldid=\d+$/.test(url);
+  const open = (target:string, title:string) => {
+    setError('');
+    void backend.invoke('open_source',{source:{id:'',kind:'web',title,url:target,chatId:null,messageId:null,snippet:''}}).catch(reason=>setError(String(reason)));
+  };
+  return <footer className="reader-article-credit">
+    {selectedRevision && <span>Text adapted from English Wikipedia contributors.</span>}
+    <button className="text-action" onClick={()=>open(url,'Original Wikipedia article')}>Original article ↗</button>
+    {selectedRevision && <button className="text-action" onClick={()=>open('https://creativecommons.org/licenses/by-sa/4.0/','Text license')}>CC BY-SA 4.0 ↗</button>}
+    {error && <span role="alert">{error}</span>}
+  </footer>;
 }

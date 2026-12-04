@@ -253,6 +253,36 @@ pub fn wiki_cancel(s: State<'_, WikiState>, id: String) -> Reply<()> {
     Ok(())
 }
 #[tauri::command]
+pub async fn wiki_find_articles(query: String) -> Reply<Vec<archives::ArticleMatch>> {
+    archives::find_articles(&query)
+        .await
+        .map_err(|err| err.to_string())
+}
+#[tauri::command]
+pub async fn wiki_save_articles(
+    app: tauri::AppHandle,
+    s: State<'_, WikiState>,
+    name: String,
+    ids: Vec<u64>,
+    job_id: String,
+) -> Reply<WikiPack> {
+    let id = uuid::Uuid::parse_str(&job_id).map_err(|_| "Invalid selection identity")?;
+    if id.to_string() != job_id {
+        return Err("Invalid selection identity".into());
+    }
+    let task = s.start(&job_id, &app)?;
+    archives::save_articles(
+        s.library.clone(),
+        id,
+        name,
+        ids,
+        task.token.clone(),
+        task.reporter(),
+    )
+    .await
+    .map_err(|err| err.to_string())
+}
+#[tauri::command]
 pub async fn wiki_import(
     app: tauri::AppHandle,
     s: State<'_, WikiState>,

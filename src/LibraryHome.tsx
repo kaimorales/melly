@@ -86,7 +86,7 @@ export function LibraryHome({project, folders, query, onQuery, onAsk, onProject,
       <>
         <nav className="library-directory" aria-label="Library activities">
           <section><h3>Read and collect</h3><div className="library-action-list">
-            <LibraryAction title="Download Wikipedia packs" detail="Get English Wikipedia or a topic pack" icon="globe" onClick={() => onVisit({screen:'packs'})}/>
+            <LibraryAction title="Download Wikipedia packs" detail="Find a subject or choose individual articles" icon="globe" onClick={() => onVisit({screen:'packs'})}/>
             <LibraryAction title="Offline Wikipedia" detail="Read downloaded articles" icon="book" onClick={() => onVisit({screen:'wiki'})}/>
             <LibraryAction title="Papers and files" detail="Open a PDF or link a folder" icon="folder" onClick={openFiles}/>
             <LibraryAction title="Lecture capture" detail="Record or import a transcript" icon="mic" onClick={() => onVisit({screen:'lecture'})}/>
