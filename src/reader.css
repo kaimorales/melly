@@ -51,12 +51,16 @@
 .reader-pdf-line { fill:transparent; stroke:none; user-select:text; -webkit-user-select:text; cursor:text; }
 .reader-pdf-line::selection { color:transparent; fill:transparent; background:#568bdb66; }
 .reader-page-number { display:block; text-align:center; color:var(--muted); font-size:11px; margin:10px 0 0; }
-.reader-selection,.reader-hint { flex:none; border-top:1px solid var(--rule); padding:10px clamp(14px,3.5%,36px); margin:0; color:var(--secondary); font-size:12px; }
+.reader-selection { flex:none; border-top:1px solid var(--rule); padding:10px clamp(14px,3.5%,36px); margin:0; color:var(--secondary); font-size:12px; }
 .reader-selection { display:flex; flex-wrap:wrap; align-items:center; gap:9px 15px; }
 .reader-excerpt { display:flex; flex:1 1 135px; min-width:0; flex-direction:column; gap:2px; }
 .reader-excerpt small { font-size:11px; color:var(--muted); }
 .reader-excerpt q { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--secondary); }
 .reader-action-row { gap:5px; flex-wrap:wrap; }
+.reader-action-prompt { flex:1 1 110px; }
+.reader-action-row [aria-pressed="true"] { background:var(--hover); color:var(--ink); }
+.reader-viewport[data-choosing] .reader-pick { opacity:1; }
+.reader-viewport[data-choosing] .reader-passage:hover { background:var(--hover); border-radius:4px; }
 .reader-action-row .button { display:inline-flex; gap:6px; align-items:center; min-height:32px; }
 .reader-action-row .icon { width:15px; height:15px; }
 .reader-finder { margin:0; padding:10px clamp(14px,3.5%,36px); border-bottom:1px solid var(--rule); }

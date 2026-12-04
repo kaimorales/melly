@@ -21,6 +21,14 @@ import './reader.css';
 export type { ReaderReference, ReaderTarget } from './reader-types';
 export { wikiTarget, wikiAddress } from './reader-types';
 
+const passagePrompts = {
+  ask: 'Choose a passage to ask about.',
+  note: 'Choose a passage for your note.',
+  practice: 'Choose a passage to practice.',
+  connections: 'Choose a passage to see its connections.',
+};
+type PassageAction = keyof typeof passagePrompts;
+
 export interface SourceReaderProps {
   newExample?:boolean;
   projectId: string;
@@ -40,13 +48,15 @@ function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, 
   const [file, setFile] = useState<FileReaderPage | null>(null);
   const [wiki, setWiki] = useState<ReaderWiki | null>(null);
   const [selected, setSelected] = useState<ReaderReference | null>(null);
+  const [choosing, setChoosing] = useState<PassageAction | null>(null);
+  const actionButton = useRef<HTMLButtonElement | null>(null);
   const [rail, setRail] = useState<{mode:'ask'|'practice'; source:ReaderReference; feedback?:TutorFeedbackRequest; makeQuestion?:boolean; exercise?:ReaderExercise} | null>(()=>
     newExample && tutor && source.title && source.quote && source.locator!==undefined
       ? {mode:'ask',source:{kind:source.kind,id:source.id,title:source.title,locator:source.locator,quote:source.quote},makeQuestion:true} : null);
   const [covered, setCovered] = useState(false);
   const railOpener = useRef<HTMLElement | null>(null);
   const openRail = (mode:'ask'|'practice', passage:ReaderReference) => {
-    railOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    railOpener.current = actionButton.current;
     setCovered(mode === 'practice'); setRail({mode,source:passage});
   };
   const closeRail = () => {
@@ -196,6 +206,29 @@ function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, 
     return () => { window.removeEventListener('keydown', shortcut); searchVersion.current++; };
   }, []);
 
+  function performAction(action: PassageAction, passage: ReaderReference) {
+    setChoosing(null);
+    switch (action) {
+      case 'ask': return tutor ? openRail('ask', passage) : onAsk(passage);
+      case 'note': return onNote(passage);
+      case 'practice': return tutor ? openRail('practice', passage) : onPractice?.(passage);
+      case 'connections': return onConnections?.(passage);
+    }
+  }
+  function chooseAction(action: PassageAction, button: HTMLButtonElement, keyboard: boolean) {
+    actionButton.current = button;
+    if (selected) return performAction(action, selected);
+    if (choosing === action) return cancelChoice();
+    setChoosing(action);
+    // Scanned PDFs expose recognized words in Text view. Its paragraph controls
+    // also let keyboard users pick a passage without positioning a mouse.
+    if (file?.image && (keyboard || !file.image.lines.length)) setTextMode(true);
+    if (keyboard) requestAnimationFrame(() => viewport.current?.querySelector<HTMLButtonElement>('.reader-pick')?.focus());
+  }
+  function cancelChoice() {
+    setChoosing(null);
+    actionButton.current?.focus({preventScroll:true});
+  }
   const pick = ({ locator, text }: ReaderBlock) => {
     if (new TextEncoder().encode(text).length > 8192) { setSearchError('Select a shorter passage (up to 8 KiB).'); return; }
     setSearchError('');
@@ -206,6 +239,7 @@ function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, 
       void knowledge.encounter(projectId,concept,passage).catch(reason => setSearchError(String(reason)));
     }
     setMissing(false);
+    if (choosing) performAction(choosing, passage);
   };
   const capture = () => {
     if (!viewport.current) return;
@@ -264,7 +298,10 @@ function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, 
       requestAnimationFrame(() => viewport.current?.focus({preventScroll:true}));
     } else onNavigate(target);
   };
-  return <section className="source-reader" aria-label="Source reader"><div className="reader-columns">
+  const readable = file ? !!(file.blocks.length || file.image?.lines.length) : wiki?.sections.some(s => s.paragraphs.length);
+  return <section className="source-reader" aria-label="Source reader" onKeyDown={event => {
+    if (choosing && event.key === 'Escape') { event.preventDefault(); cancelChoice(); }
+  }}><div className="reader-columns">
     <div className="reader-reading-pane">
     {rail && covered && <div className="reader-cover">Passage covered during recall</div>}
     <div className="reader-document" inert={!!rail && covered} data-covered={!!rail && covered || undefined}>
@@ -302,7 +339,7 @@ function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, 
       {!!hits.length && <ul>{hits.map((hit, i) => <li key={i}><button aria-current={activeHit === i || undefined} onClick={() => showHit(i)}><strong>{hit.label}</strong>{hit.snippet}</button></li>)}</ul>}
     </div>}
     {searchError && <p className="reader-error" role="alert">{searchError}</p>}
-    <div ref={viewport} tabIndex={-1} className="reader-viewport" onPointerUp={capture} onKeyUp={capture}>
+    <div ref={viewport} tabIndex={-1} className="reader-viewport" data-choosing={!!choosing || undefined} onPointerUp={capture} onKeyUp={capture}>
       <div className="reader-page-head"><h1>{title}</h1>
         {file && !loading && <ReaderPagination data={file} go={page=>setPlace({page})} />}
         {wiki && !loading && <ArticleContents article={wiki} go={locator=>setPlace({locator})} />}
@@ -312,19 +349,20 @@ function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, 
       </div> : <>
         {missing && <p className="reader-state" role="status">The saved passage is no longer at this location. Select its current text to continue.</p>}
         {file && <FilePageBody data={file} textMode={textMode} selection={selected} onSelect={pick} />}
-        {wiki && <WikiPageBody article={wiki} selection={selected} onSelect={pick} onNavigate={onNavigate}
+        {wiki && <WikiPageBody article={wiki} selection={selected} onSelect={pick} onNavigate={onNavigate} choosingPassage={!!choosing}
           query={finding && searched ? query : undefined} hits={hits} hit={hits[activeHit]} />}
       </>}
     </div>
-    {selected && !loading && !error ? <footer className="reader-selection" aria-label="Selected passage actions">
-      <div className="reader-excerpt"><small>{wiki ? wiki.sections.find(sec => sec.id === selected.locator)?.heading || 'Article passage' : locationLabel(selected.locator)}</small>
-        <q>{selected.quote}</q></div>
+    {readable && !loading && !error && <footer className="reader-selection" aria-label={selected ? 'Selected passage actions' : 'Reading actions'}>
+      {selected ? <div className="reader-excerpt"><small>{wiki ? wiki.sections.find(sec => sec.id === selected.locator)?.heading || 'Article passage' : locationLabel(selected.locator)}</small>
+        <q>{selected.quote}</q></div> : <span className="reader-action-prompt" aria-live="polite">{choosing ? passagePrompts[choosing] : 'Select text or choose an action.'}</span>}
       <div className="reader-action-row">
-        <button className="button" onClick={() => tutor ? openRail('ask',selected) : onAsk(selected)}><Icon name="message" />{tutor ? 'Ask' : 'Ask in chat'}</button>
-        <button className="button" onClick={() => onNote(selected)}><Icon name="edit" />Add note</button>
-        {onPractice && <button className="button quiet" onClick={() => tutor ? openRail('practice',selected) : onPractice(selected)}>Try it myself</button>}
-        {onConnections && <button className="button quiet" onClick={() => onConnections(selected)}>Connections</button>}
-      </div></footer> : !loading && !error && <footer className="reader-hint">Select a passage to ask a question or write a note.</footer>}
+        <button className="button" aria-pressed={choosing === 'ask' || undefined} onClick={e => chooseAction('ask', e.currentTarget, !e.detail)}><Icon name="message" />{tutor ? 'Ask' : 'Ask in chat'}</button>
+        <button className="button" aria-pressed={choosing === 'note' || undefined} onClick={e => chooseAction('note', e.currentTarget, !e.detail)}><Icon name="edit" />Add note</button>
+        {onPractice && <button className="button quiet" aria-pressed={choosing === 'practice' || undefined} onClick={e => chooseAction('practice', e.currentTarget, !e.detail)}>Try it myself</button>}
+        {onConnections && <button className="button quiet" aria-pressed={choosing === 'connections' || undefined} onClick={e => chooseAction('connections', e.currentTarget, !e.detail)}>Connections</button>}
+        {choosing && <button className="text-action" onClick={cancelChoice}>Cancel</button>}
+      </div></footer>}
     </div></div>
     {rail && tutor && <aside className="reader-tutor" aria-label="Passage tutor"
       onKeyDown={e => { if (e.key === 'Escape' && !e.defaultPrevented) {e.preventDefault();closeRail();} }}>

@@ -46,6 +46,36 @@ test('selects real PDF page text and reopens its page from an action',async ({pa
   await expect(page.getByRole('img',{name:/Page 2/})).toBeVisible();
 });
 
+test('reading actions are visible on entry and can be chosen before a passage', async ({page}) => {
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.getByRole('button',{name:'Open wiki'}).click();
+  const tools = page.getByLabel('Reading actions');
+  for (const name of ['Ask in chat','Add note','Try it myself','Connections']) {
+    await expect(tools.getByRole('button',{name})).toBeVisible();
+  }
+  await tools.getByRole('button',{name:'Connections'}).click();
+  await expect(tools).toContainText('Choose a passage');
+  await page.keyboard.press('Escape');
+  await expect(tools.getByRole('button',{name:'Connections'})).toBeFocused();
+  await expect(page.getByRole('link',{name:'Moon',exact:true})).toBeVisible();
+  await tools.getByRole('button',{name:'Add note'}).click();
+  await page.getByText('The Moon spins once per orbit.',{exact:true}).click();
+  const result = JSON.parse((await page.getByLabel('Captured source').textContent())!);
+  expect(result.action).toBe('Note');
+  expect(result.ref).toMatchObject({locator:'rotation', quote:'The Moon spins once per orbit.'});
+});
+
+test('a keyboard user can ask about an unselected PDF and choose its exact text', async ({page}) => {
+  await page.getByLabel('Reading actions').getByRole('button',{name:'Ask in chat'}).press('Enter');
+  const paragraph = page.getByRole('button',{name:/Select passage in/}).first();
+  await expect(paragraph).toBeFocused();
+  await paragraph.press('Enter');
+  const result = JSON.parse((await page.getByLabel('Captured source').textContent())!);
+  expect(result.action).toBe('Ask');
+  expect(result.ref.locator).toBe('page:1');
+  expect(result.ref.quote.length).toBeGreaterThan(0);
+});
+
 test('searches local sources and keeps exact line references for learning actions',async ({page})=>{
   await page.getByRole('button',{name:'Back',exact:true}).click();
   await page.getByRole('button',{name:'Open field notes'}).click();

@@ -121,7 +121,8 @@ export function FilePageBody({ data, textMode, selection, onSelect }: {
   </article>;
 }
 
-export function WikiPageBody({ article, selection, onSelect, onNavigate, query, hit, hits }: {
+export function WikiPageBody({ article, selection, onSelect, onNavigate, choosingPassage, query, hit, hits }: {
+  choosingPassage: boolean;
   query?: string; hit?: ReaderHit; hits: ReaderHit[];
   article: ReaderWiki; selection: ReaderReference | null; onSelect(block: ReaderBlock): void; onNavigate(source: ReaderTarget): void;
 }) {
@@ -163,7 +164,7 @@ export function WikiPageBody({ article, selection, onSelect, onNavigate, query, 
         return <Fragment key={i}>{figuresAt(i)}<Passage block={{ locator: section.id, label: section.heading || 'Introduction', text }}
           selected={selection} onSelect={onSelect} query={count ? query : undefined} matchCount={count}
           activeMatch={hit?.locator === section.id && hit.paragraph === i ? hit.matchStart : undefined}
-          links={paragraphs.get(i)} openLink={(link, label) => onNavigate(wikiTarget(article.packId, link.path, label, link.fragment || ''))} /></Fragment>;
+          links={choosingPassage ? undefined : paragraphs.get(i)} openLink={(link, label) => onNavigate(wikiTarget(article.packId, link.path, label, link.fragment || ''))} /></Fragment>;
       })}
       {figuresAt(section.paragraphs.length)}
       {remaining.length > 0 && <details className="reader-wiki-links">
