@@ -30,7 +30,6 @@ pub async fn import_project_file(
         return Ok(None);
     };
     let engine = s.engine.clone();
-    let store = engine.store.clone();
     let operations = s.project_operations.clone();
     tokio::task::spawn_blocking(move || {
         let _operation = operations.lock().unwrap();
@@ -40,54 +39,66 @@ pub async fn import_project_file(
             .and_then(|n| n.to_str())
             .ok_or("Choose a file with a plain filename")?
             .to_string();
-        projects::valid_name(&name).map_err(error)?;
-        let passages = crate::pdf::extract(&name, &bytes)?;
-        let file = ProjectFile {
-            id: uuid::Uuid::new_v4().to_string(),
-            folder_id,
-            name,
-            bytes: bytes.len() as u64,
-            revision: melly_core::linked::revision(&bytes),
-            linked_path: None,
-        };
-        let root = {
-            let store = store.lock().unwrap();
-            store
-                .ensure_active_project(&file.folder_id)
-                .map_err(error)?;
-            store.project_root().map_err(error)?
-        };
-        let directory = projects::project_directory(&root, &file.folder_id)
-            .map_err(error)?
-            .join(&file.id);
-        std::fs::create_dir(&directory).map_err(|_| "Could not create the file directory")?;
-        let result = (|| {
-            std::fs::write(directory.join(&file.name), &bytes)
-                .map_err(|_| "Could not copy the file. Check available disk space.")?;
-            let retired = engine.with_idle_project(&file.folder_id, |store| {
-                let retired = replace_file_id.as_deref().map(|id| {
-                    let previous = store.project_file(id)?;
-                    anyhow::ensure!(previous.folder_id == file.folder_id && previous.linked_path.is_none(), "Only managed files in this project can be replaced");
-                    Ok::<_, anyhow::Error>(store.managed_file_path(id)?.parent().unwrap().to_path_buf())
-                }).transpose()?;
-                store.replace_project_file(replace_file_id.as_deref(), &file, &passages)?;
-                Ok(retired)
-            }).map_err(error)?;
-            if let Some(path) = retired {
-                // The new copy is already committed. Keep it if Trash is unavailable.
-                if trash_directory(&path).is_err() {
-                    return Err("Replacement saved. The previous copy could not be moved to Trash and remains in the project folder.".into());
-                }
-            }
-            Ok(Some(file.clone()))
-        })();
-        if result.is_err() && store.lock().unwrap().project_file(&file.id).is_err() {
-            let _ = std::fs::remove_dir_all(directory);
-        }
-        result
+        import_managed_file(&engine, folder_id, name, &bytes, replace_file_id.as_deref()).map(Some)
     })
     .await
     .map_err(|_| "File import interrupted")?
+}
+
+// The caller holds project_operations while the managed copy and index are published.
+pub(crate) fn import_managed_file(
+    engine: &melly_core::engine::Engine,
+    folder_id: String,
+    name: String,
+    bytes: &[u8],
+    replace_file_id: Option<&str>,
+) -> Reply<ProjectFile> {
+    let store = &engine.store;
+    projects::valid_name(&name).map_err(error)?;
+    let passages = crate::pdf::extract(&name, bytes)?;
+    let file = ProjectFile {
+        id: uuid::Uuid::new_v4().to_string(),
+        folder_id,
+        name,
+        bytes: bytes.len() as u64,
+        revision: melly_core::linked::revision(bytes),
+        linked_path: None,
+    };
+    let root = {
+        let store = store.lock().unwrap();
+        store
+            .ensure_active_project(&file.folder_id)
+            .map_err(error)?;
+        store.project_root().map_err(error)?
+    };
+    let directory = projects::project_directory(&root, &file.folder_id)
+        .map_err(error)?
+        .join(&file.id);
+    std::fs::create_dir(&directory).map_err(|_| "Could not create the file directory")?;
+    let result = (|| {
+        std::fs::write(directory.join(&file.name), bytes)
+            .map_err(|_| "Could not copy the file. Check available disk space.")?;
+        let retired = engine.with_idle_project(&file.folder_id, |store| {
+            let retired = replace_file_id.map(|id| {
+                let previous = store.project_file(id)?;
+                anyhow::ensure!(previous.folder_id == file.folder_id && previous.linked_path.is_none(), "Only managed files in this project can be replaced");
+                Ok::<_, anyhow::Error>(store.managed_file_path(id)?.parent().unwrap().to_path_buf())
+            }).transpose()?;
+            store.replace_project_file(replace_file_id, &file, &passages)?;
+            Ok(retired)
+        }).map_err(error)?;
+        if let Some(path) = retired {
+            // The new copy is already committed. Keep it if Trash is unavailable.
+            if trash_directory(&path).is_err() {
+                return Err("Replacement saved. The previous copy could not be moved to Trash and remains in the project folder.".into());
+            }
+        }
+        Ok(file.clone())
+    })();
+    if result.is_err() && store.lock().unwrap().project_file(&file.id).is_err() {
+        let _ = std::fs::remove_dir_all(directory);
+    }
+    result
 }
 
 pub fn read_file(path: &Path) -> anyhow::Result<Vec<u8>> {
