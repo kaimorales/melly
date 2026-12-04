@@ -87,6 +87,11 @@ function seed() {
 }
 function start(input: SendInput, learning?: LearningScope) {
   const chat = findChat(input.chatId);
+  if (learning?.inReader) {
+    const passage = learning.passage;
+    const key = JSON.stringify([chat.folderId,passage?.kind,passage?.id]);
+    if (!passage || readerChats.get(key) !== chat.id) throw new Error('This reading conversation moved. Reopen the tutor before sending.');
+  }
   if (runs.has(chat.id)) throw new Error('A response is already running in this chat.');
   if (input.providerId !== 'mock') throw new Error('Connect a provider in the native desktop app. Browser preview only runs the synthetic Demo.');
   if (input.folderContext && !chat.folderId) throw new Error('Move this chat into a folder to use other chats.');
@@ -270,7 +275,9 @@ export const mockBackend: Backend = {
         for (let i = messages.length - 1; i >= 0; i--) if (messages[i].chatId === chatId) messages.splice(i, 1);
         break;
       }
-      case 'move_chat': { if (runs.has(args.chatId as string)) throw new Error('Stop this reply before moving the chat'); const folderId = args.folderId as string | null; if (folderId && !folders.some((folder) => folder.id === folderId)) throw new Error('Folder not found.'); findChat(args.chatId as string).folderId = folderId; const draft = composerDrafts.get(String(args.chatId)); if (draft) draft.learning = {}; break; }
+      case 'move_chat': { if (runs.has(args.chatId as string)) throw new Error('Stop this reply before moving the chat'); const folderId = args.folderId as string | null; if (folderId && !folders.some((folder) => folder.id === folderId)) throw new Error('Folder not found.'); const moving = findChat(args.chatId as string);
+        if (moving.folderId !== folderId) for (const [key,id] of readerChats) { if (id === moving.id) readerChats.delete(key); }
+        moving.folderId = folderId; const draft = composerDrafts.get(String(args.chatId)); if (draft) draft.learning = {}; break; }
       case 'create_folder': { const folder = { id: id(), title: String(args.title).trim() }; if (!folder.title) throw new Error('Enter a folder name.'); folders.push(folder); result = copy(folder); break; }
       case 'rename_folder': { const folder = folders.find((entry) => entry.id === args.folderId); if (!folder) throw new Error('Folder not found.'); folder.title = String(args.title).trim(); break; }
       case 'set_chat_context_limit': {

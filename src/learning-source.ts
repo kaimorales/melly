@@ -12,6 +12,7 @@ export type LearningTarget = Pick<LearningLocation, 'kind' | 'id'> &
   Partial<Pick<LearningSource, 'title' | 'quote' | 'locator'>>;
 
 export interface LearningScope {
+  inReader?:boolean;
   passage?: LearningSource | null;
   wiki?: boolean;
   files?: boolean;

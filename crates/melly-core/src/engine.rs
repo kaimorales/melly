@@ -564,6 +564,13 @@ impl Engine {
             scope
         };
         scope.validate(chat.folder_id.as_deref())?;
+        if scope.in_reader {
+            let passage = scope
+                .passage
+                .as_ref()
+                .context("Select a passage to continue the reading conversation")?;
+            store.require_reader_chat(&chat.id, &passage.location)?;
+        }
         ensure!(
             scope.is_empty() || self.learning.is_some(),
             "The local learning library is unavailable"

@@ -107,6 +107,7 @@ async fn passage_to_answer(
         locator: "lines:2-2".into(),
     };
     let scope = LearningScope {
+        in_reader: true,
         passage: Some(ReadingSelection {
             location: location.clone(),
             title: "Invented title".into(),

@@ -64,6 +64,9 @@ impl ReadingSelection {
 #[serde(default, rename_all = "camelCase")]
 pub struct LearningScope {
     pub passage: Option<ReadingSelection>,
+    /// A reader rail can send only to the conversation still bound to its source.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub in_reader: bool,
     pub files: bool,
     pub wiki: bool,
     pub notes: bool,

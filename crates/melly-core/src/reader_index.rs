@@ -115,6 +115,26 @@ impl Store {
         tx.commit()?;
         self.chat(&chat.id)
     }
+    pub fn require_reader_chat(
+        &self,
+        chat_id: &str,
+        location: &crate::learning::ReadingLocation,
+    ) -> Result<()> {
+        let kind = if location.kind == crate::learning::ReadingKind::File {
+            "file"
+        } else {
+            "wiki"
+        };
+        let matches:bool = self.conn.query_row("SELECT EXISTS(SELECT 1 FROM reader_chats r JOIN chats c ON c.id=r.chat_id
+            WHERE r.chat_id=?1 AND r.kind=?2 AND r.source_id=?3 AND r.scope=coalesce(c.folder_id,''))",
+            params![chat_id,kind,location.id],|r|r.get(0))?;
+        ensure!(
+            matches,
+            "This reading conversation moved. Reopen the tutor before sending."
+        );
+        Ok(())
+    }
+
     pub fn reader_practice_draft(
         &self,
         project: &str,
@@ -256,7 +276,14 @@ mod reader_chat_tests {
         assert_eq!(local.id, get(&project.id)?.id);
         let global = get("")?;
         assert_ne!(local.id, global.id);
+        let location = crate::learning::ReadingLocation {
+            kind: crate::learning::ReadingKind::Wiki,
+            id: "article".into(),
+            locator: "intro".into(),
+        };
+        store.require_reader_chat(&local.id, &location)?;
         store.move_chat(&local.id, None)?;
+        assert!(store.require_reader_chat(&local.id, &location).is_err());
         assert_ne!(local.id, get(&project.id)?.id);
         assert_eq!(global.id, get("")?.id);
         store.delete_chat(&global.id)?;
