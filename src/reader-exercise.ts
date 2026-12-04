@@ -23,7 +23,7 @@ function weightedSum(a: number, b: number): ReaderExercise {
     hint: 'Multiply each value by its own weight, then add the two contributions.',
     criterion: 'Multiply each value by its corresponding weight and add.',
     expected: (a + 3 * b) / 4,
-    solution: `0.25 × ${a} + 0.75 × ${b} = ${(a + 3 * b) / 4}. The values can contribute differently even when their weights are close.`,
+    solution: `0.25 × ${a} + 0.75 × ${b} = ${(a + 3 * b) / 4}. Each contribution depends on both its weight and the value it scales.`,
   };
 }
 
@@ -37,18 +37,59 @@ function dotProduct(a: number, b: number): ReaderExercise {
   };
 }
 
-export function recognizedConcept(source: StudySource): 'Dot product' | 'Weighted sum' | null {
-  if (/\bdot[ -]product\b/i.test(source.quote)) return 'Dot product';
-  if (/\bweighted (?:sum|average)\b/i.test(source.quote) ||
-      (/\battention\b/i.test(source.title + ' ' + source.quote) && /\bweights?\b/i.test(source.quote) && /\bvalues?\b/i.test(source.quote))) return 'Weighted sum';
+function attentionWeight(a:number, b:number): ReaderExercise {
+  return {
+    concept:'Attention weights', variant:'relative-weights:'+a+':'+b,
+    question:`Two unnormalized attention scores after exponentiation are ${a} and ${b}. By what factor is the second normalized weight larger than the first? Round to two decimal places.`,
+    hint:'Both positive scores are divided by the same sum.',
+    criterion:'Divide the second positive score by the first. Normalization preserves their ratio.',
+    expected:Number((b/a).toFixed(2)),solution:`Both weights share denominator ${a+b}. Their ratio is ${b} ÷ ${a}, or ${(b/a).toFixed(2)} to two decimal places.`,
+  };
+}
+
+function valueVector(a:number,b:number): ReaderExercise {
+  return {
+    concept:'Value vectors', variant:'value-coordinate:'+a+':'+b,
+    question:`A value vector is [${a}, ${b}]. Its attention weight is 0.5. How much does it contribute to the second coordinate? Enter one number.`,
+    hint:'Scale the second coordinate by the same attention weight.',
+    criterion:'Select the second value coordinate and multiply it by the weight.',
+    expected:b/2, solution:`Its contribution is 0.5 × ${b} = ${b/2}. The first coordinate contributes to a different output coordinate.`,
+  };
+}
+
+function selfAttention(a:number,b:number): ReaderExercise {
+  return {
+    concept:'Self-attention', variant:'one-head:'+a+':'+b,
+    question:`One self-attention head assigns equal weights to two tokens. Their one-dimensional values are ${a} and ${b}. If only the second value increases by 4 and the weights stay fixed, what is the new output? Enter one number.`,
+    hint:'First update the second value. Equal normalized weights across two tokens are 0.5 each.',
+    criterion:'Update the value while holding weights fixed, then mix both values with equal weights.',
+    expected:(a+b+4)/2, solution:`The updated second value is ${b+4}. The output is (${a} + ${b+4}) / 2 = ${(a+b+4)/2}.`,
+  };
+}
+
+const exercises = [
+  {concept:'Dot product',make:dotProduct,match:/^A query vector is \[1, 2\] and a key vector is \[(\d+), (\d+)\]/},
+  {concept:'Weighted sum',make:weightedSum,match:/^Two attention weights are 0\.25 and 0\.75\. Their scalar values are (\d+) and (\d+),/},
+  {concept:'Attention weights',make:attentionWeight,match:/^Two unnormalized attention scores after exponentiation are (\d+) and (\d+)\./},
+  {concept:'Value vectors',make:valueVector,match:/^A value vector is \[(\d+), (\d+)\]\./},
+  {concept:'Self-attention',make:selfAttention,match:/^One self-attention head assigns equal weights to two tokens\. Their one-dimensional values are (\d+) and (\d+)\./},
+];
+
+export function recognizedConcept(source:StudySource): string | null {
+  const text = source.quote;
+  if (/\bdot[ -]product\b/i.test(text)) return 'Dot product';
+  if (/\bweighted (?:sum|average)\b/i.test(text)) return 'Weighted sum';
+  if (/\bvalue vectors?\b/i.test(text)) return 'Value vectors';
+  if (/\battention weights?\b/i.test(text) || (/\battention\b/i.test(source.title) && /\bsoftmax\b/i.test(text))) return 'Attention weights';
+  if (/\bself[ -]attention\b/i.test(text)) return 'Self-attention';
   return null;
 }
 
 export function exerciseFor(source: StudySource): ReaderExercise {
-  const [a, b] = numbers();
   const conceptHint = recognizedConcept(source);
-  if (conceptHint === 'Dot product') return dotProduct(a, b);
-  if (conceptHint === 'Weighted sum') return weightedSum(a, b);
+  const family = exercises.find(item => item.concept === conceptHint);
+  const [a,b] = numbers();
+  if (family) return family.make(a,b);
   const section = source.kind === 'wiki' ? source.locator.replace(/^#/, '').replaceAll('_', ' ') : '';
   const concept = section && !/^(?:lead|intro|introduction|overview)$/i.test(section) ? section : source.title;
   return {
@@ -61,22 +102,24 @@ export function exerciseFor(source: StudySource): ReaderExercise {
 
 /** Only questions from the built-in numeric families get an automatic transfer variant. */
 export function savedExercise(question: string): ReaderExercise | null {
-  const weights = /^Two attention weights are 0\.25 and 0\.75\. Their scalar values are (\d+) and (\d+), respectively\. What is the weighted output\? Enter one number\.$/.exec(question);
-  const dot = /^A query vector is \[1, 2\] and a key vector is \[(\d+), (\d+)\]\. What is their unscaled dot product\? Enter one number\.$/.exec(question);
-  const match = weights || dot;
-  if (!match) return null;
-  const a = Number(match[1]), b = Number(match[2]);
-  if (a < 2 || a > 9 || b < 11 || b > 20) return null;
-  return weights ? weightedSum(a, b) : dotProduct(a, b);
+  for (const family of exercises) {
+    const match = family.match.exec(question);
+    if (!match) continue;
+    const a = Number(match[1]), b = Number(match[2]);
+    if (a < 2 || a > 9 || b < 11 || b > 20) return null;
+    const exercise = family.make(a,b);
+    return exercise.question === question ? exercise : null;
+  }
+  return null;
 }
 
 export function nextExercise(question: string): ReaderExercise | null {
   const original = savedExercise(question);
-  if (!original) return null;
-  const generate = original.concept === 'Weighted sum' ? weightedSum : dotProduct;
+  const family = exercises.find(item => item.concept === original?.concept);
+  if (!original || !family) return null;
   const [a,b] = numbers();
-  const next = generate(a,b);
-  return next.variant === original.variant ? generate(a === 9 ? 2 : a + 1,b) : next;
+  const next = family.make(a,b);
+  return next.variant === original.variant ? family.make(a === 9 ? 2 : a + 1,b) : next;
 }
 
 export function assessExercise(exercise: ReaderExercise, answer: string): {outcome: Outcome; basis: Basis; reason: string} {

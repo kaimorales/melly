@@ -83,10 +83,14 @@ test('a built-in numerical transfer checks new examples with the model disconnec
   await openNotes(page);
   const outcome = await page.evaluate(async () => {
     const {exerciseFor, nextExercise, savedExercise, assessExercise} = await import('/src/reader-exercise.ts');
-    const original = exerciseFor({kind:'wiki',id:'test',locator:'attention',title:'Attention',quote:'The output is a weighted sum of values.'});
-    const next = nextExercise(original.question);
-    return {same:savedExercise(original.question)?.variant === original.variant,different:next?.variant !== original.variant,
-      correct:assessExercise(next,String(next.expected)),wrong:assessExercise(next,'-10'), prose:assessExercise(next,'I guessed '+next.expected)};
+    return ['A weighted sum of values.','Take the dot product of two vectors.','The attention weights sum to one.',
+      'Each value vector represents token information.','Self-attention combines information across tokens.'].map(quote => {
+      const original = exerciseFor({kind:'wiki',id:'test',locator:'attention',title:'Attention',quote});
+      const next = nextExercise(original.question);
+      return {concept:original.concept,same:savedExercise(original.question)?.variant === original.variant,different:next?.variant !== original.variant,
+        correct:assessExercise(next,String(next.expected)),wrong:assessExercise(next,'-10'), prose:assessExercise(next,'I guessed '+next.expected)};
+    });
   });
-  expect(outcome).toMatchObject({same:true,different:true,correct:{outcome:'correct',basis:'worked'},wrong:{outcome:'incorrect'},prose:{outcome:'ungraded'}});
+  expect(outcome.map(row => row.concept)).toEqual(['Weighted sum','Dot product','Attention weights','Value vectors','Self-attention']);
+  for (const result of outcome) expect(result).toMatchObject({same:true,different:true,correct:{outcome:'correct',basis:'worked'},wrong:{outcome:'incorrect'},prose:{outcome:'ungraded'}});
 });
