@@ -9,6 +9,7 @@ mod drafts;
 mod file_edits;
 mod file_history;
 mod inline_secret;
+mod knowledge;
 mod learning_chat;
 mod lecture;
 mod library;
@@ -23,7 +24,6 @@ mod project_files;
 mod reader;
 mod secure_input;
 mod study;
-mod knowledge;
 mod usage;
 mod wiki;
 use melly_core::{
