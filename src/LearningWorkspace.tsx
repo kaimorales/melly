@@ -75,7 +75,10 @@ function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, 
   if (page.screen === 'home') return <div className="library-scroll"><LibraryHome key={projectId || ''} project={project} folders={folders} query={page.query || ''}
     onAsk={question => onChat({wiki:true,files:!!project,notes:!!project,passage:null}, question)} onQuery={query => onReplace({...page,query})} onVisit={onVisit} onProject={onProject} onCreate={onCreate} revision={revision}/></div>;
   if (page.screen === 'packs' || page.screen === 'wiki') return <div className="library-scroll"><div className="library-page">
-    {back}{page.screen === 'packs' ? <WikiPacks initialQuery={page.query} onBrowse={packId => onVisit({screen:'wiki',packId})} /> : <WikiBrowser initialPackId={page.packId} initialQuery={page.query} onChange={(packId,query) => onReplace({screen:'wiki',packId,query})} onOpen={article} onManage={discover => onVisit({screen:'packs',query:discover ? '' : undefined})} />}
+    {back}{page.screen === 'packs' ? <WikiPacks location={page} onChange={next => onReplace({screen:'packs', ...next})} onBrowse={(packId, edition) => {
+      onReplace({...page, resumeId:packId, resumeEdition:edition});
+      onVisit({screen:'wiki',packId});
+    }} /> : <WikiBrowser initialPackId={page.packId} initialQuery={page.query} onChange={(packId,query) => onReplace({screen:'wiki',packId,query})} onOpen={article} onManage={() => onVisit({screen:'packs'})} />}
   </div></div>;
   if (!project) return <LibraryProjectPicker page={page} folders={folders} onBack={onBack} onProject={onProject} onCreate={onCreateProject} onNew={onCreate}/>;
   return <div className="library-scroll"><div className="library-study">

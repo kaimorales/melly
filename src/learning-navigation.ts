@@ -1,9 +1,10 @@
 import type { LearningSource, LearningTarget } from './learning-source';
+import type { WikiPackLocation } from './wiki-types';
 
 export type LibraryPage =
   | { screen: 'home'; query?: string }
   | { screen: 'wiki'; packId?: string; query?: string }
-  | { screen: 'packs'; query?: string }
+  | ({ screen: 'packs' } & WikiPackLocation)
   | { screen: 'map'; focus?: string; source?: LearningSource; noteId?: string }
   | { screen: 'lecture' }
   | { screen: 'files' }

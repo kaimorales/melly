@@ -8,7 +8,16 @@ export interface WikiPack {
   indexedArticles: number;
 }
 export interface WikiHit { packId: string; path: string; title: string; snippet: string }
-export interface WikiCatalogPage { entries: WikiCatalogEntry[]; next: number | null }
+export interface WikiCatalogPage { entries: WikiCatalogEntry[]; next: number | null; total: number }
+export interface WikiPackLocation {
+  query?: string;
+  language?: string;
+  complete?: boolean;
+  offsets?: number[];
+  installed?: boolean;
+  resumeId?: string;
+  resumeEdition?: WikiCatalogEntry;
+}
 export interface WikiCatalogEntry {
   collection: string;
   articleCount: number | null;
@@ -22,6 +31,7 @@ export interface WikiCatalogEntry {
   bytes: number;
 }
 export interface WikiProgress { title?: string; id: string; phase: string; completed: number; total: number }
+export const wikiArchiveDirectory = 'https://download.kiwix.org/zim/wikipedia/';
 
 export function wikiSize(bytes: number) {
   if (!bytes) return 'Size unavailable';

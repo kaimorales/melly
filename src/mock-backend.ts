@@ -1,6 +1,7 @@
 import { saveTranscriptPreview, projectTranscripts, clearTranscriptPreview, readTranscriptPreview } from './lecture-preview';
 import { readerPreview, readerPreviewFiles, readerPreviewPassages } from './reader-preview';
 import { previewWiki } from './wiki-preview';
+import { wikiArchiveDirectory } from './wiki-types';
 import { clearKnowledgePreview, knowledgePreview, previewLearningHistory } from './knowledge-preview';
 import { clearStudyPreview, previewRecall as studyPreview } from './recall-preview';
 import type { LearningScope, LearningTarget } from './learning-source';
@@ -319,7 +320,11 @@ export const mockBackend: Backend = {
       case 'models': { if (args.providerId !== 'mock') throw new Error('Model discovery runs in the native desktop app after connecting a provider. You can still enter a model ID.'); result = [{ id: 'melly-demo', name: 'Demo' }]; break; }
       case 'start_chat': result = start(args.input as SendInput, args.learning as LearningScope | undefined); break;
       case 'stop_chat': { const run = runs.get(args.chatId as string); if (run) { clearTimeout(run.timer); runs.delete(args.chatId as string); run.message.status = 'stopped'; stream(run.message, 'stopped'); } break; }
-      case 'open_source': { const source = args.source as Source; if (!source.url || !source.url.startsWith('https://example.com/')) throw new Error('This preview opens only its synthetic example citations.'); window.open(source.url, '_blank', 'noopener,noreferrer'); break; }
+      case 'open_source': {
+        const {url} = args.source as Source;
+        if (!url || (url !== wikiArchiveDirectory && !url.startsWith('https://example.com/'))) throw new Error('This link is unavailable in the browser preview.');
+        window.open(url, '_blank', 'noopener,noreferrer'); break;
+      }
       case 'demo_seed': result = seed(); break;
       default: throw new Error(`Unknown preview command: ${command}`);
     }

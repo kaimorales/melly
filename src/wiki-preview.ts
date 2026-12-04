@@ -27,7 +27,12 @@ let transfer: WikiProgress | undefined;
 
 export async function previewWiki(command: string, args: Record<string, unknown> = {}, emit?: (event: string, value: unknown) => void): Promise<unknown> {
   switch (command) {
-    case 'wiki_catalog': return {entries: [entry].filter(e => (!args.language || e.language === args.language) && (!args.query || (e.title + ' Wikipedia').toLowerCase().includes(String(args.query).toLowerCase()))), next: null};
+    case 'wiki_catalog_languages': return ['eng'];
+    case 'wiki_catalog_editions': return args.collection === entry.collection && args.language === entry.language ? [entry] : [];
+    case 'wiki_catalog': {
+      const entries = [entry].filter(e => !args.complete && (!args.language || e.language === args.language) && (!args.query || (e.title + ' Wikipedia').toLowerCase().includes(String(args.query).toLowerCase())));
+      return {entries, next:null, total:entries.length};
+    }
     case 'wiki_packs': return installed ? [pack] : [];
     case 'wiki_progress': return transfer ? [{ ...transfer }] : [];
     case 'wiki_import': throw new Error('Use the native Mac app to choose a .zim file.');

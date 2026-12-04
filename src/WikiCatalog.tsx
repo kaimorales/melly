@@ -1,92 +1,89 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
-import { wikiSize, type WikiCatalogEntry, type WikiCatalogPage, type WikiPack, type WikiProgress } from './wiki-types';
+import { WikiLanguageFilter } from './WikiLanguageFilter';
+import { CatalogCollection } from './WikiCatalogCollection';
+import type { WikiCatalogEntry, WikiCatalogPage, WikiPack, WikiPackLocation, WikiProgress } from './wiki-types';
 
-const editionNames: Record<string, string> = {mini: 'Introductions', nopic: 'Full text', maxi: 'Full text and images'};
-const languages = new Intl.DisplayNames(undefined, {type:'language'});
+// Keep the last viewed results available when returning from an installed article, even offline.
+let lastPage: {key:string; page:WikiCatalogPage} | null = null;
 
-function CatalogCollection({editions, packs, active, onDownload}: {
-  editions: WikiCatalogEntry[]; packs: WikiPack[]; active: WikiProgress[]; onDownload(id: string): void;
+export function WikiCatalog({location, onChange, packs, active, onDownload, onBrowse}: {
+  location: WikiPackLocation;
+  onChange(next: WikiPackLocation): void;
+  packs: WikiPack[];
+  active: WikiProgress[];
+  onDownload(id: string): void;
+  onBrowse(id: string, edition?: WikiCatalogEntry): void;
 }) {
-  const [chosen, setChosen] = useState('');
-  const entry = editions.find(item => item.id === chosen) || editions[0];
-  const installed = packs.some(item => item.id === entry.id);
-  const pending = active.some(item => item.id === entry.id);
-  const language = /^[a-z]{2,3}$/.test(entry.language) ? languages.of(entry.language) : entry.language;
-  return <div className="wiki-pack-row wiki-collection">
-    <div><strong>{entry.title}</strong>{entry.description && <p>{entry.description}</p>}
-      <small>{[language, entry.articleCount != null && entry.articleCount.toLocaleString() + ' articles', entry.date].filter(Boolean).join(' · ')}</small>
-      <div className="wiki-edition">{editions.length > 1
-        ? <select aria-label={'Edition of ' + entry.title} value={entry.id} onChange={event => setChosen(event.target.value)}>
-            {editions.map(item => <option key={item.id} value={item.id}>{editionNames[item.edition] || item.edition || 'Standard'} · {wikiSize(item.bytes)}</option>)}</select>
-        : <span>{[editionNames[entry.edition] || entry.edition, wikiSize(entry.bytes)].filter(Boolean).join(' · ')}</span>}
-        {entry.pictures === false && <small>No pictures</small>}
-        {entry.pictures === true && entry.edition !== 'maxi' && <small>Includes pictures</small>}
-      </div>
-    </div>
-    <button className="button" disabled={installed || pending} onClick={() => onDownload(entry.id)}>
-      {installed ? 'Installed' : pending ? 'In progress' : 'Download'}</button>
-  </div>;
-}
-
-export function WikiCatalog({initialQuery, packs, active, onDownload}: {
-  initialQuery: string; packs: WikiPack[]; active: WikiProgress[]; onDownload(id: string): void;
-}) {
-  const [query, setQuery] = useState(initialQuery);
-  const [request, setRequest] = useState({query: initialQuery, language: 'eng', start: 0});
-  const [entries, setEntries] = useState<WikiCatalogEntry[]>([]);
-  const [next, setNext] = useState<number | null>(null);
-  const [busy, setBusy] = useState(true);
+  const applied = location.query || '';
+  const language = location.language || '';
+  const complete = !!location.complete;
+  const offsets = location.offsets;
+  const start = offsets?.at(-1) || 0;
+  const key = JSON.stringify([applied, language, complete, start]);
+  const [query, setQuery] = useState(applied);
+  const [loaded, setLoaded] = useState<typeof lastPage>(null);
   const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { input.current?.focus(); }, []);
+  useEffect(() => { if (!location.resumeId) input.current?.focus({preventScroll:true}); }, [location.resumeId]);
   useEffect(() => {
     let live = true;
-    setBusy(true); setError('');
-    if (!request.start) { setEntries([]); setNext(null); }
-    backend.invoke<WikiCatalogPage>('wiki_catalog', request).then(page => {
-      if (!live) return;
-      setEntries(previous => request.start ? [...previous, ...page.entries] : page.entries);
-      setNext(page.next);
-    }).catch(reason => { if (live) setError(String(reason)); }).finally(() => { if (live) setBusy(false); });
-    return () => { live = false; };
-  }, [request]);
-  const groups = useMemo(() => {
-    const collections = new Map<string, Map<string, WikiCatalogEntry>>();
-    for (const entry of entries) {
-      const key = JSON.stringify([entry.collection || entry.title, entry.language]);
-      const editions = collections.get(key) || new Map();
-      editions.set(entry.id, entry);
-      collections.set(key, editions);
+    setError('');
+    if (location.resumeId && lastPage?.key === key && retry === 0) {
+      setLoaded(lastPage);
+      return;
     }
-    const groups = [...collections].map(([key, items]) => ({
-      key, editions: [...items.values()].sort((a, b) => (a.bytes || Infinity) - (b.bytes || Infinity)),
-    }));
-    if (!request.query) groups.sort((a, b) => a.editions[0].title.localeCompare(b.editions[0].title));
-    return groups;
-  }, [entries, request.query]);
+    backend.invoke<WikiCatalogPage>('wiki_catalog', {query:applied, language, complete, start}).then(page => {
+      if (live) { lastPage = {key, page}; setLoaded(lastPage); }
+    }).catch(reason => { if (live) setError(String(reason)); });
+    return () => { live = false; };
+  }, [applied, language, complete, start, key, retry, location.resumeId]);
+  const page = loaded?.key === key ? loaded.page : null;
+  const groups = useMemo(() => {
+    const collections = new Map<string, WikiCatalogEntry[]>();
+    for (const entry of page?.entries || []) {
+      const id = JSON.stringify([entry.collection || entry.title, entry.language]);
+      const editions = collections.get(id);
+      if (editions) editions.push(entry); else collections.set(id, [entry]);
+    }
+    return [...collections].map(([id, editions]) => ({id, editions:editions.sort((a,b) => (a.bytes || Infinity) - (b.bytes || Infinity))}));
+  }, [page]);
+  function search(text: string, code: string, wholeOnly = complete) {
+    const next = text.trim();
+    setQuery(next);
+    if (applied === next && language === code && complete === wholeOnly && start === 0 && error) setRetry(n => n + 1);
+    else onChange({query:next, language:code, complete:wholeOnly});
+  }
+  function goTo(nextOffsets: number[]) {
+    onChange({query:applied, language, complete, offsets:nextOffsets});
+    input.current?.scrollIntoView({block:'nearest'});
+    input.current?.focus({preventScroll:true});
+  }
   return <section aria-label="Wikipedia pack catalog">
-    <form className="wiki-catalog-query" onSubmit={event => {
-      event.preventDefault(); setRequest({...request, query: query.trim(), start: 0});
-    }}>
+    <form className="wiki-catalog-query" onSubmit={event => { event.preventDefault(); search(query, language); }}>
       <Icon name="search" /><input ref={input} aria-label="Find a Wikipedia pack" type="search" placeholder="Search by subject or collection…" maxLength={128} value={query} onChange={event => setQuery(event.target.value)} />
       <button className="button" type="submit">Search</button>
     </form>
-    <label className="wiki-scope">Language <select value={request.language} onChange={event => setRequest({query: query.trim(), start: 0, language: event.target.value})}>
-      <option value="eng">English</option><option value="">All languages</option>
-    </select></label>
-    <div className="wiki-catalog-list" aria-busy={busy}>
-      {groups.map(group => <CatalogCollection key={group.key} editions={group.editions} active={active} packs={packs} onDownload={onDownload} />)}
-      {!groups.length && !busy && !error && <div>
-        <p className="wiki-muted">No matching packs. Try a broader subject or search all languages.</p>
-        {request.query && <button className="text-action" onClick={() => {
-          setQuery(''); setRequest({query:'', language:request.language, start:0});
-        }}>Browse all collections</button>}
+    <div className="wiki-catalog-filters"><div className="wiki-catalog-controls">
+      <WikiLanguageFilter value={language} onChange={code => search(query, code)} />
+      <label className="wiki-complete"><input type="checkbox" checked={complete} onChange={e => search(query, language, e.target.checked)}/>Full Wikipedias only</label>
+      </div>
+      {page && <small aria-live="polite">{page.total.toLocaleString()} {page.total === 1 ? 'edition' : 'editions'}</small>}
+    </div>
+    <div className="wiki-catalog-list" aria-busy={!page && !error}>
+      {groups.map(group => <CatalogCollection key={group.id} editions={group.editions} active={active} packs={packs} onDownload={onDownload} onBrowse={onBrowse} resume={location.resumeEdition} />)}
+      {page?.total === 0 && <div><p className="wiki-muted">No packs match this search. Try a broader subject or choose a language above.</p>
+        {(applied || language || complete) && <button className="text-action" onClick={() => search('', '', false)}>Browse all collections</button>}
       </div>}
-      {busy && <p className="wiki-muted" role="status">Searching Kiwix…</p>}
-      {error && <p className="wiki-error" role="alert">{error} <button className="text-action" onClick={() => setRequest({...request})}>Retry</button></p>}
-      {next !== null && !busy && !error && <button className="text-action" onClick={() => setRequest({...request, start:next})}>More collections</button>}
+      {!page && !error && <p className="wiki-muted" role="status">Searching Kiwix…</p>}
+      {error && <p className="wiki-error" role="alert">{error} <button className="text-action" onClick={() => setRetry(n => n + 1)}>Retry</button></p>}
+      {page && (start > 0 || page.next !== null) && <nav className="wiki-pagination" aria-label="Catalog pages">
+        <button className="text-action" disabled={!start} onClick={() => goTo((offsets || []).slice(0,-1))}>Previous page</button>
+        <small>{(start + 1).toLocaleString()}–{(page.next ?? page.total).toLocaleString()} of {page.total.toLocaleString()}</small>
+        <button className="text-action" disabled={page.next === null} onClick={() => { if (page.next !== null) goTo([...(offsets || []), page.next]); }}>Next page</button>
+      </nav>}
     </div>
   </section>;
 }

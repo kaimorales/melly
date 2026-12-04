@@ -3,7 +3,8 @@ import { backend } from './backend';
 import { Dialog } from './dialogs';
 import { WikiCatalog } from './WikiCatalog';
 import { WikiBrowser } from './WikiBrowser';
-import { type WikiPack, type WikiProgress, wikiSize } from './wiki-types';
+import { wikiLanguageLabel } from './WikiLanguageFilter';
+import { type WikiCatalogEntry, type WikiPack, type WikiPackLocation, type WikiProgress, wikiArchiveDirectory, wikiSize } from './wiki-types';
 import './wiki.css';
 
 export { WikiBrowser };
@@ -14,12 +15,13 @@ const phases: Record<string, string> = {
   checking: 'Checking saved bytes', paused: 'Download paused', copying: 'Importing archive', titles: 'Reading article titles', indexing: 'Indexing article text',
 };
 
-export function WikiPacks({ onBrowse, initialQuery }: { onBrowse?: (id: string) => void; initialQuery?: string }) {
+export function WikiPacks({ location, onChange, onBrowse }: {
+  location: WikiPackLocation; onChange(next: WikiPackLocation): void; onBrowse(id: string, edition?: WikiCatalogEntry): void;
+}) {
   const mounted = useRef(false);
   const requests = useRef(new Set<string>());
   const [packs, setPacks] = useState<WikiPack[]>([]);
   const [active, setActive] = useState<WikiProgress[]>([]);
-  const [showCatalog, setShowCatalog] = useState(initialQuery !== undefined);
   const [error, setError] = useState('');
   const [discard, setDiscard] = useState<WikiProgress | null>(null);
   const [remove, setRemove] = useState<WikiPack | null>(null);
@@ -49,12 +51,16 @@ export function WikiPacks({ onBrowse, initialQuery }: { onBrowse?: (id: string) 
     void watch().catch(reason => { if (alive) setError(String(reason)); });
     return () => { alive = false; mounted.current = false; unsubscribe?.(); };
   }, []);
-  async function run(id: string, command: string, args: Record<string, unknown> = {}) {
+  async function run<T = void>(id: string, command: string, args: Record<string, unknown> = {}) {
     if (requests.current.has(id)) return;
     requests.current.add(id); setError('');
-    try { await backend.invoke(command, args); await refresh(); }
+    try { return await backend.invoke<T>(command, args); }
     catch (reason) { if (mounted.current && !String(reason).includes('operation cancelled')) setError(String(reason)); }
-    finally { requests.current.delete(id); if (mounted.current) void refresh().catch(report); }
+    finally { requests.current.delete(id); if (mounted.current) await refresh().catch(report); }
+  }
+  async function importPack() {
+    const pack = await run<WikiPack | null>('import', 'wiki_import');
+    if (pack && mounted.current) onChange({installed:true, resumeId:pack.id});
   }
   async function removeSelected() {
     if (!remove || removing) return;
@@ -64,18 +70,17 @@ export function WikiPacks({ onBrowse, initialQuery }: { onBrowse?: (id: string) 
     finally { if (mounted.current) setRemoving(false); }
   }
   const report = (reason: unknown) => { if (mounted.current) setError(String(reason)); };
-  return <section className="settings-section wiki-packs" aria-label="Offline Wikipedia">
-    <div className="wiki-section-head"><h2>Offline Wikipedia</h2></div>
-    {packs.length === 0 && <p className="wiki-muted">Keep a reference library on this Mac. Choose a subject pack or bring your own .zim archive.</p>}
-    {packs.map(pack => <div className="wiki-pack-row" key={pack.id}><div><strong>{pack.title}</strong>
-      <small>{pack.language} · {pack.articles.toLocaleString()} articles · {wikiSize(pack.bytes)}</small>
-      {!pack.searchReady && <small>{pack.indexedArticles.toLocaleString()} of {pack.articles.toLocaleString()} articles indexed</small>}</div>
-      <div className="wiki-pack-actions">{!pack.searchReady && !active.some(job => job.phase === 'indexing') &&
-        <button className="text-action" onClick={() => void run(pack.id, 'wiki_index', { packId: pack.id })}>Resume indexing</button>}{onBrowse && <button className="button" onClick={() => onBrowse(pack.id)}>Browse</button>}
-      <button className="text-action" onClick={() => { setError(''); setRemove(pack); }} aria-label={`Remove ${pack.title}`}>Remove</button></div></div>)}
-    <div className="wiki-packs-actions"><button className="button" onClick={() => { setShowCatalog(!showCatalog); }}>
-      {showCatalog ? 'Close catalog' : 'Find packs'}</button>
-      <button className="button quiet" onClick={() => void run('import', 'wiki_import')}>Import .zim…</button></div>
+  return <section className="wiki-packs" aria-label="Wikipedia packs">
+    <div className="wiki-section-head"><h2>Wikipedia packs</h2>
+      <div className="wiki-pack-actions"><a className="text-action" href={wikiArchiveDirectory} onClick={event => {
+        event.preventDefault();
+        void backend.invoke('open_source', {source:{id:'',kind:'web',title:'Kiwix Wikipedia archive',url:wikiArchiveDirectory,chatId:null,messageId:null,snippet:''}}).catch(report);
+      }}>Older Wikipedia editions <span aria-hidden="true">↗</span></a>
+        <button className="text-action" onClick={() => void importPack()}>Import .zim…</button></div></div>
+    <div className="study-tabs" role="group" aria-label="Pack library">
+      <button aria-pressed={!location.installed} onClick={() => onChange({...location, installed:false, resumeId:undefined, resumeEdition:undefined})}>Catalog</button>
+      <button aria-pressed={!!location.installed} onClick={() => onChange({...location, installed:true, resumeId:undefined, resumeEdition:undefined})}>Downloaded{packs.length > 0 && ` (${packs.length})`}</button>
+    </div>
     {active.map(job => <div key={job.id} className="wiki-progress"><div className="wiki-progress-line">
       <span>{job.title && `${job.title} · `}{phases[job.phase] || job.phase}{job.total > 0 && ` · ${Math.floor(100 * job.completed / job.total)}%`}</span>
       {job.phase === 'paused' ? <div className="wiki-pack-actions">
@@ -85,8 +90,17 @@ export function WikiPacks({ onBrowse, initialQuery }: { onBrowse?: (id: string) 
           {['downloading', 'checking', 'indexing'].includes(job.phase) ? 'Pause' : 'Cancel'}</button>}</div>
       <progress aria-label={phases[job.phase] || job.phase} max={job.total || 1} value={job.total ? job.completed : undefined} /></div>)}
     {error && !remove && !discard && <p role="alert" className="wiki-error">{error}</p>}
-    {showCatalog && <WikiCatalog initialQuery={initialQuery || ''} packs={packs} active={active}
-      onDownload={id => void run(id, 'wiki_download', { id })} />}
+    {location.installed ? <section aria-label="Downloaded packs">
+      {!packs.length && <p className="wiki-muted">Your downloaded and imported packs appear here.</p>}
+      {packs.map(pack => <div className="wiki-pack-row" key={pack.id}><div><strong>{pack.title}</strong>
+        <small>{wikiLanguageLabel(pack.language)} · {pack.articles.toLocaleString()} articles · {wikiSize(pack.bytes)}</small>
+        {!pack.searchReady && <small>{pack.indexedArticles.toLocaleString()} of {pack.articles.toLocaleString()} articles indexed</small>}</div>
+        <div className="wiki-pack-actions">{!pack.searchReady && !active.some(job => job.id === pack.id && job.phase === 'indexing') &&
+          <button className="text-action" onClick={() => void run(pack.id, 'wiki_index', {packId:pack.id})}>Resume indexing</button>}
+          <button className="button" autoFocus={location.resumeId === pack.id} onClick={() => onBrowse(pack.id)}>Browse</button>
+          <button className="text-action" onClick={() => { setError(''); setRemove(pack); }} aria-label={`Remove ${pack.title}`}>Remove</button></div></div>)}
+    </section> : <WikiCatalog location={location} onChange={onChange} packs={packs} active={active}
+      onDownload={id => void run(id, 'wiki_download', {id})} onBrowse={onBrowse} />}
     {discard && <Dialog title="Discard paused download?" onClose={() => setDiscard(null)}>
       <p>{discard.title || 'This download'} has {wikiSize(discard.completed)} saved on this Mac.</p>
       <div className="dialog-actions"><button className="button quiet" onClick={() => setDiscard(null)}>Keep download</button>
