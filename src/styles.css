@@ -9,6 +9,7 @@
   --secondary: #a1a1a1;
   --muted: #858585;
   --rule: #292929;
+  --control-border: #505050;
   --selected: #262626;
   --hover: #202020;
   --focus: #b9b9b9;
@@ -38,6 +39,7 @@
   --secondary: #737373;
   --muted: #797979;
   --rule: #e5e5e5;
+  --control-border: #c8c8c8;
   --selected: #ededed;
   --hover: #f3f3f3;
   --focus: #666;
@@ -178,7 +180,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .message-tools .icon { width: 15px; height: 15px; }
 .message-tools .icon-button { width: 25px; height: 25px; }
 .message-status { font-size: 12px; color: var(--secondary); }
-.text-action { font-size: 12px; color: var(--secondary); padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; }
+button.text-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  width: fit-content; max-width: 100%; min-height: 30px; padding: 4px 10px;
+  background: var(--panel); border: 1px solid var(--control-border); border-radius: 7px;
+  color: var(--ink); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere;
+}
+button.text-action:not(:disabled):hover { background: var(--selected); border-color: var(--secondary); }
+button.text-action:not(:disabled):active { border-color: var(--ink); }
 .retry-quiet { opacity: 0; text-decoration: none; }
 .assistant:hover .retry-quiet, .retry-quiet:focus-visible { opacity: 1; }
 .inline-source { margin: 0 2px; }
@@ -234,7 +243,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .folder-consent .icon { width: 14px; height: 14px; }
 .folder-consent button[aria-pressed='true'] { color: var(--ink); }
 .composer-note { margin: 8px 12px 0; font-size: 11px; color: var(--secondary); text-align: center; }
-.composer-note button { text-decoration: underline; text-underline-offset: 2px; padding: 0; }
 .notice { position: absolute; left: 24px; right: 24px; top: 56px; z-index: 8; display: flex; align-items: center; gap: 12px; background: var(--floating-surface); border: 1px solid var(--floating-edge); padding: 10px 14px; border-radius: var(--radius-menu); font-size: 12px; color: var(--ink); box-shadow: var(--shadow-menu); }
 .notice span { flex: 1; }
 .menu { position: absolute; z-index: 15; background: var(--floating-surface); border: 1px solid var(--floating-edge); border-radius: var(--radius-menu); padding: 6px; box-shadow: var(--shadow-menu); min-width: 200px; }
@@ -405,7 +413,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .user-message-actions { display: flex; gap: 14px; font-size: 12px; color: var(--secondary); padding: 0 12px; opacity: 0; }
 .user-message-group:hover .user-message-actions, .user-message-group:focus-within .user-message-actions { opacity: 1; }
 .editing-note { display: flex; gap: 12px; padding: 8px 12px; font-size: 12px; color: var(--secondary); }
-.editing-note button { text-decoration: underline; text-underline-offset: 3px; }
 .attachment-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 4px 0; }
 .attachment-list .attachment-draft { margin: 0; max-width: 260px; border: 1px solid var(--rule); border-radius: 10px; background: var(--canvas); }
 .attachment-draft small { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }

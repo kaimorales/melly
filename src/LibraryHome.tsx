@@ -45,7 +45,7 @@ function ProjectChoice({folders, projectId, onProject, onCreate}: {
 function LibraryAction({title, detail, icon, onClick}: {title: string; detail: string; icon: string; onClick: () => void}) {
   const id = useId();
   return <button className="library-action" aria-label={title} aria-describedby={id} onClick={onClick}>
-    <Icon name={icon}/><span><strong>{title}</strong><small id={id}>{detail}</small></span>
+    <Icon name={icon}/><span><strong>{title}</strong><small id={id}>{detail}</small></span><Icon name="chevron" className="library-action-arrow"/>
   </button>;
 }
 
@@ -85,17 +85,17 @@ export function LibraryHome({project, folders, query, onQuery, onAsk, onProject,
     {term ? <LibrarySearch key={JSON.stringify([projectId,term])} query={term} documents={files} projectId={projectId} onRead={read} onFiles={openFiles} onNote={id => onVisit({screen:'notes', noteId:id})} /> :
       <>
         <nav className="library-directory" aria-label="Library activities">
-          <section><h3>Read and collect</h3>
-            <LibraryAction title="Download Wikipedia packs" detail="Find a subject or language" icon="globe" onClick={() => onVisit({screen:'packs'})}/>
+          <section><h3>Read and collect</h3><div className="library-action-list">
+            <LibraryAction title="Download Wikipedia packs" detail="Get English Wikipedia or a topic pack" icon="globe" onClick={() => onVisit({screen:'packs'})}/>
             <LibraryAction title="Offline Wikipedia" detail="Read downloaded articles" icon="book" onClick={() => onVisit({screen:'wiki'})}/>
             <LibraryAction title="Papers and files" detail="Open a PDF or link a folder" icon="folder" onClick={openFiles}/>
             <LibraryAction title="Lecture capture" detail="Record or import a transcript" icon="mic" onClick={() => onVisit({screen:'lecture'})}/>
-          </section>
-          <section><h3>Study</h3>
+          </div></section>
+          <section><h3>Study</h3><div className="library-action-list">
             <LibraryAction title="Notes and connections" detail="Write a note and link its sources" icon="edit" onClick={() => onVisit({screen:'notes'})}/>
             <LibraryAction title="Practice" detail={due ? due + (due === 1 ? ' question ready' : ' questions ready') : 'Review your saved questions'} icon="clock" onClick={() => onVisit({screen:'notes',tab:'review'})}/>
             <LibraryAction title="Knowledge map" detail="Explore concepts and learning goals" icon="map" onClick={() => onVisit({screen:'map'})}/>
-          </section>
+          </div></section>
         </nav>
         {!!recentSources.length && <section className="library-section"><h3>Continue reading</h3>
           {recentSources.map(source => <ResultRow key={source.kind + source.id} icon={source.kind === 'wiki' ? 'book' : 'file'} title={source.title || 'Untitled source'}

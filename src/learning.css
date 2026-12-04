@@ -5,15 +5,15 @@
 .library-title,.library-project-choice,.library-row,.library-search,.library-back { display:flex; align-items:center; }
 .library-title { justify-content:space-between; gap:10px; }
 .library-page h2 { margin:0; font-size:clamp(26px,4vw,35px); font-weight:580; letter-spacing:-.04em; line-height:1.2; }
-.library-project-choice { gap:5px; min-width:0; color:var(--secondary); }
-.library-project-choice > .icon { width:15px; height:15px; }
-.library-project-choice select { font:inherit; font-size:13px; color:inherit; background:var(--canvas); border:0; padding:5px 0; max-width:155px; text-overflow:ellipsis; }
+.library-project-choice { position:relative; min-width:0; color:var(--secondary); }
+.library-project-choice > .icon { position:absolute; left:8px; pointer-events:none; width:14px; height:14px; }
+.library-project-choice select { font:inherit; font-size:13px; color:var(--ink); background:var(--panel); border:1px solid var(--control-border); border-radius:7px; min-height:32px; padding:4px 5px 4px 26px; max-width:180px; text-overflow:ellipsis; cursor:pointer; }
 .library-search { margin:24px 0; padding:0 13px; gap:10px; height:42px; border-radius:11px; border:1px solid var(--rule); background:var(--panel); color:var(--muted); }
 .library-search:focus-within { outline:2px solid var(--secondary); outline-offset:2px; }
 .library-search .icon { width:16px; height:16px; }
 .library-search input { min-width:0; width:100%; outline:0; border:0; color:var(--ink); background:transparent; font:inherit; font-size:14px; }
 .library-ask { display:flex; flex-wrap:wrap; gap:6px; margin-top:-14px; }
-.library-ask button { display:inline-flex; align-items:center; gap:6px; max-width:100%; text-align:left; overflow-wrap:anywhere; border:1px solid var(--rule); border-radius:7px; padding:6px 10px; color:var(--ink); font-size:13px; }
+.library-ask button { display:inline-flex; align-items:center; gap:6px; max-width:100%; text-align:left; overflow-wrap:anywhere; background:var(--panel); border:1px solid var(--control-border); border-radius:7px; padding:6px 10px; color:var(--ink); font-size:13px; }
 .library-ask button:hover { background:var(--selected); }
 .library-ask button span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .library-ask .icon { flex:none; width:14px; height:14px; }
@@ -21,11 +21,15 @@
 .library-section h3,.library-results h3,.library-directory h3 { font-size:13px; font-weight:600; margin:12px 0 8px; color:var(--secondary); }
 .library-directory { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); gap:8px 20px; margin-top:22px; }
 .library-directory section { min-width:0; }
-.library-directory h3 { padding-bottom:7px; border-bottom:1px solid var(--rule); }
-.library-action { display:flex; align-items:flex-start; gap:10px; text-align:left; width:100%; min-height:45px; padding:8px 4px; border-radius:7px; }
-.library-action:hover,.library-action:focus-visible { background:var(--selected); }
-.library-action > .icon { flex:none; width:16px; height:16px; margin-top:2px; color:var(--secondary); }
-.library-action > span { display:grid; min-width:0; gap:3px; }
+.library-action-list { border:1px solid var(--control-border); border-radius:10px; background:var(--hover); }
+.library-action { display:flex; align-items:center; gap:10px; text-align:left; width:100%; min-height:54px; padding:9px 12px; }
+.library-action + .library-action { border-top:1px solid var(--rule); }
+.library-action:first-child { border-radius:9px 9px 0 0; }
+.library-action:last-child { border-radius:0 0 9px 9px; }
+.library-action:hover,.library-action:focus-visible { position:relative; background:var(--selected); }
+.library-action > .icon { flex:none; width:16px; height:16px; color:var(--secondary); }
+.library-action > .library-action-arrow { width:12px; height:12px; }
+.library-action > span { flex:1; display:grid; min-width:0; gap:2px; }
 .library-action strong { font-size:14px; font-weight:500; color:var(--ink); }
 .library-action small { font-size:12px; line-height:1.35; color:var(--secondary); }
 .library-projects { max-height:45vh; overflow:auto; margin:12px 0; }
@@ -42,4 +46,4 @@
 .library-back { gap:4px; margin-bottom:20px; }
 .library-back .icon { width:12px; height:12px; transform:rotate(180deg); }
 .library-study { padding-block-start:22px; }
-@media(max-width:540px) { .library-title { align-items:flex-start; } .library-title select { max-width:120px; } }
+@media(max-width:540px) { .library-title { align-items:flex-start; } .library-title select { max-width:155px; } }

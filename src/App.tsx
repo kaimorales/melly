@@ -661,7 +661,7 @@ export default function App() {
           {selectedFolder && folderContext && <div className="folder-consent"><span>Project files and matching chats may be sent to {provider ? providerName(provider) : 'the selected provider'}.</span></div>}
           {!selectedFolder && explicitFolder && <div className="folder-consent"><Icon name="folder" /><span>Move this chat into a project to use its files and other chats.</span></div>}
           {composer.learning && <LearningScopeSummary scope={composer.learning} provider={provider && providerName(provider)} />}
-          {editing && <div className="editing-note"><span>Editing in a new branch</span><button onClick={() => { clearAttachment(); setEditing(null); setDraft(''); }}>Cancel</button></div>}
+          {editing && <div className="editing-note"><span>Editing in a new branch</span><button className="text-action" onClick={() => { clearAttachment(); setEditing(null); setDraft(''); }}>Cancel</button></div>}
           <form className="composer" onSubmit={(event) => { event.preventDefault(); void send(); }}>
             {composer.learning?.passage && <SelectedPassage source={composer.learning.passage} disabled={starting} onOpen={() => openLibrary(selectedFolder?.id || null, {screen:'reader',source:composer.learning!.passage!})} onRemove={() => composer.setLearning(old => ({...old,passage:null}))} />}
             {!!attachments.length && <div className="attachment-list">{attachments.map(file => <div className="attachment-draft" key={file.id}><span title={file.name}>{file.name}{file.kind === 'image-text' && <small>Recognized text</small>}</span><button type="button" className="icon-button" aria-label={`Remove ${file.name}`} disabled={starting} onClick={() => removeAttachment(file)}><Icon name="close" /></button></div>)}</div>}
@@ -688,7 +688,7 @@ export default function App() {
               {activeRun ? <button type="button" className="round-control stop" aria-label="Stop response" title="Stop response" onClick={() => { if (selectedId) void backend.invoke('stop_chat', { chatId: selectedId }).catch((reason) => setNotice(errorText(reason))); }}><span className="stop-square" /></button> : <button type="submit" className="round-control send" aria-label="Send message" disabled={!composer.ready || !draft.trim() || starting || compactingChat !== null || pickingAttachment || !sendAvailable}><Icon name="up" /></button>}
             </div>
           </form>
-          {!sendAvailable && provider && <p className="composer-note">{providerName(provider)} is not connected. <button onClick={() => setView('settings')}>Open Settings</button></p>}
+          {!sendAvailable && provider && <p className="composer-note">{providerName(provider)} is not connected. <button className="text-action" onClick={() => setView('settings')}>Open Settings</button></p>}
           {picker === 'providers' && <ProviderPicker providers={visibleProviders} selected={provider?.id || ''} theme={theme} close={closePicker} choose={chooseProvider} settings={() => { setPicker(null); setView('settings'); }} />}
           {picker === 'models' && provider && (namedConnection
             ? <CompatibleModelPicker connections={compatible} selected={{ providerId: provider.id, modelId: model }} close={closePicker} choose={async route => { await chooseChatModel(route); closePicker(); }} />
