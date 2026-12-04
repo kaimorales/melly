@@ -264,6 +264,12 @@ pub async fn wiki_article(
     let library = s.library.clone();
     blocking(move || library.article(&pack_id, &path)).await
 }
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CitedFigure {
+    image: archives::WikiImage,
+    original_url: Option<String>,
+}
 #[tauri::command]
 pub async fn wiki_figure(
     s: State<'_, WikiState>,
@@ -271,19 +277,23 @@ pub async fn wiki_figure(
     path: String,
     section: String,
     number: usize,
-) -> Reply<archives::WikiImage> {
+) -> Reply<CitedFigure> {
     if !(1..=12).contains(&number) {
         return Err("Invalid archive figure number".into());
     }
     let library = s.library.clone();
     blocking(move || {
         let article = library.article(&pack_id, &path)?;
-        article
+        let image = article
             .sections
             .into_iter()
             .find(|item| item.id == section)
             .and_then(|item| item.images.into_iter().nth(number - 1))
-            .ok_or_else(|| anyhow::anyhow!("This figure is unavailable in the cited edition"))
+            .ok_or_else(|| anyhow::anyhow!("This figure is unavailable in the cited edition"))?;
+        Ok(CitedFigure {
+            image,
+            original_url: article.original_url,
+        })
     })
     .await
 }

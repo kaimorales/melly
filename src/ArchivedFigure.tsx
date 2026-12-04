@@ -3,8 +3,8 @@ import { backend } from './backend';
 import type { WikiFigure } from './reader-types';
 import './wiki-figures.css';
 
-export function ArchivedFigure({packId, image, onOpenSource, captionInText = false}: {
-  packId: string; image: WikiFigure; onOpenSource?: () => void; captionInText?: boolean;
+export function ArchivedFigure({packId, image, originalUrl, onOpenSource, captionInText = false}: {
+  packId: string; image: WikiFigure; originalUrl?: string | null; onOpenSource?: () => void; captionInText?: boolean;
 }) {
   const frame = useRef<HTMLSpanElement>(null);
   const [src, setSrc] = useState('');
@@ -28,14 +28,15 @@ export function ArchivedFigure({packId, image, onOpenSource, captionInText = fal
     return () => { live = false; observer.disconnect(); };
   }, [packId, image.path]);
   const caption = image.caption || image.alt;
+  const attributionUrl = image.creditUrl || originalUrl;
   const credit = [image.author, image.license].filter(Boolean).join(' · ');
   return <span ref={frame} role="figure" aria-label={caption || 'Archived figure'} className="archived-figure">
     {src ? <img src={src} alt={image.alt || caption || 'Archived figure'} loading="lazy" /> : <span>{error || 'Loading figure…'}</span>}
     {caption && !captionInText && <span className="archived-caption">{caption}</span>}
     <span className="archived-credit">{credit && <span>{credit}</span>}
-      {image.creditUrl && <button type="button" className="text-action" onClick={() => {
-        void backend.invoke('open_source', {source:{id:'', kind:'web', title:'Image credits', url:image.creditUrl, chatId:null, messageId:null, snippet:''}}).catch(reason => setCreditError(String(reason)));
-      }}>Original file ↗</button>}
+      {attributionUrl && <button type="button" className="text-action" onClick={() => {
+        void backend.invoke('open_source', {source:{id:'', kind:'web', title:image.creditUrl ? 'Original file' : 'Original article', url:attributionUrl, chatId:null, messageId:null, snippet:''}}).catch(reason => setCreditError(String(reason)));
+      }}>{image.creditUrl ? 'Original file ↗' : 'Original article ↗'}</button>}
       {onOpenSource && <button type="button" className="text-action" onClick={onOpenSource}>Open source passage</button>}
     </span>
     {onOpenSource && !credit && !image.creditUrl && <span className="archived-caption">Credit details unavailable in this pack.</span>}

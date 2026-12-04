@@ -272,3 +272,46 @@ fn startup_reclaims_abandoned_imports_but_preserves_active_stages() {
     assert!(stage.path().exists());
     assert!(!orphan.exists());
 }
+
+#[tokio::test]
+#[ignore = "downloads an illustrated public Kiwix archive under 35 MiB"]
+async fn live_illustrated_edition_resolves_a_figure_from_its_source() {
+    use std::sync::Arc;
+    let entry = search_catalog("Ray Charles").await.unwrap().into_iter()
+        .find(|entry| entry.pictures == Some(true) && entry.bytes > 0 && entry.bytes < 35 * 1024 * 1024)
+        .expect("The illustrated Ray Charles collection is not currently available within the test size limit");
+    let profile = tempdir().unwrap();
+    let library = Arc::new(WikiLibrary::new(profile.path().join("packs")));
+    let pack = download(
+        library.clone(),
+        entry,
+        CancellationToken::new(),
+        Arc::new(|_, _, _| {}),
+    )
+    .await
+    .unwrap();
+    let articles = library.search("Ray Charles", Some(&pack.id), 8).unwrap();
+    for hit in articles {
+        let article = library.article(&pack.id, &hit.path).unwrap();
+        for section in &article.sections {
+            for label in section.figure_labels() {
+                let image = &section.images[usize::from(label.number) - 1];
+                if let Ok(bytes) = library.image(&pack.id, &image.path) {
+                    assert!(bytes.starts_with("data:image/"));
+                    assert!(
+                        article
+                            .original_url
+                            .as_deref()
+                            .is_some_and(|url| url.starts_with("https://en.wikipedia.org/wiki/"))
+                    );
+                    eprintln!(
+                        "Reopened archived figure from {} / {} with label {:?}",
+                        article.title, section.id, label.caption
+                    );
+                    return;
+                }
+            }
+        }
+    }
+    panic!("No labeled local raster figure could be opened from the illustrated edition");
+}

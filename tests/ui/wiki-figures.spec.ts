@@ -12,7 +12,7 @@ test('an answer renders a verified archived figure with credit and reopens its c
     export const backend = {async invoke(command, args) {
       window.archiveRequests.push([command, args]);
       if (command === 'wiki_figure' && args.packId === 'night-sky' && args.path === 'Moon' && args.section === 'Motion' && args.number === 1)
-        return {path:'orbit.png',alt:'Orbital positions',caption:'Archived caption.',author:'Test observatory',license:'CC0'};
+        return {image:{path:'orbit.png',alt:'Orbital positions',caption:'Archived caption.',author:'Test observatory',license:'CC0'},originalUrl:'https://en.wikipedia.org/wiki/Moon'};
       if (command === 'wiki_image' && args.packId === 'night-sky' && args.path === 'orbit.png')
         return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2+EAAAAASUVORK5CYII=';
       throw new Error('No such image');
@@ -22,6 +22,7 @@ test('an answer renders a verified archived figure with credit and reopens its c
   const figure = page.getByRole('figure', {name:'Archived caption.'});
   await expect(figure.getByRole('img', {name:'Orbital positions'})).toBeVisible();
   await expect(figure).toContainText('Test observatory · CC0');
+  await expect(figure.getByRole('button', {name:'Original article ↗'})).toBeVisible();
   await figure.getByRole('button', {name:'Open source passage'}).click();
   await expect(page.getByLabel('Opened passage')).toHaveText('Moon · Motion');
   expect(await page.getByRole('img').count()).toBe(1);

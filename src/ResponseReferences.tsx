@@ -19,6 +19,6 @@ export function ResponseReferences({ sources, onSource }: { sources: Source[]; o
     <summary><Icon name="chevron" /><span>{unique.length} {unique.length === 1 ? 'source' : 'sources'}</span></summary>
     <div className="source-row">{unique.map(source => <button key={source.id || `${source.kind}:${source.title}:${source.url}`} className="source" aria-label={`Open source ${source.title}`} title={source.snippet.slice(0, 300) || source.title} onClick={() => onSource(source)}>
       <Icon name={sourceIcon(source)} /><span>{source.title}</span><Icon name={source.kind === 'web' ? 'external' : 'right'} />
-    </button>)}{unique.map(source => <ReferenceFigures key={source.id} source={source} onSource={onSource} />)}</div>
+    </button>)}{unique.filter(source => source.reading?.kind === 'wiki' && source.figures?.length).map(source => <ReferenceFigures key={source.id} source={source} onSource={onSource} />)}</div>
   </details>;
 }

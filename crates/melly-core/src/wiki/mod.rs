@@ -62,6 +62,7 @@ pub struct WikiArticle {
     pub path: String,
     pub title: String,
     pub sections: Vec<WikiSection>,
+    pub original_url: Option<String>,
     pub truncated: bool,
 }
 

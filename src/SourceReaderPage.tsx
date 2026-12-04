@@ -154,7 +154,7 @@ export function WikiPageBody({ article, selection, onSelect, onNavigate, query, 
     {article.sections.map((section, sectionIndex) => {
       const { paragraphs, remaining, figures } = inlineSections[sectionIndex];
       const figuresAt = (position: number) => figures.get(position)?.map((image, index) =>
-        <ArchivedFigure key={index} packId={article.packId} image={image}
+        <ArchivedFigure key={index} packId={article.packId} image={image} originalUrl={article.originalUrl}
           captionInText={!!image.caption && section.paragraphs[position] === image.caption} />);
       return <section key={section.id} data-reader-section={section.id}>
       {section.heading && section.heading !== article.title && <h2>{section.heading}</h2>}

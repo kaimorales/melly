@@ -12,6 +12,8 @@ const MAX_ELEMENTS: usize = 48_000;
 static CONTENT: LazyLock<Selector> = LazyLock::new(|| {
     Selector::parse("h1,h2,h3,h4,h5,h6,p,li,dd,dt,pre,figcaption,td,th,a[href],img[src]").unwrap()
 });
+static CANONICAL: LazyLock<Selector> =
+    LazyLock::new(|| Selector::parse("head link[rel~=canonical][href]").unwrap());
 static BODY: LazyLock<Selector> = LazyLock::new(|| Selector::parse("body").unwrap());
 static ID: LazyLock<Selector> = LazyLock::new(|| Selector::parse("[id]").unwrap());
 
@@ -155,6 +157,22 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
     let bounded = &bytes[..bytes.len().min(MAX_HTML)];
     let html = Html::parse_document(&String::from_utf8_lossy(bounded));
     let reader = !pack_id.is_empty();
+    let original_url = reader
+        .then(|| {
+            let candidate = html.select(&CANONICAL).next()?.attr("href")?;
+            if candidate.len() > 2048 {
+                return None;
+            }
+            let url = Url::parse(candidate).ok()?;
+            (url.scheme() == "https"
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.port().is_none()
+                && url.host_str()?.ends_with(".wikipedia.org")
+                && url.path().starts_with("/wiki/"))
+            .then(|| url.to_string())
+        })
+        .flatten();
     let mut sections = Vec::new();
     let mut current = WikiSection {
         id: "lead".into(),
@@ -294,6 +312,7 @@ pub(crate) fn extract(pack_id: &str, path: &str, title: &str, bytes: &[u8]) -> R
         path: path.into(),
         title: title.into(),
         sections,
+        original_url,
         truncated,
     })
 }
@@ -324,6 +343,28 @@ mod tests {
                 && images[1].license.is_empty()
                 && images[1].credit_url.is_none()
         );
+    }
+    #[test]
+    fn original_article_link_comes_from_wikipedia_canonical_metadata() {
+        let page = |url: &str| {
+            let markup = format!(
+                "<head><link rel='canonical' href='{url}'></head><body><p>Orbit.</p></body>"
+            );
+            extract("pack", "Orbit", "Orbit", markup.as_bytes())
+                .unwrap()
+                .original_url
+        };
+        assert_eq!(
+            page("https://fr.wikipedia.org/wiki/Orbite").as_deref(),
+            Some("https://fr.wikipedia.org/wiki/Orbite")
+        );
+        for other in [
+            "https://en.wikipedia.org.example/wiki/Orbit",
+            "http://en.wikipedia.org/wiki/Orbit",
+            "https://en.wikipedia.org@elsewhere.org/wiki/Orbit",
+        ] {
+            assert!(page(other).is_none());
+        }
     }
     #[test]
     fn navigation_stays_inside_the_archive() {

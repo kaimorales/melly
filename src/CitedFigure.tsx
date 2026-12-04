@@ -6,7 +6,7 @@ import type { Source } from './types';
 
 export function CitedFigure({source, number, onSource}: {source: Source; number: number; onSource(source: Source): void}) {
   const location = source.reading;
-  const [figure, setFigure] = useState<{packId:string; image:WikiFigure} | null>(null);
+  const [figure, setFigure] = useState<{packId:string; image:WikiFigure; originalUrl?:string | null} | null>(null);
   const [failed, setFailed] = useState(false);
   const host = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -18,8 +18,8 @@ export function CitedFigure({source, number, onSource}: {source: Source; number:
       observer.disconnect();
       void (async () => {
         const address = wikiAddress(location.id);
-        const image = await backend.invoke<WikiFigure>('wiki_figure', {...address, section:location.locator, number});
-        if (live) setFigure({packId:address.packId, image});
+        const result = await backend.invoke<{image:WikiFigure; originalUrl:string | null}>('wiki_figure', {...address, section:location.locator, number});
+        if (live) setFigure({packId:address.packId, ...result});
       })().catch(() => { if (live) setFailed(true); });
     }, {rootMargin:'160px'});
     observer.observe(host.current);

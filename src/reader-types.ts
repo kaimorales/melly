@@ -50,7 +50,7 @@ export interface WikiSection {
   inlineLinks?: WikiInlineLink[];
   images?: WikiFigure[];
 }
-export interface ReaderWiki { packId: string; path: string; title: string; sections: WikiSection[]; truncated?: boolean }
+export interface ReaderWiki { packId: string; path: string; title: string; sections: WikiSection[]; originalUrl?: string | null; truncated?: boolean }
 export interface ReaderHit { page: number; locator: string; label: string; quote: string; snippet: string; paragraph?: number; matchStart?: number }
 export interface ReaderPosition { page: number; locator: string }
 export const collapseWhitespace = (text: string) => text.trim().replace(/\s+/gu, ' ');
