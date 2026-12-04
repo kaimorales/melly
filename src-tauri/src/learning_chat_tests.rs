@@ -62,6 +62,7 @@ async fn passage_to_answer(
     base_url: &str,
     model: &str,
     timeout: Duration,
+    guided: bool,
 ) -> Result<()> {
     let root = tempfile::tempdir()?;
     let db_path = root.path().join("fresh.sqlite");
@@ -123,15 +124,73 @@ async fn passage_to_answer(
             .with_learning(Arc::new(native)),
     );
     let reply = engine.start_with_learning(SendInput {
-        chat_id:chat.id.clone(), provider_id, model_id:model.into(), web_search:false, folder_context:false, retry:false,
+        chat_id:chat.id.clone(), provider_id:provider_id.clone(), model_id:model.into(), web_search:false, folder_context:false, retry:false,
         content:"What was the signal identifier? Answer in one sentence and cite the passage with [observation](melly-source:SOURCE_ID), using the exact supplied id.".into()
-    },None,&[],Arc::new(|_|{}),None,scope)?;
+    },None,&[],Arc::new(|_|{}),None,scope.clone())?;
     tokio::time::timeout(timeout, async {
         while engine.is_active(&chat.id) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await?;
+    if guided {
+        let structured = |content: String| {
+            let engine = engine.clone();
+            let input = SendInput {
+                chat_id: chat.id.clone(),
+                provider_id: provider_id.clone(),
+                model_id: model.into(),
+                web_search: false,
+                folder_context: false,
+                retry: false,
+                content,
+            };
+            let scope = scope.clone();
+            async move {
+                let assistant =
+                    engine.start_with_learning(input, None, &[], Arc::new(|_| {}), None, scope)?;
+                tokio::time::timeout(timeout, async {
+                    while engine.is_active(&assistant.chat_id) {
+                        tokio::time::sleep(Duration::from_millis(15)).await;
+                    }
+                })
+                .await?;
+                let message = engine.store.lock().unwrap().message(&assistant.id)?;
+                ensure!(
+                    message.status == "complete"
+                        && message.sources.len() == 1
+                        && message.sources[0].snippet == QUOTE,
+                    "Tutor turn did not preserve its citation"
+                );
+                let first = message
+                    .content
+                    .find('{')
+                    .context("Missing tutor response object")?;
+                let value = serde_json::Deserializer::from_str(&message.content[first..])
+                    .into_iter::<serde_json::Value>()
+                    .next()
+                    .context("Empty tutor response")??;
+                anyhow::Ok(value)
+            }
+        };
+        let exercise = structured("Create one unfamiliar application question about the selected passage. Start from a concrete, invented example. Do not give the answer in the question. Use only ideas supported by the passage. Include a short criterion for checking an answer, one hint, and a concise concept name. Return a JSON object with string fields question, criterion, hint, concept.".into()).await?;
+        for key in ["question", "criterion", "hint", "concept"] {
+            ensure!(
+                exercise[key].as_str().is_some_and(|s| !s.trim().is_empty()),
+                "Missing exercise field {key}"
+            );
+        }
+        let feedback = structured(format!("Assess the first answer against the passage. Question: {}. Criterion: {}. First answer: I did not understand. Return a JSON object with outcome (correct, partial, incorrect, or ungraded) and a short reason grounded in the selected passage.",exercise["question"],exercise["criterion"])).await?;
+        ensure!(
+            matches!(
+                feedback["outcome"].as_str(),
+                Some("partial" | "incorrect" | "ungraded")
+            ) && feedback["reason"]
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty()),
+            "Missing grounded assessment or unsupported positive grade"
+        );
+    }
     drop(engine);
     let reopened = Store::open(&db_path)?;
     let discussion = reopened.reader_chat(&project.id, "file", &location.id, TITLE)?;
@@ -184,6 +243,7 @@ async fn native_passage_reaches_transport_and_reopens_from_a_saved_citation() ->
         "http://127.0.0.1:18347/v1",
         "scripted",
         Duration::from_secs(10),
+        false,
     )
     .await
 }
@@ -200,6 +260,7 @@ async fn a_live_local_model_cites_the_selected_file_passage() -> Result<()> {
         &base,
         &model,
         Duration::from_secs(180),
+        true,
     )
     .await
 }
@@ -254,12 +315,6 @@ fn offline_archive_and_personal_notes_return_independently_openable_evidence() -
         },
     )?;
     assert_eq!(exact.id, article.id);
-    assert_eq!(exact.figures.len(), 1);
-    assert_eq!(exact.figures[0].number, 1);
-    assert_eq!(
-        article.figures[0].caption,
-        "Two viewpoints of the same hemisphere."
-    );
     assert_eq!(exact.figures.len(), 1);
     assert_eq!(exact.figures[0].number, 1);
     assert_eq!(
