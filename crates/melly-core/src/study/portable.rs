@@ -29,6 +29,8 @@ pub(crate) struct BackupNote {
     links: Vec<StudySource>,
     attempts: Vec<Review>,
     draft: Option<AttemptDraft>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    memory: Option<schedule::Memory>,
 }
 
 pub(crate) fn validate(
@@ -92,6 +94,9 @@ pub(crate) fn validate(
                 "Invalid review in backup"
             );
         }
+        if let Some(memory) = n.memory {
+            memory.validate()?;
+        }
         if let Some(d) = &n.draft {
             bounded(&d.answer, 16384, "Answer draft")?;
             ensure!(!n.question.is_empty(), "Draft has no question");
@@ -129,6 +134,7 @@ impl Store {
                 links: vec![],
                 attempts: vec![],
                 draft: None,
+                memory: None,
             })
         })? {
             ensure!(
@@ -136,6 +142,7 @@ impl Store {
                 "Export a smaller set of study notes"
             );
             let mut note = row?;
+            note.memory = schedule::Memory::read(&self.conn, &note.id)?;
             note.links=self.conn.prepare("SELECT kind,source_id,locator,title,quote FROM study_links WHERE note_id=?1 ORDER BY rowid")?
                 .query_map([&note.id],|r|source(r,0))?.collect::<rusqlite::Result<_>>()?;
             note.draft=self.conn.query_row("SELECT answer,used_hint FROM study_attempt_drafts WHERE note_id=?1 AND question=?2",
@@ -189,6 +196,9 @@ pub(crate) fn restore_study(
         tx.execute("INSERT INTO study_notes(id,project_id,source_kind,source_id,locator,source_title,source_quote,body,question,created_at,updated_at,due_at,interval_ms)
           VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
           params![id,p,s.map(|s|s.kind.as_str()),s.map(&mut file_identity),s.map(|s|&s.locator),s.map(|s|&s.title),s.map(|s|&s.quote),n.body,n.question,n.created_at,n.updated_at,n.due_at,n.interval_ms])?;
+        if let Some(memory) = n.memory {
+            memory.write(tx, id)?;
+        }
         for s in &n.links {
             tx.execute("INSERT INTO study_links(note_id,kind,source_id,locator,title,quote) VALUES(?1,?2,?3,?4,?5,?6)",
                 params![id,s.kind.as_str(),file_identity(s),s.locator,s.title,s.quote])?;

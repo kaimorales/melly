@@ -66,3 +66,10 @@ CREATE TABLE IF NOT EXISTS study_attempt_drafts (
     note_id TEXT PRIMARY KEY REFERENCES study_notes(id) ON DELETE CASCADE,
     question TEXT NOT NULL, answer TEXT NOT NULL, used_hint INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS study_memory (
+    note TEXT PRIMARY KEY REFERENCES study_notes(id) ON DELETE CASCADE,
+    stability REAL NOT NULL CHECK(stability>0),
+    difficulty REAL NOT NULL CHECK(difficulty BETWEEN 1 AND 10),
+    reviewed_at INTEGER NOT NULL
+);

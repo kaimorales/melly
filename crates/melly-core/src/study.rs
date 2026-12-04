@@ -153,6 +153,7 @@ pub use annotations::{AnnotationRegion, NoteMark, NoteMarks};
 mod links;
 mod markdown;
 mod practice;
+mod schedule;
 mod search;
 
 #[derive(Clone, Debug, Serialize)]

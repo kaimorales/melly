@@ -120,6 +120,7 @@ impl Store {
                     "This note changed. Reopen it before saving"
                 );
                 if old.summary.question != question {
+                    tx.execute("DELETE FROM study_memory WHERE note=?1", [&input.id])?;
                     tx.execute(
                         "DELETE FROM study_attempt_drafts WHERE note_id=?1",
                         [&input.id],

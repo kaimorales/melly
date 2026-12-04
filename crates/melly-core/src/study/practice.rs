@@ -3,9 +3,6 @@ use crate::{projects::valid_id, storage::Store};
 use anyhow::{Result, ensure};
 use rusqlite::{OptionalExtension, params};
 
-const MINUTE: i64 = 60_000;
-const DAY: i64 = 24 * 60 * MINUTE;
-
 impl Rating {
     pub(super) fn key(self) -> &'static str {
         match self {
@@ -15,15 +12,14 @@ impl Rating {
             Self::Easy => "easy",
         }
     }
-    fn interval(self, previous: i64) -> i64 {
-        let previous = previous.clamp(0, 365 * DAY);
-        let days = match self {
-            Self::Again => return 10 * MINUTE,
-            Self::Hard => (previous * 6 / 5).max(DAY),
-            Self::Good => (previous * 2).max(2 * DAY),
-            Self::Easy => (previous * 3).max(4 * DAY),
-        };
-        days.min(365 * DAY)
+    pub(super) fn parse(value: &str) -> rusqlite::Result<Self> {
+        match value {
+            "again" => Ok(Self::Again),
+            "hard" => Ok(Self::Hard),
+            "good" => Ok(Self::Good),
+            "easy" => Ok(Self::Easy),
+            _ => Err(rusqlite::Error::InvalidQuery),
+        }
     }
 }
 
@@ -118,12 +114,8 @@ impl Store {
             note.summary.version == input.expected_version && !note.summary.question.is_empty(),
             "This question changed. Reopen it before practicing"
         );
-        let previous = self.conn.query_row(
-            "SELECT interval_ms FROM study_notes WHERE id=?1",
-            [note_id],
-            |r| r.get(0),
-        )?;
-        let interval = input.rating.interval(previous);
+        let interval =
+            super::schedule::schedule(&tx, note_id, &note.summary.question, input.rating, at)?;
         let due = at.saturating_add(interval);
         tx.execute("INSERT INTO study_attempts(id,note_id,question,answer,rating,used_hint,reviewed_at,next_due_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
           params![input.id,note_id,note.summary.question,answer,input.rating.key(),input.used_hint,at,due])?;
@@ -148,13 +140,7 @@ impl Store {
 }
 
 pub(super) fn read_review(row: &rusqlite::Row<'_>) -> rusqlite::Result<Review> {
-    let rating = match row.get::<_, String>(3)?.as_str() {
-        "again" => Rating::Again,
-        "hard" => Rating::Hard,
-        "good" => Rating::Good,
-        "easy" => Rating::Easy,
-        _ => return Err(rusqlite::Error::InvalidQuery),
-    };
+    let rating = Rating::parse(&row.get::<_, String>(3)?)?;
     Ok(Review {
         id: row.get(0)?,
         question: row.get(1)?,
