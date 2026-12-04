@@ -95,6 +95,14 @@ impl LearningLookup for LocalLearning {
                     .study_references(chat_id, query)?,
             );
         }
+        if scope.progress {
+            sources.extend(
+                self.store
+                    .lock()
+                    .unwrap()
+                    .knowledge_references(chat_id, query)?,
+            );
+        }
         Ok(sources)
     }
 }

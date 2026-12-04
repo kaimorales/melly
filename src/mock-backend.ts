@@ -1,7 +1,7 @@
 import { saveTranscriptPreview, projectTranscripts, clearTranscriptPreview, readTranscriptPreview } from './lecture-preview';
 import { readerPreview, readerPreviewFiles, readerPreviewPassages } from './reader-preview';
 import { previewWiki } from './wiki-preview';
-import { clearKnowledgePreview, knowledgePreview } from './knowledge-preview';
+import { clearKnowledgePreview, knowledgePreview, previewLearningHistory } from './knowledge-preview';
 import { clearStudyPreview, previewRecall as studyPreview } from './recall-preview';
 import type { LearningScope, LearningTarget } from './learning-source';
 import type { Backend, Bootstrap, Chat, Connection, Folder, Message, ProviderView, SendInput, Settings, Source, StreamUpdate } from './types';
@@ -111,6 +111,8 @@ function start(input: SendInput, learning?: LearningScope) {
     const message = example && messages.find((entry) => entry.chatId === example.id && entry.role === 'user');
     if (example && message) references.push({ id: id(), kind: 'chat', title: example.title, url: null, chatId: example.id, messageId: message.id, snippet: message.content.slice(0, 800) });
   }
+  const progress = learning?.progress && chat.folderId ? previewLearningHistory(chat.folderId, content) : [];
+  references.push(...progress);
   const passage = learning?.passage;
   if (passage) references.unshift({id:'read:sample',kind:'reading',title:passage.title,snippet:passage.quote,
     reading:{kind:passage.kind,id:passage.id,locator:passage.locator},url:null,chatId:null,messageId:null});
@@ -119,6 +121,7 @@ function start(input: SendInput, learning?: LearningScope) {
     ? `Your transit project is the strongest example.\n\nYou turned a messy ridership dataset into a clear recommendation. Tell the story around the question, your analysis, and what changed.\n\nKeep it focused on one result and one thing you learned. A short, specific story gives the interviewer something to build on.\n\nThis is a synthetic demo, using only example material from ${folders.find((folder) => folder.id === chat.folderId)?.title}.`
     : `This is a synthetic demo, so no provider has been contacted.\n\n${previous.length > 1 ? `Building on your earlier message, “${previous[previous.length - 2].content.slice(0, 100)}”, ` : ''}Start with one clear question, choose a specific example, and explain what changed. Keep the next step small enough to act on.\n\nConnect a provider in Settings to have a real conversation.`;
   if (passage) answer = 'This synthetic response refers to your selected passage in [' + passage.title + '](melly-source:read:sample).\n\n' + passage.quote;
+  if (progress[0]) answer += '\n\nYour project record for [' + progress[0].title + '](melly-source:' + progress[0].id + ') says ' + progress[0].snippet + '.';
   if (/code|python/i.test(content)) answer += '\n\n```python\ndef summarize(items):\n    return [item.strip() for item in items if item.strip()]\n```';
   if (/demonstrate latex/i.test(content)) answer = String.raw`This is a synthetic math preview. The identity $e^{i\pi}+1=0$ fits inline.
 

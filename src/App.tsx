@@ -513,6 +513,10 @@ export default function App() {
       openLibrary(selectedFolder?.id ?? null, {screen:'reader', source:{...value.reading, title:value.title, quote:value.snippet}});
       return;
     }
+    if (value.kind === 'concept') {
+      if (!selectedFolder || value.id.split(':')[1] !== selectedFolder.id) { setUnavailableSource(value); return; }
+      openLibrary(selectedFolder.id, {screen:'map',focus:value.title}); return;
+    }
     if (value.kind === 'study') {
       if (!selectedFolder) { setNotice('Open the project containing this note.'); return; }
       openLibrary(selectedFolder.id, {screen:'notes',noteId:value.id}); return;

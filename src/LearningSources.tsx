@@ -19,6 +19,7 @@ export function LearningSourceButton({scope, projectName, providerName, disabled
   const options = [
     { key: 'wiki', name: 'Offline Wikipedia', detail: 'Search the packs downloaded on this Mac.' },
     { key: 'files', name: 'Project files', detail: projectName ? 'Read matching passages in '+projectName+'.' : 'Open a project chat to include its files.' },
+    { key: 'progress', name: 'Learning history', detail: projectName ? 'Include concept status and recent practice answers in '+projectName+'.' : 'Open a project chat to include learning history.' },
     { key: 'notes', name: 'My notes', detail: projectName ? 'Search your explanations and questions in '+projectName+'.' : 'Open a project chat to include its notes.' },
   ] as const;
   return <>
@@ -35,7 +36,7 @@ export function LearningSourceButton({scope, projectName, providerName, disabled
 }
 
 export function LearningScopeSummary({scope, provider}: {scope:LearningScope; provider?:string}) {
-  const sources = [scope.wiki && 'Wikipedia', scope.files && 'project files', scope.notes && 'notes'].filter(Boolean);
+  const sources = [scope.wiki && 'Wikipedia', scope.files && 'project files', scope.notes && 'notes', scope.progress && 'learning history'].filter(Boolean);
   if (!sources.length && !scope.passage) return null;
   return <div className="folder-consent"><Icon name="book" /><span>{sources.length ? 'Searching ' + sources.join(', ') : 'Selected passage'}{provider ? ' · ' + provider : ''}</span></div>;
 }

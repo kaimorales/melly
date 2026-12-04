@@ -58,3 +58,16 @@ test('suggested prerequisites can be explored and accepted, and the project diag
   await expect(page.getByRole('heading',{name:'Weighted sum',exact:true})).toBeVisible();
   await expect(page.getByText('No attempts recorded yet.')).toBeVisible();
 });
+
+test('a question about progress names its source and reopens the correct concept', async ({page}) => {
+  await openProject(page);
+  await page.getByRole('button',{name:'Knowledge map',exact:true}).click();
+  await page.getByRole('button',{name:'Explore self-attention'}).click();
+  await page.getByRole('button',{name:'Ask about my progress'}).click();
+  await expect(page.getByRole('textbox',{name:'Message'})).toHaveValue(/Self-attention/);
+  await expect(page.locator('.folder-consent')).toContainText('learning history');
+  await page.getByRole('button',{name:'Send message'}).click();
+  await page.getByRole('button',{name:'Open source Self-attention'}).first().click();
+  await expect(page.getByRole('heading',{name:'Self-attention',exact:true})).toBeVisible();
+  await expect(page.getByText('No attempts recorded yet.')).toBeVisible();
+});

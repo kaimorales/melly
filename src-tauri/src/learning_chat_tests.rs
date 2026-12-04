@@ -337,3 +337,48 @@ fn offline_archive_and_personal_notes_return_independently_openable_evidence() -
     assert!(!independent.iter().any(|s| s.kind == "study"));
     Ok(())
 }
+
+#[test]
+fn learning_history_is_scoped_to_explicit_consent_and_the_chat_owner() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let db = Store::open(&root.path().join("profile.sqlite"))?;
+    let project = db.create_project("Synthetic learning")?;
+    let other = db.create_project("Other subject")?;
+    let chat = db.create_chat(Some(&project.id))?;
+    let other_chat = db.create_chat(Some(&other.id))?;
+    db.knowledge_encounter(&project.id, "Synthetic concept", None, None)?;
+    let lookup = LocalLearning {
+        store: Arc::new(Mutex::new(db)),
+        wiki: WikiState::new(root.path().join("packs")),
+    };
+    let cancel = CancellationToken::new();
+    let mut scope = LearningScope::default();
+    assert!(
+        lookup
+            .retrieve(&chat.id, Some(&project.id), &scope, "progress", &cancel)?
+            .is_empty()
+    );
+    scope.progress = true;
+    assert!(scope.validate(None).is_err());
+    let result = lookup.retrieve(&chat.id, Some(&project.id), &scope, "progress", &cancel)?;
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].title, "Synthetic concept");
+    assert!(
+        result[0]
+            .id
+            .starts_with(&format!("concept:{}:", project.id))
+    );
+    assert!(result[0].snippet.contains("No assessed attempt recorded"));
+    assert!(
+        lookup
+            .retrieve(
+                &other_chat.id,
+                Some(&project.id),
+                &scope,
+                "progress",
+                &cancel
+            )?
+            .is_empty()
+    );
+    Ok(())
+}

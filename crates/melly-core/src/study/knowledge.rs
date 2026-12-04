@@ -6,8 +6,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 mod map;
-pub(crate) mod references;
 pub(crate) mod portable;
+pub(crate) mod references;
 #[cfg(test)]
 mod tests;
 

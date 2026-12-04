@@ -67,11 +67,12 @@ pub struct LearningScope {
     pub files: bool,
     pub wiki: bool,
     pub notes: bool,
+    pub progress: bool,
 }
 
 impl LearningScope {
     pub fn is_empty(&self) -> bool {
-        self.passage.is_none() && !self.files && !self.wiki && !self.notes
+        self.passage.is_none() && !self.files && !self.wiki && !self.notes && !self.progress
     }
 
     pub fn validate(&self, project: Option<&str>) -> Result<()> {
@@ -80,6 +81,7 @@ impl LearningScope {
         }
         let uses_project = self.files
             || self.notes
+            || self.progress
             || self
                 .passage
                 .as_ref()
@@ -142,7 +144,14 @@ pub(crate) fn rank_sources(
         result.push(library.remove(0));
     }
     let (notes, articles): (Vec<_>, Vec<_>) = library.into_iter().partition(|s| s.kind == "study");
-    let mut groups = [articles.into_iter(), project.into_iter(), notes.into_iter()];
+    let (progress, articles): (Vec<_>, Vec<_>) =
+        articles.into_iter().partition(|s| s.kind == "concept");
+    let mut groups = [
+        articles.into_iter(),
+        project.into_iter(),
+        notes.into_iter(),
+        progress.into_iter(),
+    ];
     let limit = if local { 5 } else { 10 };
     let snippet_limit = if local { 600 } else { 1800 };
     loop {
