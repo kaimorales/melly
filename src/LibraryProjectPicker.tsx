@@ -18,7 +18,7 @@ export function LibraryProjectPicker({page, folders, onBack, onProject, onCreate
   page: LibraryPage; folders: Folder[]; onBack: () => void; onProject: (id: string) => void;
   onCreate: (name: string) => Promise<void>; onNew: () => void;
 }) {
-  const [name, setName] = useState('');
+  const [name, setName] = useState('My library');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const submitting = useRef(false);
@@ -40,7 +40,9 @@ export function LibraryProjectPicker({page, folders, onBack, onProject, onCreate
       </button>)}</div>
       <button className="text-action" onClick={onNew}>Create a project…</button>
     </> : <form className="library-new-project" onSubmit={submit}>
-      <label className="field">Project name<input data-library-entry required maxLength={180} value={name} disabled={busy} onChange={e => setName(e.target.value)} /></label>
+      <label className="field">Project name<input data-library-entry required maxLength={180} value={name} disabled={busy}
+        onFocus={e => { if (e.currentTarget.value === 'My library') e.currentTarget.select(); }}
+        onChange={e => setName(e.target.value)} /></label>
       <button className="button primary" disabled={!name.trim() || busy}>{busy ? 'Creating…' : 'Create project'}</button>
       {error && <p className="dialog-error" role="alert">{error}</p>}
     </form>}

@@ -40,3 +40,17 @@ test('choosing an existing project opens its papers and Back returns to the file
   await page.getByRole('button',{name:'Go back'}).click();
   await expect(page.getByLabel('Library project').locator('option:checked')).toHaveText('Astronomy');
 });
+
+test('the first project can be created for papers with its suggested name', async ({page}) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'Open learning library'}).click();
+  await page.getByRole('button',{name:'Papers and files'}).click();
+  const name = page.getByRole('textbox',{name:'Project name'});
+  await expect(name).toHaveValue('My library');
+  await expect(name).toBeFocused();
+  expect(await name.evaluate((field: HTMLInputElement) => field.value.slice(field.selectionStart!,field.selectionEnd!))).toBe('My library');
+  await page.getByRole('button',{name:'Create project'}).click();
+  await expect(page.getByRole('button',{name:'Open a file…'})).toBeVisible();
+  await page.getByRole('button',{name:'Go back'}).click();
+  await expect(page.getByLabel('Library project').locator('option:checked')).toHaveText('My library');
+});
