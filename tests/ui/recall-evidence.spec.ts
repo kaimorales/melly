@@ -54,7 +54,9 @@ test('an open-ended review can request a fresh example beside its source',async(
   await page.getByRole('button',{name:'Compare with source'}).click();
   await page.getByRole('button',{name:'Good',exact:true}).click();
   await page.getByRole('button',{name:'Try a new example in the reader'}).click();
-  await expect(page.getByLabel('Your question')).toHaveValue(/Create one unfamiliar application question/);
+  const tutor = page.getByRole('complementary',{name:'Passage tutor'});
+  await expect(tutor).toContainText('A new practice question');
+  await expect(tutor.getByRole('button',{name:'Generate question'})).toBeEnabled();
   await expect(page.getByRole('heading',{name:'field-notes.md'})).toBeVisible();
 });
 
