@@ -3,7 +3,7 @@ import { backend } from './backend';
 import { Icon } from './icons';
 import { LibrarySearch, ResultRow } from './LibrarySearch';
 import { locationLabel } from './reader-types';
-import { study } from './study-api';
+import { onStudyChanged, study } from './study-api';
 import type { Folder } from './types';
 import type { ProjectFile } from './ProjectFiles';
 import type { LearningTarget } from './learning-source';
@@ -49,17 +49,21 @@ export function LibraryHome({project, folders, query, onQuery, onAsk, onProject,
   const [recent, setRecent] = useState<Recent[]>([]);
   const [due, setDue] = useState(0);
   const [error, setError] = useState('');
+  const [studyRevision, setStudyRevision] = useState(0);
+  useEffect(() => {
+    if (projectId) return onStudyChanged(projectId, () => setStudyRevision(value => value + 1));
+  }, [projectId]);
   useEffect(() => {
     let active = true;
     const failed = (reason: unknown) => { if (active) setError(String(reason)); };
-    setFiles([]); setRecent([]); setDue(0); setError('');
+    setError('');
     backend.invoke<Recent[]>('library_recent', {projectId}).then(items => { if (active) setRecent(items); }).catch(failed);
     if (projectId) {
       backend.invoke<ProjectFile[]>('project_files', {folderId: projectId}).then(items => { if (active) setFiles(items); }).catch(failed);
       study.due(projectId).then(items => { if (active) setDue(items.length); }).catch(failed);
     }
     return () => { active = false; };
-  }, [projectId, revision]);
+  }, [projectId, revision, studyRevision]);
   const read = (source: LearningTarget) => onVisit({screen:'reader', source});
   const term = query.trim();
   return <div className="library-page">
