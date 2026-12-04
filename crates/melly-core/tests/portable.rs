@@ -9,7 +9,6 @@ fn backup_restores_new_ids_files_attachments_and_citations_without_permissions()
     let store = Store::open(&dir.path().join("source.db")).unwrap();
     let folder = store.create_folder("Synthetic project").unwrap();
     store.set_project_context(&folder.id, true).unwrap();
-    let chat = store.create_chat(Some(&folder.id)).unwrap();
     let file = ProjectFile {
         id: uuid::Uuid::new_v4().to_string(),
         folder_id: folder.id.clone(),
@@ -25,6 +24,9 @@ fn backup_restores_new_ids_files_attachments_and_citations_without_permissions()
     std::fs::write(path.join(&file.name), b"The test code is 4343.").unwrap();
     store
         .index_project_file(&file, &text_passages("The test code is 4343.", None))
+        .unwrap();
+    let chat = store
+        .reader_chat(&folder.id, "file", &file.id, &file.name)
         .unwrap();
     let user = store
         .insert_message(
@@ -85,6 +87,13 @@ fn backup_restores_new_ids_files_attachments_and_citations_without_permissions()
             .contains("4343")
     );
     let files = restored.project_files(&new_folder.id).unwrap();
+    assert_eq!(
+        restored
+            .reader_chat(&new_folder.id, "file", &files[0].id, &files[0].name)
+            .unwrap()
+            .id,
+        new_chat.id
+    );
     assert_eq!(
         std::fs::read(restored.managed_file_path(&files[0].id).unwrap()).unwrap(),
         b"The test code is 4343."

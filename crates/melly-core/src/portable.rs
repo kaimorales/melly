@@ -22,6 +22,15 @@ pub struct Backup {
     study: Vec<crate::study::portable::BackupNote>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     knowledge: Vec<crate::study::knowledge::portable::ProjectGraph>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reading_chats: Vec<ReadingChat>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadingChat {
+    chat: String,
+    kind: String,
+    source: String,
 }
 #[derive(Serialize, Deserialize)]
 struct File {
@@ -137,6 +146,37 @@ impl Backup {
             &file_owners,
             &self.study,
         )?;
+        ensure!(
+            self.reading_chats.len() <= self.chats.len(),
+            "Too many reading conversations"
+        );
+        let owners: HashMap<_, _> = self
+            .chats
+            .iter()
+            .map(|chat| (chat.id.as_str(), chat.folder_id.as_deref()))
+            .collect();
+        let mut seen_chats = HashSet::new();
+        let mut seen_sources = HashSet::new();
+        for reading in &self.reading_chats {
+            let scope = owners
+                .get(reading.chat.as_str())
+                .context("Unknown reading conversation")?;
+            ensure!(
+                seen_chats.insert(&reading.chat)
+                    && seen_sources.insert((scope, &reading.kind, &reading.source)),
+                "Duplicate reading conversation"
+            );
+            ensure!(
+                !reading.source.is_empty()
+                    && reading.source.len() <= 8192
+                    && (reading.kind == "wiki"
+                        || (reading.kind == "file"
+                            && scope.is_some()
+                            && file_owners.get(reading.source.as_str()) == scope.as_ref())),
+                "Invalid reading conversation source"
+            );
+            total += reading.chat.len() + reading.source.len() + reading.kind.len();
+        }
         for message in &self.messages {
             ensure!(
                 (0..=4_102_444_800_000i64).contains(&message.created_at),
@@ -372,6 +412,24 @@ impl Store {
             folder,
             MAX_BYTES.saturating_sub(size + serde_json::to_vec(&study)?.len()),
         )?;
+        let included_files: HashSet<_> = files.iter().map(|file| file.id.as_str()).collect();
+        let reading_chats = self
+            .conn
+            .prepare(
+                "SELECT chat_id,kind,source_id FROM reader_chats
+            WHERE ?1 IS NULL OR scope=?1 LIMIT 5001",
+            )?
+            .query_map([folder], |row| {
+                Ok(ReadingChat {
+                    chat: row.get(0)?,
+                    kind: row.get(1)?,
+                    source: row.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .filter(|row| row.kind == "wiki" || included_files.contains(row.source.as_str()))
+            .collect();
         let backup = Backup {
             version: 1,
             folders,
@@ -381,6 +439,7 @@ impl Store {
             attachments,
             study,
             knowledge,
+            reading_chats,
         };
         backup.validate()?;
         Ok(backup)
@@ -540,6 +599,17 @@ impl Store {
                 .iter()
                 .map(|c| (c.id.as_str(), c.folder_id.as_deref()))
                 .collect();
+            for reading in &backup.reading_chats {
+                let project = chat_projects[reading.chat.as_str()].and_then(|id| map.get(id));
+                let source = if reading.kind == "file" {
+                    &map[&reading.source]
+                } else {
+                    &reading.source
+                };
+                // Repeated imports may already have a global discussion for an installed archive.
+                tx.execute("INSERT INTO reader_chats(scope,kind,source_id,chat_id) VALUES(coalesce(?1,''),?2,?3,?4)
+                    ON CONFLICT(scope,kind,source_id) DO NOTHING",params![project,reading.kind,source,map[&reading.chat]])?;
+            }
             for message in &backup.messages {
                 let mut sources = message.sources.clone();
                 let mut content = message.content.clone();

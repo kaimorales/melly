@@ -204,6 +204,50 @@ mod reader_chat_tests {
     use super::*;
 
     #[test]
+    fn unfinished_attempts_reopen_only_for_the_exact_passage_and_project() -> Result<()> {
+        use crate::learning::{ReadingKind, ReadingLocation, ReadingSelection};
+        let temp = tempfile::tempdir()?;
+        let db = temp.path().join("practice.sqlite");
+        let store = Store::open(&db)?;
+        let project = store.create_folder("Math")?;
+        let other = store.create_folder("History")?;
+        let mut selected = ReadingSelection {
+            location: ReadingLocation {
+                kind: ReadingKind::Wiki,
+                id: "article".into(),
+                locator: "Mechanism".into(),
+            },
+            title: "An article".into(),
+            quote: "A synthetic claim.".into(),
+        };
+        store.set_reader_practice_draft(
+            &project.id,
+            selected.clone(),
+            Some("unfinished".into()),
+        )?;
+        drop(store);
+        let reopened = Store::open(&db)?;
+        assert_eq!(
+            reopened
+                .reader_practice_draft(&project.id, selected.clone())?
+                .as_deref(),
+            Some("unfinished")
+        );
+        assert!(
+            reopened
+                .reader_practice_draft(&other.id, selected.clone())?
+                .is_none()
+        );
+        selected.quote = "A different synthetic claim.".into();
+        assert!(
+            reopened
+                .reader_practice_draft(&project.id, selected)?
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn resumes_only_in_the_original_source_and_scope() -> Result<()> {
         let store = Store::memory()?;
         let project = store.create_folder("Study")?;
