@@ -1,5 +1,11 @@
 # Melly verification
 
+## English Wikipedia downloads — December 4, 2026
+
+The signed Mac test app opened the current English Wikipedia catalog and showed all three editions on entry. Choosing the illustrated edition changed the download size from 49.1 GiB to 118.7 GiB. The live checks read catalog metadata only. Browser fixtures verified download UUIDs, pause and resume, a failed edition lookup and retry, offline return to the selected pack, changing languages, and keyboard navigation. Desktop and 390-pixel layouts were inspected.
+
+The standard suites passed 265 Rust tests, 146 browser tests and seven installer tests. Ten opt-in Rust tests were skipped. TypeScript, rustfmt, Clippy, the production build and the local bundle signature check passed. Testing used mock AI. One native Library capture timed out before rendering during the production build. Repeating it after the build succeeded and produced the checked-in screenshot.
+
 ## Catalog coverage and discoverability — December 4, 2026
 
 Melly traversed the 31 pages of the live Kiwix Wikipedia catalog and resolved all 1,226 edition records across 319 languages. The collection lookup returned formats split across public result pages, including the complete Thai encyclopedia. The English illustrated edition exposed a validated manifest for 127,418,087,648 bytes. This check fetched metadata only. The catalog also offered Simple English as a distinct collection.
