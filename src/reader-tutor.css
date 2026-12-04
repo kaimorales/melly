@@ -31,8 +31,8 @@
   .reader-columns:has(.reader-tutor) .reader-action-row .button {min-height:27px; padding:3px 7px;}
 }
 
-.tutor-figures {padding:8px 15px; max-height:35%; overflow:auto; border-bottom:1px solid var(--rule); font-size:13px;}
-.tutor-figures summary {cursor:pointer;}
-.tutor-figures .archived-figure {margin:8px 0;}
+.tutor-answer-figures {font-size:13px;}
+.tutor-answer-figures summary {cursor:pointer;}
+.tutor-answer-figures .archived-figure {margin:8px 0;}
 .tutor-history {display:flex; align-items:center; gap:6px; font-size:12px; color:var(--secondary);}
 .tutor-concept input {font:inherit; background:var(--panel); color:var(--ink); border:1px solid var(--rule); padding:6px 8px; border-radius:6px;}

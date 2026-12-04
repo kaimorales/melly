@@ -121,7 +121,7 @@ export function ReaderPractice({projectId, source, initialExercise, onCover, onD
       'Question: ' + exercise.question, 'Criterion: ' + exercise.criterion, 'First answer: ' + current.first,
       'Return a JSON object with outcome (correct, partial, incorrect, or ungraded) and a short reason naming a supported point or specific gap and one next step. Use ungraded if the passage is insufficient. If a missing prerequisite is evident, optionally include prerequisite with fields name and reason. Ground the reason in the selected source.',
     ].join('\n\n');
-    onDiscuss({prompt,
+    onDiscuss({prompt,question:exercise.question,answer:current.first || '',
       onSuggest: projectId ? async (name, reason) => { await knowledge.connect(projectId,{from:name,to:exercise.concept,relation:'prerequisite',suggested:true,reason:reason + ' (' + source.title.slice(0,120) + ', ' + source.locator.slice(0,100) + ')'}); } : undefined,
       onAccept: async (outcome: Outcome, reason: string) => { if (projectId) await knowledge.update(projectId,current.id,{proposal:{outcome,reason}}); }});
   };

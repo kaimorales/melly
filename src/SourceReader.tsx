@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
-import { ArchivedFigure } from './ArchivedFigure';
 import { ReaderAnnotations } from './ReaderAnnotations';
 import { FilePageBody, WikiPageBody } from './SourceReaderPage';
 import { ArticleContents, ReaderPagination } from './SourceReaderNavigation';
@@ -327,14 +326,11 @@ function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, 
         {onConnections && <button className="button quiet" onClick={() => onConnections(selected)}>Connections</button>}
       </div></footer> : !loading && !error && <footer className="reader-hint">Select a passage to ask a question or write a note.</footer>}
     </div></div>
-    {rail && tutor && <aside className="reader-tutor" aria-label="Passage tutor">
+    {rail && tutor && <aside className="reader-tutor" aria-label="Passage tutor"
+      onKeyDown={e => { if (e.key === 'Escape' && !e.defaultPrevented) {e.preventDefault();closeRail();} }}>
       <header className="tutor-heading"><div><h2>{rail.mode === 'ask' ? 'Ask about this passage' : 'Try it yourself'}</h2>
         <small>{rail.source.title} · {describeLocation(rail.source)}</small></div>
         <button type="button" aria-label="Close tutor" className="icon-button" onClick={closeRail}><Icon name="close"/></button></header>
-      {rail.mode === 'ask' && wiki?.sections.find(section => section.id === rail.source.locator)?.images?.length ? <details className="tutor-figures">
-        <summary>Figures from this section</summary>
-        <TutorFigures article={wiki} source={rail.source} onOpen={() => openTutorSource(rail.source)}/>
-      </details> : null}
       {rail.mode === 'ask' ? <ReaderDiscussion key={JSON.stringify([rail.source.id,rail.source.locator,rail.source.quote,rail.feedback?.prompt])} projectId={projectId} source={rail.source}
         article={wiki} onConcept={name => tutor.onMap(name,rail.source)} route={tutor.route} onSettings={tutor.onSettings} onFull={tutor.onFull} onOpen={openTutorSource} feedback={rail.feedback} makeQuestion={rail.makeQuestion}
         onExercise={exercise => {setCovered(true);setRail({source:rail.source,mode:'practice',exercise});}}/>
@@ -343,11 +339,6 @@ function Surface({ projectId, source, tutor, newExample, onBack, onAsk, onNote, 
           onMap={concept => tutor.onMap(concept,rail.source)}/>}
     </aside>}
     </div></section>;
-}
-
-function TutorFigures({article,source,onOpen}: {article:ReaderWiki;source:ReaderReference;onOpen():void}) {
-  const images = article.sections.find(section => section.id === source.locator)?.images || [];
-  return <>{images.slice(0,12).map(image => <ArchivedFigure key={image.path} packId={article.packId} image={image} onOpenSource={onOpen}/>)}</>;
 }
 
 export function SourceReader(props: SourceReaderProps) {

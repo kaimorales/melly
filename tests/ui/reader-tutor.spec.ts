@@ -37,6 +37,10 @@ test('practice covers the source, restores a draft and retains the original atte
 
 test('a source-grounded model question, criterion and optional prerequisite enter practice only by choice',async ({page}) => {
   await openNotes(page);
+  await page.getByRole('button',{name:'Ask',exact:true}).click();
+  await page.getByLabel('Your question').fill('Keep this unfinished question.');
+  await page.getByRole('button',{name:'Close tutor'}).click();
+  await expect(page.getByRole('button',{name:'Ask',exact:true})).toBeFocused();
   // Synthetic provider replies from a deterministic fixture; the normal chat still resolves its citation and project.
   await page.evaluate(async () => {
     const {mockBackend} = await import('/src/mock-backend.ts');
@@ -63,16 +67,18 @@ test('a source-grounded model question, criterion and optional prerequisite ente
   await page.getByRole('button',{name:'Try it myself'}).click();
   await page.getByRole('button',{name:'Ask for a new example'}).click();
   const tutor = page.getByRole('complementary',{name:'Passage tutor'});
-  await expect(tutor.getByLabel('Your question')).toHaveValue(/Create one unfamiliar/);
-  await tutor.getByRole('button',{name:'Send question'}).click();
+  await expect(tutor).toContainText('A new practice question');
+  await tutor.getByRole('button',{name:'Generate question'}).click();
+  await expect(tutor.getByLabel('Your question')).toHaveValue('Keep this unfinished question.');
   await tutor.getByRole('button',{name:'Try this question'}).click();
   const practice = page.getByLabel('Passage practice');
   await expect(practice).toContainText('swapping eyepieces');
   await practice.getByLabel('Your answer').fill('It would change the view.');
   await practice.getByRole('button',{name:'Check my answer'}).click();
   await practice.getByRole('button',{name:'Discuss with tutor'}).click();
-  await expect(tutor.getByLabel('Your question')).toHaveValue(/Assess my first answer/);
-  await tutor.getByRole('button',{name:'Send question'}).click();
+  await tutor.getByText('Question and answer to share').click();
+  await expect(tutor).toContainText('It would change the view.');
+  await tutor.getByRole('button',{name:'Get tutor feedback'}).click();
   await tutor.getByRole('button',{name:'Keep tutor feedback'}).click();
   await expect(tutor.getByRole('button',{name:'Feedback kept'})).toBeDisabled();
   await tutor.getByRole('button',{name:'Suggest on map'}).click();
@@ -93,4 +99,39 @@ test('a built-in numerical transfer checks new examples with the model disconnec
   });
   expect(outcome.map(row => row.concept)).toEqual(['Weighted sum','Dot product','Attention weights','Value vectors','Self-attention']);
   for (const result of outcome) expect(result).toMatchObject({same:true,different:true,correct:{outcome:'correct',basis:'worked'},wrong:{outcome:'incorrect'},prose:{outcome:'ungraded'}});
+});
+
+test('narrow reader keeps the passage accessible and shares learning history only on an explicit send',async ({page}) => {
+  await openNotes(page);
+  await page.evaluate(async () => {
+    const {mockBackend} = await import('/src/mock-backend.ts');
+    const original = mockBackend.invoke.bind(mockBackend);
+    window.readerSends = [];
+    mockBackend.invoke = async (command,args) => {
+      if (command === 'start_chat') window.readerSends.push(args);
+      return original(command,args);
+    };
+  });
+  await page.getByRole('button',{name:'Ask',exact:true}).click();
+  await page.setViewportSize({width:390,height:810});
+  const tutor = page.getByRole('complementary',{name:'Passage tutor'});
+  const field = tutor.getByLabel('Your question');
+  await expect(page.getByRole('button',{name:'Show sidebar'})).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(tutor.getByRole('checkbox',{name:'Include my learning history'})).not.toBeChecked();
+  await field.fill('Explain these observations.');
+  expect(await page.evaluate(() => window.readerSends)).toEqual([]);
+  await tutor.getByRole('button',{name:'Send question'}).click();
+  await tutor.getByRole('button',{name:'Save explanation'}).waitFor();
+  await tutor.getByRole('checkbox',{name:'Include my learning history'}).check();
+  await field.fill('Which related idea have I practiced?');
+  await tutor.getByRole('button',{name:'Send question'}).click();
+  await expect.poll(() => page.evaluate(() => window.readerSends.length)).toBe(2);
+  const sends = await page.evaluate(() => window.readerSends);
+  expect(sends[0]).toMatchObject({input:{providerId:'mock',folderContext:false,webSearch:false},learning:{progress:false,passage:{id:'demo-field-notes'}}});
+  expect(sends[1].learning.progress).toBe(true);
+  await tutor.getByRole('button',{name:'Close tutor'}).focus(); await page.keyboard.press('Escape');
+  await expect(page.getByRole('button',{name:'Ask',exact:true})).toBeFocused();
+  await expect(page.getByLabel('Selected passage actions')).toContainText('same eyepiece');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
