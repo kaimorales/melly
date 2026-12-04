@@ -119,6 +119,7 @@ pub struct Neighborhood {
     pub next: Option<next::NextConcept>,
     pub concepts: Vec<Concept>,
     pub edges: Vec<ConceptEdge>,
+    pub prerequisites: Vec<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct ConceptNote {

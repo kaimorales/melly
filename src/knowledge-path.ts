@@ -14,9 +14,7 @@ export async function studyPath(projectId: string, target: string, signal: Abort
     const area = await knowledge.map(projectId, name);
     const center = area.concepts.find(item => item.name.toLowerCase() === key);
     if (!center || signal.aborted) return;
-    for (const edge of area.edges) {
-      if (!edge.suggested && edge.relation === 'prerequisite' && edge.to.toLowerCase() === key) await visit(edge.from);
-    }
+    for (const prerequisite of area.prerequisites) await visit(prerequisite);
     steps.push(center);
   }
   await visit(target);

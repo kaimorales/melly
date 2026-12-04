@@ -167,10 +167,21 @@ impl Store {
         } else {
             None
         };
+        // The goal path has room for 32 concepts including its target. The diagram can
+        // omit even a sole prerequisite when unrelated neighbors fill its display limit.
+        let prerequisites = if focus.is_empty() || !query.is_empty() {
+            Vec::new()
+        } else {
+            self.conn
+                .prepare("SELECT parent FROM concept_edges WHERE project=?1 AND child=?2 AND relation='prerequisite' AND suggested=0 ORDER BY parent LIMIT 32")?
+                .query_map([p, focus], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
         Ok(Neighborhood {
             concepts,
             edges,
             next,
+            prerequisites,
         })
     }
     pub fn knowledge_detail(&self, p: &str, name: &str) -> Result<ConceptDetail> {

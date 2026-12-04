@@ -65,6 +65,8 @@ On **Compare**, `study_save_draft` freezes the question, first answer and hint u
 
 Concepts belong to one project. `knowledge_map` returns a bounded neighborhood. `knowledge_detail` returns source snapshots, linked notes and the latest 30 attempts. `knowledge_evidence` continues from the last attempt ID. The original answer, criterion, variant and grading basis survive tutor proposals, revisions and learner corrections. Unassisted application can establish a demonstration. A correct unfamiliar variant at least 24 hours later can establish retention. A self-rating schedules recall. Reading or a self-reported correct answer provides encounter evidence. Explicitly reported gaps and assessed errors can change the state to Learning. The due date comes from linked practice questions and is independent of the assessment state.
 
+A focused map also returns up to 32 confirmed prerequisites for the goal path. The diagram’s display limits do not hide prerequisites from this traversal.
+
 The portable backup restores original attempts, amendments, teaching relationships, goals and scheduler memory with new project and file identities. Excerpts from excluded linked files remain readable snapshots. Restoring these records grants no permission to access an external folder.
 
 ## Sidebar organization and code display

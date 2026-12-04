@@ -109,7 +109,7 @@ export function knowledgePreview<T>(command:string,args:Record<string,unknown>):
         const focus=key(String(args.focus||'')),query=key(String(args.query||''));
         const neighbors=new Set([focus,...g.edges.filter(e=>key(e.from)===focus || key(e.to)===focus).flatMap(e=>[key(e.from),key(e.to)])]);
         const concepts=[...g.nodes.values()].filter(n=>(!focus || neighbors.has(key(n.concept.name))) && key(n.concept.name).includes(query))
-          .map(summary).sort((a,b)=>Number(b.lastAttemptAt)-Number(a.lastAttemptAt)||a.name.localeCompare(b.name)).slice(0,60);
+          .map(summary).sort((a,b)=>Number(key(b.name)===focus)-Number(key(a.name)===focus)||Number(b.lastAttemptAt)-Number(a.lastAttemptAt)||a.name.localeCompare(b.name)).slice(0,60);
         const names=new Set(concepts.map(c=>key(c.name)));
         let next;
         if (!focus && !query) {
@@ -125,7 +125,10 @@ export function knowledgePreview<T>(command:string,args:Record<string,unknown>):
           else if(learning)next={name:learning.name,reason:'Revisit the reasoning from your last attempts.'};
           else if(reachable)next={name:reachable.name,reason:'You have demonstrated its confirmed prerequisites.'};
         }
-        return {concepts,next,edges:g.edges.filter(e=>names.has(key(e.from))&&names.has(key(e.to))).slice(0,240)};
+        const prerequisites = focus && !query ? g.edges
+          .filter(edge => key(edge.to)===focus && edge.relation==='prerequisite' && !edge.suggested)
+          .map(edge => edge.from).sort((a,b) => a.localeCompare(b)).slice(0,32) : [];
+        return {concepts,next,prerequisites,edges:g.edges.filter(e=>names.has(key(e.from))&&names.has(key(e.to))).slice(0,240)};
       }
       case 'knowledge_connect':case 'knowledge_disconnect':{
         const edge=args.edge as ConceptEdge;

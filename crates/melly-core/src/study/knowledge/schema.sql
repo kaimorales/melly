@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS concept_edges (
     FOREIGN KEY(project,child) REFERENCES concepts(project,name) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS concept_edges_child ON concept_edges(project,child);
+CREATE INDEX IF NOT EXISTS concept_prerequisites ON concept_edges(project,child,parent)
+    WHERE relation='prerequisite' AND suggested=0;
 CREATE TABLE IF NOT EXISTS concept_sources (
     project TEXT NOT NULL,
     name TEXT NOT NULL COLLATE NOCASE,

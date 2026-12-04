@@ -39,7 +39,7 @@ export interface ConceptEdge {
   reason: string;
   suggested: boolean;
 }
-export interface Neighborhood { next?: { name: string; reason: string } | null; concepts: Concept[]; edges: ConceptEdge[] }
+export interface Neighborhood { next?: { name: string; reason: string } | null; concepts: Concept[]; edges: ConceptEdge[]; prerequisites: string[] }
 export interface ConceptDetail {
   concept: Concept;
   sources: StudySource[];

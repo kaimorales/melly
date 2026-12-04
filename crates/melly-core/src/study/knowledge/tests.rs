@@ -26,6 +26,33 @@ fn assessment(variant: &str) -> Assessment {
     }
 }
 #[test]
+fn goal_paths_find_confirmed_prerequisites_outside_the_displayed_neighborhood() -> Result<()> {
+    let db = Store::memory()?;
+    let project = db.create_folder("Study")?.id;
+    let connect = |parent: String, relation, suggested| {
+        db.knowledge_connect(
+            &project,
+            &ConceptEdge {
+                from: parent,
+                to: "Learning goal".into(),
+                relation,
+                reason: "Connected to the goal".into(),
+                suggested,
+            },
+        )
+    };
+    for i in 0..60 {
+        connect(format!("Neighbor {i:02}"), Relation::Related, false)?;
+    }
+    connect("Suggested step".into(), Relation::Prerequisite, true)?;
+    connect("Z prerequisite".into(), Relation::Prerequisite, false)?;
+    let area = db.knowledge_map(&project, "Learning goal", "")?;
+    assert_eq!(area.concepts.len(), 60);
+    assert!(!area.edges.iter().any(|edge| edge.from == "Z prerequisite"));
+    assert_eq!(area.prerequisites, ["Z prerequisite"]);
+    Ok(())
+}
+#[test]
 fn independent_delayed_transfer_is_reversible_and_scoped() -> Result<()> {
     let db = Store::memory()?;
     let p = db.create_folder("Study")?.id;

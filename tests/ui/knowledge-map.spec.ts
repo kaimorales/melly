@@ -71,3 +71,21 @@ test('a question about progress names its source and reopens the correct concept
   await expect(page.getByRole('heading',{name:'Self-attention',exact:true})).toBeVisible();
   await expect(page.getByText('No attempts recorded yet.')).toBeVisible();
 });
+
+test('the goal path includes prerequisites outside a crowded diagram', async ({page}) => {
+  await openProject(page);
+  const projectId = await page.getByLabel('Library project').inputValue();
+  await page.evaluate(async projectId => {
+    const url = performance.getEntriesByType('resource').find(entry => /\/src\/mock-backend\.ts(?:\?|$)/.test(entry.name))!.name;
+    const {mockBackend} = await import(url);
+    const connect = (from: string, relation: string) => mockBackend.invoke('knowledge_connect', {
+      projectId, edge: {from, to: 'Z goal', relation, reason: 'Connect to goal', suggested: false},
+    });
+    for (let i = 0; i < 60; i++) await connect('Neighbor ' + i, 'related');
+    await connect('Z prerequisite', 'prerequisite');
+    await mockBackend.invoke('knowledge_set_goal', {projectId, name: 'Z goal'});
+  }, projectId);
+  await page.getByRole('button',{name:'Knowledge map',exact:true}).click();
+  await page.getByRole('button',{name:'Show path'}).click();
+  await expect(page.locator('.concept-path button')).toHaveText(['Z prerequisite', 'Z goal']);
+});
