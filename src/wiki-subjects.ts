@@ -3,6 +3,7 @@ import type { WikiCatalogEntry } from './wiki-types';
 // Kiwix supplies every collection and edition. These words guide a subject search to a
 // related collection; only a catalog UUID can be downloaded.
 const subjectTerms: Record<string, string> = {
+  all: 'whole full complete encyclopedia encyclopaedia all of wikipedia in english',
   computer: 'computing computer science cs programming software hardware computer architecture cpu processors artificial intelligence ai machine learning algorithms',
   mathematics: 'math maths algebra geometry calculus statistics probability number theory',
   chemistry: 'chemical elements periodic table molecules organic chemistry',
