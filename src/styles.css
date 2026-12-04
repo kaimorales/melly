@@ -189,6 +189,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .empty-state h1 { margin: 0 0 6px; font-size: 23px; font-weight: 400; letter-spacing: -.35px; }
 .empty-state p { max-width: 360px; margin: 0 0 20px; color: var(--secondary); line-height: 1.6; }
 .empty-state .text-action { font-size: 13px; }
+.empty-library-link { display:inline-flex; align-items:center; gap:7px; margin:9px 0 18px; border:1px solid var(--rule); border-radius:8px; padding:8px 11px; color:var(--secondary); font-size:13px; }
+.empty-library-link .icon { width:15px; height:15px; }
+.empty-library-link .icon:last-child { width:11px; height:11px; }
+.empty-library-link:hover { color:var(--ink); background:var(--selected); }
 .composer-area { flex: 0 0 auto; width: min(768px, calc(100% - 48px)); margin: 10px auto 32px; position: relative; }
 .composer { border-radius: 24px; background: var(--panel); padding: 16px 12px 10px 18px; box-shadow: 0 0 0 1px transparent; transition: box-shadow 140ms ease-out; }
 .composer textarea { display: block; width: 100%; min-height: 24px; max-height: 180px; resize: none; border: 0; outline: 0; background: none; font-size: var(--message-font); line-height: 24px; padding: 0 8px 0 0; box-shadow: none; }

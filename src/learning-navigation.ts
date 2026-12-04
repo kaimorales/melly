@@ -6,6 +6,7 @@ export type LibraryPage =
   | { screen: 'packs'; query?: string }
   | { screen: 'map'; focus?: string; source?: LearningSource; noteId?: string }
   | { screen: 'lecture' }
+  | { screen: 'files' }
   | { screen: 'reader'; source: LearningTarget; newExample?: boolean }
   | { screen: 'notes'; noteId?: string; tab?: 'notes' | 'review' }
   | { screen: 'capture'; source: LearningSource; mode: 'note' | 'practice' }
@@ -14,6 +15,11 @@ export type LibraryPage =
 export interface LibraryLocation {
   projectId: string | null;
   page: LibraryPage;
+}
+
+export function needsLibraryProject(page: LibraryPage) {
+  return page.screen === 'files' || page.screen === 'notes' || page.screen === 'map' ||
+    page.screen === 'lecture' || page.screen === 'capture' || page.screen === 'connections';
 }
 
 export const libraryHome = (projectId: string | null): LibraryLocation => ({

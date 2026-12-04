@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { backend } from './backend';
 import type { LearningSource, LearningTarget } from './learning-source';
 import { locationLabel, wikiTarget } from './reader-types';
@@ -7,6 +7,7 @@ import type { NoteSummary } from './study-types';
 import type { WikiHit } from './wiki-types';
 import type { ProjectFile } from './ProjectFiles';
 import { Icon } from './icons';
+import { OpenPaperButton } from './OpenPaperButton';
 
 type Results = { wiki?: WikiHit[]; files?: LearningSource[]; notes?: NoteSummary[] };
 type Group = keyof Results;
@@ -15,28 +16,12 @@ interface Props {
   query: string;
   documents: ProjectFile[];
   onFindPack: () => void;
+  onFiles: () => void;
   onRead: (target: LearningTarget) => void;
   onNote: (id: string) => void;
 }
 
-export function LibrarySearch({projectId, query, documents, onRead, onNote, onFindPack}: Props) {
-  const alive = useRef(false);
-  const importing = useRef(false);
-  const [picking, setPicking] = useState(false);
-  const [fileError, setFileError] = useState('');
-  useEffect(() => {
-    alive.current = true;
-    return () => { alive.current = false; };
-  }, []);
-  async function openPaper() {
-    if (!projectId || importing.current) return;
-    importing.current = true; setPicking(true); setFileError('');
-    try {
-      const file = await backend.invoke<ProjectFile | null>('import_project_file', {folderId:projectId});
-      if (alive.current && file) onRead({kind:'file', id:file.id, title:file.name});
-    } catch (reason) { if (alive.current) setFileError(String(reason)); }
-    finally { importing.current = false; if (alive.current) setPicking(false); }
-  }
+export function LibrarySearch({projectId, query, documents, onRead, onNote, onFindPack, onFiles}: Props) {
   const [rows, setRows] = useState<Results>({});
   const [errors, setErrors] = useState<Partial<Record<Group, string>>>({});
   useEffect(() => {
@@ -78,10 +63,9 @@ export function LibrarySearch({projectId, query, documents, onRead, onNote, onFi
     {!count && <p className="library-empty" role="status">{pending ? 'Searching on this Mac…' : Object.keys(errors).length ? 'Some sources could not be searched.' : 'No matching passages. Try a title or a word from the text.'}</p>}
     {!pending && !count && <div className="wiki-packs-actions">
       <button className="button" onClick={onFindPack}>Find a Wikipedia pack</button>
-      {projectId ? <button className="text-action" disabled={picking} onClick={() => void openPaper()}>{picking ? 'Opening…' : 'Open a paper…'}</button>
-        : <small className="library-empty">Choose a project to import a paper.</small>}
+      {projectId ? <OpenPaperButton projectId={projectId} onOpen={file => onRead({kind:'file',id:file.id,title:file.name})}/>
+        : <button className="text-action" onClick={onFiles}>Papers and files</button>}
     </div>}
-    {fileError && <p className="dialog-error" role="alert">{fileError}</p>}
   </section>;
 }
 

@@ -41,16 +41,13 @@
     await click('Library');
     await element('input[aria-label="Search library"]');
     const firstLibraryMs = performance.now() - libraryStart;
-    await click('Create a project');
-    type(await element('[role="dialog"] input'), 'Night sky');
-    await click('Create');
-    const choice = await waitFor('new project selection', () => {
-      const select = document.querySelector('select[aria-label="Library project"]');
-      return select?.selectedOptions[0]?.textContent === 'Night sky' && select;
-    });
-    const projectId = choice.value;
     await click('Notes and connections');
+    type(await element('[aria-label="Choose a project"] input'), 'Night sky');
+    await click('Create project');
     await click('New note');
+    const {folders} = await invoke('bootstrap');
+    const projectId = folders.find(folder => folder.title === 'Night sky')?.id;
+    if (!projectId) throw new Error('Project creation did not resume the requested study action.');
     const phrase = 'The synthetic heliometer has twin lenses.';
     type(await element('section[aria-label="Save a passage"] textarea'), phrase);
     (await element('.study-check input')).click();
@@ -92,7 +89,7 @@
     await click('Library');
     await element('input[aria-label="Search library"]');
     const byTitle = (selector, title) => waitFor(title, () => [...document.querySelectorAll(selector)].find(e => e.textContent === title));
-    (await byTitle('.library-row strong', 'Offline Wikipedia')).closest('button').click();
+    await click('Offline Wikipedia');
     (await byTitle('.wiki-result strong', 'Night sky')).closest('button').click();
     (await byTitle('.wiki-result strong', 'Moon')).closest('button').click();
     await element('[data-reader-section="Motion"]');

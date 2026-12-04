@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { libraryHome, type LibraryLocation, type LibraryPage } from './learning-navigation';
+import { libraryHome, needsLibraryProject, type LibraryLocation, type LibraryPage } from './learning-navigation';
 
 export function useLibraryNavigation() {
   const [history, setHistory] = useState<LibraryLocation[]>([libraryHome(null)]);
@@ -19,13 +19,13 @@ export function useLibraryNavigation() {
   function replace(page: LibraryPage) {
     setHistory(previous => [...previous.slice(0,-1), {...previous[previous.length - 1],page}]);
   }
-  function project(projectId: string | null) {
+  function project(projectId: string | null, expected?: LibraryLocation) {
     setHistory(previous => {
-      const {page,projectId: before} = previous[previous.length - 1];
-      const choosingForWiki = !before && (page.screen === 'capture' || page.screen === 'connections') && page.source.kind === 'wiki';
-      // A global wiki passage still belongs to the same reading session after the
-      // learner chooses where to save it. Backlinks on the return trip need that project.
-      return choosingForWiki && projectId
+      const currentLocation = previous[previous.length - 1];
+      if (expected && currentLocation !== expected) return previous;
+      const {page,projectId: before} = currentLocation;
+      // Choosing a project for an action also scopes its return trip and any wiki passage.
+      return !before && projectId && needsLibraryProject(page)
         ? previous.map(location => ({...location, projectId}))
         : [libraryHome(projectId)];
     });

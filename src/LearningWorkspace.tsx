@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
-import { LibraryHome, ProjectChoice } from './LibraryHome';
+import { LibraryHome } from './LibraryHome';
+import { LibraryProjectPicker } from './LibraryProjectPicker';
+import { ProjectFiles } from './ProjectFiles';
 import { Icon } from './icons';
 import { SourceReader } from './SourceReader';
 import { StudyPanel, StudyCapture, StudyBacklinks } from './StudyPanel';
@@ -23,7 +25,7 @@ interface Props {
   onBack: () => void;
   onProject: (id: string | null) => void;
   onCreate: () => void;
-  onFiles: (folder: Folder) => void;
+  onCreateProject: (name: string) => Promise<void>;
   tutorRoute: TutorRoute | null;
   onTutorSettings():void;
   onTutorChat(chat:Chat,source:LearningSource):void;
@@ -53,7 +55,7 @@ export default function LearningWorkspace(props: Props) {
   </div>;
 }
 
-function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, onProject, onCreate, onFiles, onChat, tutorRoute, onTutorSettings, onTutorChat}: Props) {
+function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, onProject, onCreate, onCreateProject, onChat, tutorRoute, onTutorSettings, onTutorChat}: Props) {
   const {projectId, page} = current;
   const project = folders.find(folder => folder.id === projectId);
   const read = (source: LearningTarget) => onVisit({screen:'reader',source});
@@ -71,16 +73,13 @@ function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, 
     onPractice={source => leavePassage(source, {screen:'capture', mode:'practice', source})}
     onConnections={source => leavePassage(source, {screen:'connections', source})} />;
   if (page.screen === 'home') return <div className="library-scroll"><LibraryHome key={projectId || ''} project={project} folders={folders} query={page.query || ''}
-    onAsk={question => onChat({wiki:true,files:!!project,notes:!!project,passage:null}, question)} onQuery={query => onReplace({...page,query})} onVisit={onVisit} onProject={onProject} onCreate={onCreate} revision={revision} onFiles={() => project && onFiles(project)} /></div>;
+    onAsk={question => onChat({wiki:true,files:!!project,notes:!!project,passage:null}, question)} onQuery={query => onReplace({...page,query})} onVisit={onVisit} onProject={onProject} onCreate={onCreate} revision={revision}/></div>;
   if (page.screen === 'packs' || page.screen === 'wiki') return <div className="library-scroll"><div className="library-page">
     {back}{page.screen === 'packs' ? <WikiPacks initialQuery={page.query} onBrowse={packId => onVisit({screen:'wiki',packId})} /> : <WikiBrowser initialPackId={page.packId} initialQuery={page.query} onChange={(packId,query) => onReplace({screen:'wiki',packId,query})} onOpen={article} onManage={discover => onVisit({screen:'packs',query:discover ? '' : undefined})} />}
   </div></div>;
-  if (!project) return <div className="library-scroll"><div className="library-page">
-    {back}<h2>Choose a project</h2><p className="library-empty">Your notes, connections, and practice history stay together in a project.</p>
-    <ProjectChoice projectId={null} folders={folders} onProject={onProject} onCreate={onCreate} />
-    <button className="button" onClick={onCreate}>Create project</button>
-  </div></div>;
+  if (!project) return <LibraryProjectPicker page={page} folders={folders} onBack={onBack} onProject={onProject} onCreate={onCreateProject} onNew={onCreate}/>;
   return <div className="library-scroll"><div className="library-study">
+    {page.screen === 'files' && <ProjectFiles key={project.id} inLibrary project={project} onClose={onBack} onRead={file => read({kind:'file',id:file.id,title:file.name})}/>}
     {page.screen === 'map' && <KnowledgeMap key={project.id + '/' + (page.focus || '')} projectId={project.id} focus={page.focus} source={page.source} noteId={page.noteId}
       onDiscuss={question => onChat({progress:true},question)} onExplore={query => onVisit({screen:'home',query})}
       onBack={onBack} onRead={read} onFocus={focus => { if (focus !== page.focus) onVisit({...page, focus}); }} onNote={noteId => onVisit({screen:'notes',noteId})} onReview={() => onVisit({screen:'notes',tab:'review'})} />}

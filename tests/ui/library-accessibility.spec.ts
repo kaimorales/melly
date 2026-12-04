@@ -41,8 +41,7 @@ test('narrow offline library can search an installed pack and attach a note to t
   await page.getByRole('button',{name:'Try an example'}).click();
   await mainLibrary(page);
   await page.getByRole('combobox',{name:'Library project'}).selectOption('');
-  await page.getByRole('button',{name:'Manage packs'}).click();
-  await page.getByRole('button',{name:'Find packs'}).click();
+  await page.getByRole('button',{name:'Download Wikipedia packs'}).click();
   await page.getByRole('button',{name:'Download', exact:true}).click();
   await expect(page.getByRole('button',{name:'Browse',exact:true})).toBeVisible();
   await context.setOffline(true);
@@ -56,7 +55,7 @@ test('narrow offline library can search an installed pack and attach a note to t
   const select = page.getByRole('button',{name:/Select passage in/}).first();
   await select.focus(); await select.press('Enter');
   await page.getByRole('button',{name:'Add note'}).click();
-  await page.getByLabel('Library project').selectOption({label:'Writing'});
+  await page.getByRole('region',{name:'Choose a project'}).getByRole('button',{name:'Writing',exact:true}).click();
   await page.getByLabel('Your note').fill('Copied this idea into my own words.');
   await page.getByRole('button',{name:'Save note',exact:true}).click();
   await expect(page.getByText('Copied this idea into my own words.',{exact:true}).first()).toBeVisible();

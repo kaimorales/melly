@@ -2,12 +2,13 @@ import './projects.css';
 import { useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Dialog } from './dialogs';
+import { OpenPaperButton } from './OpenPaperButton';
 import type { LearningTarget } from './learning-source';
 import type { Folder, Source } from './types';
 
 export interface ProjectFile { id: string; folderId: string; name: string; bytes: number; revision: string; linkedPath: string | null }
 interface ProjectLink { folderId: string; name: string; status: string }
-export function ProjectFiles({ project, onClose, onRead }: { project: Folder; onClose: () => void; onRead: (file: ProjectFile) => void }) {
+export function ProjectFiles({ project, onClose, onRead, inLibrary = false }: { project: Folder; onClose: () => void; onRead: (file: ProjectFile) => void; inLibrary?: boolean }) {
   const pending = useRef(false);
   const [operation, setOperation] = useState('');
   const [link, setLink] = useState<ProjectLink | null>(null);
@@ -34,8 +35,10 @@ export function ProjectFiles({ project, onClose, onRead }: { project: Folder; on
       return false;
     } finally { pending.current = false; setBusy(false); setOperation(''); }
   };
-  return <Dialog title={`${project.title} · Files`} onClose={onClose} className="project-dialog">
-    <p className="project-note">Add copies of text, Markdown, PDFs, or recognized text from images. Enable Project context to use matching excerpts.</p>
+  const content = <>
+    <p className="project-note">Open a PDF, text file, or local folder to read, ask questions, and take notes.</p>
+    {inLibrary ? <OpenPaperButton projectId={project.id} onOpen={onRead} label="Open a file…" /> :
+      <button className="button primary" disabled={busy} onClick={() => { void act('import_project_file', { folderId: project.id }); }}>{operation === 'import_project_file' ? 'Adding…' : 'Add file'}</button>}
     <h3 className="project-section-title">Project files</h3>
     <div className="project-file-list">
       {files.filter((file) => !file.linkedPath).map((file) => <div className="project-file" key={file.id}><button className="project-file-name" disabled={busy} onClick={() => onRead(file)}>{file.name}</button><small>{Math.max(1, Math.ceil(file.bytes / 1024))} KB</small><div className="project-file-actions"><button disabled={busy} aria-label={`Replace ${file.name}`} onClick={() => { void act('import_project_file', { folderId: project.id, replaceFileId: file.id }); }}>Replace</button><button disabled={busy} aria-label={`Remove ${file.name}`} onClick={() => setRemoving(file)}>Remove</button></div></div>)}
@@ -46,8 +49,12 @@ export function ProjectFiles({ project, onClose, onRead }: { project: Folder; on
     {link ? <><p className="project-note">{link.name} · Files stay in place<br />{link.status}</p><div className="project-file-list linked-file-list">{files.filter((file) => file.linkedPath).map((file) => <button className="project-file" key={file.id} disabled={busy} onClick={() => onRead(file)}><span>{file.linkedPath}</span></button>)}</div><div className="project-link-actions"><button className="button" disabled={busy} onClick={() => { void act('refresh_linked_project', { folderId: project.id }); }}>Refresh files</button><button className="button quiet" disabled={busy} onClick={() => { void act('link_project_directory', { folderId: project.id }); }}>Reconnect…</button><button className="button quiet" disabled={busy} onClick={() => { void act('unlink_project', { folderId: project.id }); }}>Unlink</button></div></> : <><p className="project-note">Use text, code, and PDFs in an existing folder. Hidden files, credentials, and dependency folders are excluded. Relevant text refreshes when used.</p><button className="button" disabled={busy} onClick={() => { void act('link_project_directory', { folderId: project.id }); }}>Link folder…</button></>}
     {error && <p className="dialog-error" role="alert">{error}</p>}
     {busy && ['link_project_directory', 'refresh_linked_project'].includes(operation) && <button className="text-action" onClick={() => { void backend.invoke('cancel_project_scan', { folderId: project.id }); }}>Cancel indexing</button>}
-    <div className="dialog-actions"><button className="button quiet" disabled={busy} onClick={() => { void act('export_data', { chatId: null, folderId: project.id }); }}>Export project…</button><button className="button quiet" disabled={busy} onClick={() => { void act('show_project_directory', { folderId: project.id }); }}>Show in Finder</button><button className="button primary" disabled={busy} onClick={() => { void act('import_project_file', { folderId: project.id }); }}>{busy ? 'Working…' : 'Add file'}</button></div>
-  </Dialog>;
+    <div className="dialog-actions"><button className="button quiet" disabled={busy} onClick={() => { void act('export_data', { chatId: null, folderId: project.id }); }}>Export project…</button><button className="button quiet" disabled={busy} onClick={() => { void act('show_project_directory', { folderId: project.id }); }}>Show in Finder</button></div>
+  </>;
+  return inLibrary ? <section className="study-surface" aria-label="Papers and files">
+    <button data-library-entry className="text-action" onClick={onClose}>Back</button>
+    <h2>Papers and files</h2>{content}
+  </section> : <Dialog title={`${project.title} · Files`} onClose={onClose} className="project-dialog">{content}</Dialog>;
 }
 
 interface FileSource { firstLine: number; lastLine: number; fileId: string; title: string; page: number | null; text: string }

@@ -559,13 +559,15 @@ export default function App() {
     };
     document.addEventListener('keydown', shortcut); return () => document.removeEventListener('keydown', shortcut);
   }, [data]);
+  const createProject = async (name: string) => {
+    const project = await backend.invoke<Folder>('create_folder', {title:name});
+    await refresh();
+    if (view === 'library') library.project(project.id, library.current);
+  };
   const nameSave = async (name: string) => {
     if (!nameAction) return;
-    if (nameAction.kind === 'new-folder') {
-      const project = await backend.invoke<Folder>('create_folder', { title: name });
-      if (view === 'library') library.project(project.id);
-    }
-    else if (nameAction.kind === 'rename-folder') await backend.invoke('rename_folder', { folderId: nameAction.id, title: name });
+    if (nameAction.kind === 'new-folder') return createProject(name);
+    if (nameAction.kind === 'rename-folder') await backend.invoke('rename_folder', { folderId: nameAction.id, title: name });
     else await backend.invoke('rename_chat', { chatId: nameAction.id, title: name });
     await refresh();
   };
@@ -636,7 +638,7 @@ export default function App() {
       </header>
       {notice && <div className="notice" role="alert"><span>{notice}</span><button className="icon-button" aria-label="Dismiss notification" onClick={() => setNotice('')}><Icon name="close" className="small" /></button></div>}
       {view === 'library' ? <LibraryEntry current={library.current} folders={data.folders} revision={libraryRevision} onBack={() => library.back(setView)} onVisit={library.visit} onReplace={library.replace}
-          onProject={library.project} onFiles={setProjectFiles} onCreate={() => setNameAction({kind:'new-folder'})}
+          onProject={library.project} onCreateProject={createProject} onCreate={() => setNameAction({kind:'new-folder'})}
           tutorRoute={provider && sendAvailable ? {providerId:provider.id,modelId:model,label:providerName(provider)} : null}
           onTutorSettings={() => setView('settings')} onTutorChat={(chat,passage) => {
             void composer.resumeReadingDraft(chat.id,passage).then(() => selectChat(chat)).catch(reason => setNotice(errorText(reason)));
@@ -644,7 +646,9 @@ export default function App() {
           onChat={(scope,question) => { void askAbout(scope,question).catch(reason => setNotice(errorText(reason))); }} /> : view === 'settings' ? <SettingsView onPacks={() => openLibrary(selectedFolder?.id || null, {screen:'packs'})} data={data} theme={theme} onSettings={saveSettings} refresh={refresh} onSeed={seed} report={setNotice} /> : <>
         <div className="conversation-scroll" ref={scroll} onScroll={conversation.onScroll} onWheel={event => { if (event.deltaY < 0) conversation.pause(); }} onClickCapture={conversation.onInteract} onKeyDown={event => { if (['ArrowUp', 'PageUp', 'Home'].includes(event.key)) conversation.pause(); }}>
           <div ref={conversation.content} className={`conversation-content ${!items.length && !loading ? 'is-empty' : ''}`}>
-          {!items.length && !loading ? <div className="empty-state"><h1>{selectedFolder ? `A new thought in ${selectedFolder.title}` : 'What’s on your mind?'}</h1>{!nativeApp && provider?.id === 'mock' && <><p>Try a synthetic conversation, or connect a provider in Settings.</p><button className="text-action" onClick={() => { void seed().catch((reason) => setNotice(errorText(reason))); }}>Try an example</button></>}</div> : <div className={`transcript ${hasOlder || viewingOlder ? 'has-older' : ''}`} aria-label="Conversation">
+          {!items.length && !loading ? <div className="empty-state"><h1>{selectedFolder ? `A new thought in ${selectedFolder.title}` : 'What’s on your mind?'}</h1>
+            <button className="empty-library-link" onPointerEnter={prepareLibrary} onFocus={prepareLibrary} onClick={() => openLibrary()}><Icon name="book"/>Open learning library<Icon name="chevron"/></button>
+            {!nativeApp && provider?.id === 'mock' && <><p>Try a synthetic conversation, or connect a provider in Settings.</p><button className="text-action" onClick={() => { void seed().catch((reason) => setNotice(errorText(reason))); }}>Try an example</button></>}</div> : <div className={`transcript ${hasOlder || viewingOlder ? 'has-older' : ''}`} aria-label="Conversation">
             {hasOlder && <button className="load-older" disabled={loading} onClick={() => { void older(); }}>{loading ? 'Loading…' : 'Load older messages'}</button>}
             {viewingOlder && <button className="load-older" onClick={() => { if (selectedId) { setHighlight(null); followBottom.current = true; void loadMessages(selectedId); } }}>Back to latest messages</button>}
             {items.map((message, index) => <MessageView key={message.id} message={message} theme={theme} activity={activities[message.id]} codingActivity={codingActivities[message.id]} highlight={highlight === message.id} onSource={(value) => { void source(value).catch((reason) => setNotice(errorText(reason))); }} onRetry={() => { void send(true); }} onBranch={() => { void branchMessage(message); }} onEdit={() => { clearAttachment(); setEditing(message); setDraft(message.content); if (message.attachments?.length) void receiveFiles('copy_message_files', { messageId: message.id }); textarea.current?.focus(); }} canChange={!activeRun && !starting && !loading && !pickingAttachment} retryEnabled={index === items.length - 1 && !viewingOlder && !loading && !activeRun && !starting} report={setNotice} />)}
