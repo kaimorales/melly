@@ -80,6 +80,11 @@ export function useComposerDraft(chatId: string | null, enabled: boolean, report
       };
       return update();
     },
+    resumeReadingDraft: async (id: string, passage: import('./learning-source').LearningSource) => {
+      // A reading rail can update this conversation while the full composer is unmounted.
+      const saved = await backend.invoke<Composer>('composer_draft', {chatId:id});
+      put(id, {...saved, learning:{...saved.learning, passage}});
+    },
     clearLearningAfterMove: (id: string) => {
       const draft = cache.current.get(id);
       if (draft?.learning) put(id, {...draft, learning: {}});

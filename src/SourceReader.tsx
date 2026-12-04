@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { backend } from './backend';
 import { Icon } from './icons';
+import { ArchivedFigure } from './ArchivedFigure';
 import { ReaderAnnotations } from './ReaderAnnotations';
 import { FilePageBody, WikiPageBody } from './SourceReaderPage';
 import { ArticleContents, ReaderPagination } from './SourceReaderNavigation';
@@ -8,6 +9,13 @@ import {
   collapseWhitespace, containsLocation, locationLabel, selectedPassage, wikiAddress,
   type FileReaderPage, type ReaderBlock, type ReaderHit, type ReaderPosition, type ReaderReference, type ReaderTarget, type ReaderWiki,
 } from './reader-types';
+import { ReaderDiscussion, type TutorFeedbackRequest, type TutorRoute } from './ReaderDiscussion';
+import { recognizedConcept, type ReaderExercise } from './reader-exercise';
+import { knowledge } from './knowledge-api';
+import { ReaderPractice } from './ReaderPractice';
+import { describeLocation } from './study-types';
+import type { Chat } from './types';
+import './reader-tutor.css';
 import { articleHits } from './reader-search';
 import './reader.css';
 
@@ -16,6 +24,7 @@ export { wikiTarget, wikiAddress } from './reader-types';
 
 export interface SourceReaderProps {
   projectId: string;
+  tutor?: {route:TutorRoute | null; onSettings():void; onFull(chat:Chat,source:ReaderReference):void; onMap(concept:string, source:ReaderReference):void};
   source: ReaderTarget;
   onBack(): void;
   onAsk(source: ReaderReference): void;
@@ -26,11 +35,22 @@ export interface SourceReaderProps {
   onConnections?(source: ReaderReference): void;
 }
 
-function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPractice, onConnections, onOpenNote }: SourceReaderProps & {onNavigate(source: ReaderTarget): void}) {
+function Surface({ projectId, source, tutor, onBack, onAsk, onNote, onNavigate, onPractice, onConnections, onOpenNote }: SourceReaderProps & {onNavigate(source: ReaderTarget): void}) {
   const [place, setPlace] = useState<{page?: number; locator?: string; quote?: string}>({ locator: source.locator, quote: source.quote });
   const [file, setFile] = useState<FileReaderPage | null>(null);
   const [wiki, setWiki] = useState<ReaderWiki | null>(null);
   const [selected, setSelected] = useState<ReaderReference | null>(null);
+  const [rail, setRail] = useState<{mode:'ask'|'practice'; source:ReaderReference; feedback?:TutorFeedbackRequest; makeQuestion?:boolean; exercise?:ReaderExercise} | null>(null);
+  const [covered, setCovered] = useState(false);
+  const railOpener = useRef<HTMLElement | null>(null);
+  const openRail = (mode:'ask'|'practice', passage:ReaderReference) => {
+    railOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setCovered(mode === 'practice'); setRail({mode,source:passage});
+  };
+  const closeRail = () => {
+    setRail(null); setCovered(false);
+    requestAnimationFrame(() => railOpener.current?.focus({preventScroll:true}));
+  };
   const [textMode, setTextMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -177,7 +197,12 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
   const pick = ({ locator, text }: ReaderBlock) => {
     if (new TextEncoder().encode(text).length > 8192) { setSearchError('Select a shorter passage (up to 8 KiB).'); return; }
     setSearchError('');
-    setSelected({ kind: source.kind, id: source.id, locator, title, quote: text });
+    const passage:ReaderReference = { kind:source.kind, id:source.id, locator, title, quote:text };
+    setSelected(passage);
+    const concept = recognizedConcept(passage);
+    if (projectId && concept) {
+      void knowledge.encounter(projectId,concept,passage).catch(reason => setSearchError(String(reason)));
+    }
     setMissing(false);
   };
   const capture = () => {
@@ -231,7 +256,16 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
     searchVersion.current++; setFinding(false); setHits([]); setSearchError(''); setSearched(false); setSearchBusy(false);
   };
 
-  return <section className="source-reader" aria-label="Source reader">
+  const openTutorSource = (target: ReaderReference) => {
+    if (target.kind === source.kind && target.id === source.id) {
+      setPlace({locator:target.locator,quote:target.quote});
+      requestAnimationFrame(() => viewport.current?.focus({preventScroll:true}));
+    } else onNavigate(target);
+  };
+  return <section className="source-reader" aria-label="Source reader"><div className="reader-columns">
+    <div className="reader-reading-pane">
+    {rail && covered && <div className="reader-cover">Passage covered during recall</div>}
+    <div className="reader-document" inert={!!rail && covered} data-covered={!!rail && covered || undefined}>
     <header className="reader-bar">
       <button className="reader-back" type="button" onClick={onBack}><Icon name="chevron" />Back</button>
       <span className="reader-origin">{source.kind === 'wiki' ? 'Offline Wikipedia' : file?.format === 'pdf' ? 'Project PDF' : 'Project file'}</span>
@@ -266,7 +300,7 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
       {!!hits.length && <ul>{hits.map((hit, i) => <li key={i}><button aria-current={activeHit === i || undefined} onClick={() => showHit(i)}><strong>{hit.label}</strong>{hit.snippet}</button></li>)}</ul>}
     </div>}
     {searchError && <p className="reader-error" role="alert">{searchError}</p>}
-    <div ref={viewport} className="reader-viewport" onPointerUp={capture} onKeyUp={capture}>
+    <div ref={viewport} tabIndex={-1} className="reader-viewport" onPointerUp={capture} onKeyUp={capture}>
       <div className="reader-page-head"><h1>{title}</h1>
         {file && !loading && <ReaderPagination data={file} go={page=>setPlace({page})} />}
         {wiki && !loading && <ArticleContents article={wiki} go={locator=>setPlace({locator})} />}
@@ -284,12 +318,33 @@ function Surface({ projectId, source, onBack, onAsk, onNote, onNavigate, onPract
       <div className="reader-excerpt"><small>{wiki ? wiki.sections.find(sec => sec.id === selected.locator)?.heading || 'Article passage' : locationLabel(selected.locator)}</small>
         <q>{selected.quote}</q></div>
       <div className="reader-action-row">
-        <button className="button" onClick={() => onAsk(selected)}><Icon name="message" />Ask in chat</button>
+        <button className="button" onClick={() => tutor ? openRail('ask',selected) : onAsk(selected)}><Icon name="message" />{tutor ? 'Ask' : 'Ask in chat'}</button>
         <button className="button" onClick={() => onNote(selected)}><Icon name="edit" />Add note</button>
-        {onPractice && <button className="button quiet" onClick={() => onPractice(selected)}>Try it myself</button>}
+        {onPractice && <button className="button quiet" onClick={() => tutor ? openRail('practice',selected) : onPractice(selected)}>Try it myself</button>}
         {onConnections && <button className="button quiet" onClick={() => onConnections(selected)}>Connections</button>}
       </div></footer> : !loading && !error && <footer className="reader-hint">Select a passage to ask a question or write a note.</footer>}
-  </section>;
+    </div></div>
+    {rail && tutor && <aside className="reader-tutor" aria-label="Passage tutor">
+      <header className="tutor-heading"><div><h2>{rail.mode === 'ask' ? 'Ask about this passage' : 'Try it yourself'}</h2>
+        <small>{rail.source.title} · {describeLocation(rail.source)}</small></div>
+        <button type="button" aria-label="Close tutor" className="icon-button" onClick={closeRail}><Icon name="close"/></button></header>
+      {rail.mode === 'ask' && wiki?.sections.find(section => section.id === rail.source.locator)?.images?.length ? <details className="tutor-figures">
+        <summary>Figures from this section</summary>
+        <TutorFigures article={wiki} source={rail.source} onOpen={() => openTutorSource(rail.source)}/>
+      </details> : null}
+      {rail.mode === 'ask' ? <ReaderDiscussion key={JSON.stringify([rail.source.id,rail.source.locator,rail.source.quote,rail.feedback?.prompt])} projectId={projectId} source={rail.source}
+        article={wiki} onConcept={name => tutor.onMap(name,rail.source)} route={tutor.route} onSettings={tutor.onSettings} onFull={tutor.onFull} onOpen={openTutorSource} feedback={rail.feedback} makeQuestion={rail.makeQuestion}
+        onExercise={exercise => {setCovered(true);setRail({source:rail.source,mode:'practice',exercise});}}/>
+      : <ReaderPractice key={JSON.stringify([rail.source.id,rail.source.locator,rail.source.quote])} projectId={projectId} source={rail.source} onCover={setCovered} initialExercise={rail.exercise}
+          onDiscuss={feedback => {setCovered(false);setRail({source:rail.source,mode:'ask',feedback,makeQuestion:!feedback});}} onWriteOwn={() => onPractice?.(rail.source)}
+          onMap={concept => tutor.onMap(concept,rail.source)}/>}
+    </aside>}
+    </div></section>;
+}
+
+function TutorFigures({article,source,onOpen}: {article:ReaderWiki;source:ReaderReference;onOpen():void}) {
+  const images = article.sections.find(section => section.id === source.locator)?.images || [];
+  return <>{images.slice(0,12).map(image => <ArchivedFigure key={image.path} packId={article.packId} image={image} onOpenSource={onOpen}/>)}</>;
 }
 
 export function SourceReader(props: SourceReaderProps) {

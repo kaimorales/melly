@@ -7,7 +7,8 @@ import { WikiPacks, WikiBrowser } from './WikiPacks';
 import { wikiTarget } from './reader-types';
 import type { LibraryLocation, LibraryPage } from './learning-navigation';
 import type { LearningScope, LearningSource, LearningTarget } from './learning-source';
-import type { Folder } from './types';
+import type { TutorRoute } from './ReaderDiscussion';
+import type { Chat, Folder } from './types';
 import type { WikiHit } from './wiki-types';
 import { KnowledgeMap } from './KnowledgeMap';
 import { LectureCapture } from './LectureCapture';
@@ -23,6 +24,9 @@ interface Props {
   onProject: (id: string | null) => void;
   onCreate: () => void;
   onFiles: (folder: Folder) => void;
+  tutorRoute: TutorRoute | null;
+  onTutorSettings():void;
+  onTutorChat(chat:Chat,source:LearningSource):void;
   onChat: (scope: LearningScope, question?: string) => void;
 }
 
@@ -49,7 +53,7 @@ export default function LearningWorkspace(props: Props) {
   </div>;
 }
 
-function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, onProject, onCreate, onFiles, onChat}: Props) {
+function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, onProject, onCreate, onFiles, onChat, tutorRoute, onTutorSettings, onTutorChat}: Props) {
   const {projectId, page} = current;
   const project = folders.find(folder => folder.id === projectId);
   const read = (source: LearningTarget) => onVisit({screen:'reader',source});
@@ -61,6 +65,7 @@ function WorkspacePage({current, folders, revision, onVisit, onReplace, onBack, 
   const article = (hit: WikiHit) => read(wikiTarget(hit.packId, hit.path, hit.title));
   const back = <button data-library-entry className="library-back text-action" onClick={onBack}><Icon name="chevron" />Back</button>;
   if (page.screen === 'reader') return <SourceReader projectId={projectId || ''} source={page.source} onBack={onBack} onNavigate={read} onAsk={onAsk}
+    tutor={{route:tutorRoute, onSettings:onTutorSettings, onFull:onTutorChat, onMap:(focus,source) => leavePassage(source,{screen:'map',focus,source})}}
     onOpenNote={(noteId, source) => leavePassage(source, {screen:'notes', noteId})}
     onNote={source => leavePassage(source, {screen:'capture', mode:'note', source})}
     onPractice={source => leavePassage(source, {screen:'capture', mode:'practice', source})}

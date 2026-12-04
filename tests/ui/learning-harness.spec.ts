@@ -23,16 +23,19 @@ test('download, read, discuss and return from the inline answer citation', async
   await page.getByRole('button', {name:/Tidal locking/}).first().click();
   const passage = page.getByText('The Moon rotates once per orbit, keeping approximately the same hemisphere turned toward Earth.', {exact:true});
   await passage.click();
-  await page.getByRole('button', {name:'Ask in chat'}).click();
-  await expect(page.getByRole('textbox', {name:'Message'})).toBeFocused();
-  await expect(page.getByRole('button', {name:'Remove selected passage'})).toBeVisible();
-  await page.getByRole('textbox', {name:'Message'}).fill('What does once per orbit mean?');
-  await page.getByRole('button', {name:'Send message'}).click();
-  await page.getByRole('button', {name:'Open source Tidal locking'}).first().click();
+  await page.getByRole('button', {name:'Ask',exact:true}).click();
+  const tutor = page.getByRole('complementary',{name:'Passage tutor'});
+  await expect(tutor.getByLabel('Your question')).toBeFocused();
+  await expect(page.locator('.reader-viewport').getByText('The Moon rotates once per orbit, keeping approximately the same hemisphere turned toward Earth.',{exact:true})).toBeVisible();
+  await tutor.getByLabel('Your question').fill('What does once per orbit mean?');
+  await tutor.getByRole('button', {name:'Send question'}).click();
+  await tutor.getByRole('button', {name:'Open source Tidal locking'}).first().click();
   await expect(page.getByRole('heading',{name:'Tidal locking',exact:true})).toBeVisible();
   await expect(page.getByLabel('Selected passage actions')).toContainText('same hemisphere');
-  await page.getByRole('button',{name:'Go back'}).click();
-  await expect(page.getByLabel('Conversation')).toContainText('What does once per orbit mean?');
+  await expect(tutor.getByLabel('Reading conversation')).toContainText('What does once per orbit mean?');
+  await tutor.getByRole('button',{name:'Save explanation',exact:true}).click();
+  await expect(tutor.getByRole('button',{name:'Saved',exact:true})).toBeDisabled();
+
 });
 
 test('connect a paper note to an exact project-file passage and practice without a model', async ({page}) => {
@@ -42,6 +45,7 @@ test('connect a paper note to an exact project-file passage and practice without
   await page.getByRole('button', {name:'Text',exact:true}).click();
   await page.locator('[data-passage-text]').first().click();
   await page.getByRole('button', {name:'Try it myself'}).click();
+  await page.getByRole('button',{name:'Write my own question'}).click();
   await page.getByLabel('Your explanation (optional)').fill('Tycho stays visible while the shadows change.');
   await page.getByLabel('Question to revisit').fill('What stayed in view across the sketches?');
   await page.getByRole('button', {name:'Save note',exact:true}).click();

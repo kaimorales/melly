@@ -1,0 +1,38 @@
+.reader-columns {display:flex; flex:1; min-width:0; min-height:0;}
+.reader-reading-pane {position:relative; display:flex; flex:1; min-width:0; min-height:0;}
+.reader-document {display:flex; flex-direction:column; flex:1; min-width:0; min-height:0;}
+.reader-document[data-covered] {visibility:hidden;}
+.reader-cover {position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); font-size:13px;}
+.reader-tutor {display:flex; flex-direction:column; width:clamp(280px,34%,420px); min-width:0; border-left:1px solid var(--rule); overflow:auto; overscroll-behavior:contain; background:var(--canvas);}
+.tutor-heading {display:flex; justify-content:space-between; gap:10px; align-items:start; padding:16px 15px 10px; border-bottom:1px solid var(--rule);}
+.tutor-heading h2 {margin:0 0 4px; font-size:15px; font-weight:550;}
+.reader-tutor small {display:block; color:var(--secondary); font-size:12px; line-height:1.45; overflow-wrap:anywhere;}
+.reader-discussion {display:flex; flex:1; min-height:0; flex-direction:column;}
+.tutor-transcript {flex:1; min-height:60px; overflow:auto; overscroll-behavior:contain; padding:0 15px;}
+.tutor-turn {margin:16px 0; font-size:14px; line-height:1.5; overflow-wrap:anywhere;}
+.tutor-turn>p,.reader-practice blockquote {white-space:pre-wrap;}
+.tutor-turn p,.reader-practice p {margin:6px 0 12px;}
+.tutor-compose {display:grid; gap:8px; border-top:1px solid var(--rule); padding:12px 15px; overflow:auto; max-height:60%;}
+.tutor-compose .study-field,.reader-practice .study-field {margin:4px 0;}
+.tutor-prompts,.tutor-save {display:flex; flex-wrap:wrap; gap:6px 10px;}
+.tutor-compose textarea,.reader-practice textarea {width:100%; min-width:0;}
+.reader-practice {padding:14px 16px; overflow:auto; font-size:14px; line-height:1.5; overflow-wrap:anywhere;}
+.reader-practice details {padding:6px 0;}
+.reader-practice summary {cursor:pointer;}
+.reader-practice blockquote {margin:6px 0 15px; padding-inline-start:9px; border-inline-start:2px solid var(--rule);}
+.reader-practice .study-actions {flex-wrap:wrap; margin:10px 0;}
+.reader-practice .tutor-question {font-size:16px; line-height:1.46;}
+@container(max-width:690px) {
+  .reader-columns {flex-direction:column;}
+  .reader-tutor {width:100%; max-height:68%; border-left:0; border-top:1px solid var(--rule);}
+  .reader-tutor:has(.reader-discussion) {height:60%;}
+  .reader-document .reader-selection {padding:5px 10px;}
+  .reader-columns:has(.reader-tutor) .reader-excerpt {display:none;}
+  .reader-columns:has(.reader-tutor) .reader-action-row .button {min-height:27px; padding:3px 7px;}
+}
+
+.tutor-figures {padding:8px 15px; max-height:35%; overflow:auto; border-bottom:1px solid var(--rule); font-size:13px;}
+.tutor-figures summary {cursor:pointer;}
+.tutor-figures .archived-figure {margin:8px 0;}
+.tutor-history {display:flex; align-items:center; gap:6px; font-size:12px; color:var(--secondary);}
+.tutor-concept input {font:inherit; background:var(--panel); color:var(--ink); border:1px solid var(--rule); padding:6px 8px; border-radius:6px;}

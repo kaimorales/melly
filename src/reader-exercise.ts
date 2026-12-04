@@ -37,11 +37,18 @@ function dotProduct(a: number, b: number): ReaderExercise {
   };
 }
 
+export function recognizedConcept(source: StudySource): 'Dot product' | 'Weighted sum' | null {
+  if (/\bdot[ -]product\b/i.test(source.quote)) return 'Dot product';
+  if (/\bweighted (?:sum|average)\b/i.test(source.quote) ||
+      (/\battention\b/i.test(source.title + ' ' + source.quote) && /\bweights?\b/i.test(source.quote) && /\bvalues?\b/i.test(source.quote))) return 'Weighted sum';
+  return null;
+}
+
 export function exerciseFor(source: StudySource): ReaderExercise {
   const [a, b] = numbers();
-  if (/\bdot[ -]product\b/i.test(source.quote)) return dotProduct(a, b);
-  if (/\bweighted (?:sum|average)\b/i.test(source.quote) ||
-      (/\battention\b/i.test(source.title + ' ' + source.quote) && /\bweights?\b/i.test(source.quote) && /\bvalues?\b/i.test(source.quote))) return weightedSum(a, b);
+  const conceptHint = recognizedConcept(source);
+  if (conceptHint === 'Dot product') return dotProduct(a, b);
+  if (conceptHint === 'Weighted sum') return weightedSum(a, b);
   const section = source.kind === 'wiki' ? source.locator.replace(/^#/, '').replaceAll('_', ' ') : '';
   const concept = section && !/^(?:lead|intro|introduction|overview)$/i.test(section) ? section : source.title;
   return {

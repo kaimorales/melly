@@ -119,8 +119,11 @@ test('returning from a draft excerpt focuses its original button and leaves the 
   await page.getByRole('combobox',{name:'Library project'}).selectOption({label:'Astronomy'});
   await page.getByRole('button',{name:/field-notes.md/}).first().click();
   await page.getByRole('button',{name:/Select passage in/}).first().click();
-  await page.getByRole('button',{name:'Ask in chat'}).click();
+  await page.getByRole('button',{name:'Ask',exact:true}).click();
+  await page.getByLabel('Your question').fill('An unfinished reading question.');
+  await page.getByRole('button',{name:'Open full chat'}).click();
   const composer = page.getByRole('textbox',{name:'Message'});
+  await expect(composer).toHaveValue('An unfinished reading question.');
   await composer.fill('How does this relate to my paper?');
   const chip = page.getByRole('button',{name:'Open selected passage in field-notes.md'});
   await chip.focus(); await chip.press('Enter');
