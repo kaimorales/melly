@@ -677,6 +677,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             wiki::wiki_packs,
             wiki::wiki_catalog,
+            wiki::wiki_catalog_languages,
             wiki::wiki_download,
             wiki::wiki_cancel,
             wiki::wiki_import,

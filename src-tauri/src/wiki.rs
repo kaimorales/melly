@@ -162,7 +162,7 @@ pub async fn wiki_catalog(
 ) -> Reply<CatalogPage> {
     let page = archives::search_catalog_page(
         &query,
-        language.as_deref().unwrap_or("eng"),
+        language.as_deref().unwrap_or_default(),
         start.unwrap_or_default(),
     )
     .await
@@ -175,6 +175,12 @@ pub async fn wiki_catalog(
         cache.insert(entry.id.clone(), entry.clone());
     }
     Ok(page)
+}
+#[tauri::command]
+pub async fn wiki_catalog_languages() -> Reply<Vec<String>> {
+    archives::catalog_languages()
+        .await
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 pub async fn wiki_download(

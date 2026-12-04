@@ -7,7 +7,10 @@ mod partial;
 pub use download::download;
 
 mod catalog;
-pub use catalog::{CatalogEntry, CatalogPage, catalog_entry, search_catalog, search_catalog_page};
+pub use catalog::{
+    CatalogEntry, CatalogPage, catalog_entry, catalog_languages, search_catalog,
+    search_catalog_page,
+};
 
 mod library;
 pub use library::WikiLibrary;

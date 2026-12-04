@@ -4,13 +4,14 @@ use futures_util::StreamExt;
 use reqwest::Client;
 use roxmltree::{Document, Node};
 use serde::Serialize;
-use std::{sync::OnceLock, time::Duration};
+use std::{collections::BTreeSet, sync::OnceLock, time::Duration};
 use url::Url;
 use uuid::Uuid;
 
 #[derive(Debug, Serialize)]
 pub struct CatalogPage {
     pub entries: Vec<CatalogEntry>,
+    pub total: u32,
     pub next: Option<u32>,
 }
 
@@ -53,9 +54,9 @@ fn field<'a>(node: Node<'a, '_>, name: &str) -> &'a str {
 fn catalog(doc: &Document<'_>) -> Vec<CatalogEntry> {
     let mut out = Vec::new();
     for node in doc
-        .descendants()
+        .root_element()
+        .children()
         .filter(|n| n.is_element() && n.tag_name().name() == "entry")
-        .take(100)
     {
         let Some(link) = node.children().find(|n| {
             n.is_element()
@@ -165,20 +166,25 @@ pub async fn catalog_entry(id: &str) -> Result<CatalogEntry> {
 }
 
 const PAGE_SIZE: u32 = 40;
+const LANGUAGE_PAGE_SIZE: u32 = 1500;
 
-fn catalog_page(xml: &str, start: u32) -> Result<CatalogPage> {
+fn catalog_page(xml: &str, start: u32, page_size: u32) -> Result<CatalogPage> {
     let doc = Document::parse(xml)?;
     let root = doc.root_element();
     let total: u32 = field(root, "totalResults").parse()?;
     let at: u32 = field(root, "startIndex").parse()?;
     let count: u32 = field(root, "itemsPerPage").parse()?;
-    ensure!(at == start && count <= PAGE_SIZE, "Unexpected catalog page");
+    ensure!(
+        at == start && count <= page_size && (count > 0 || at >= total),
+        "Unexpected catalog page"
+    );
     // Count source entries even if Melly skipped an unsupported archive on this page.
     let next = at
         .checked_add(count)
         .filter(|end| count > 0 && *end < total);
     Ok(CatalogPage {
         entries: catalog(&doc),
+        total,
         next,
     })
 }
@@ -186,16 +192,28 @@ fn catalog_page(xml: &str, start: u32) -> Result<CatalogPage> {
 pub async fn search_catalog_page(query: &str, language: &str, start: u32) -> Result<CatalogPage> {
     ensure!(query.len() <= 256, "Catalog search is too long");
     ensure!(
-        language.is_empty()
-            || (language.len() == 3 && language.bytes().all(|c| c.is_ascii_lowercase())),
+        language.is_empty() || language_code(language),
         "Invalid catalog language"
     );
+    fetch_page(query, language, start, PAGE_SIZE).await
+}
+
+fn language_code(code: &str) -> bool {
+    code.len() == 3 && code.bytes().all(|c| c.is_ascii_lowercase())
+}
+
+async fn fetch_page(
+    query: &str,
+    language: &str,
+    start: u32,
+    page_size: u32,
+) -> Result<CatalogPage> {
     let mut url = Url::parse("https://opds.library.kiwix.org/catalog/v2/entries")?;
     {
         let mut params = url.query_pairs_mut();
         params
             .append_pair("category", "wikipedia")
-            .append_pair("count", &PAGE_SIZE.to_string())
+            .append_pair("count", &page_size.to_string())
             .append_pair("start", &start.to_string());
         if !language.is_empty() {
             params.append_pair("lang", language);
@@ -204,12 +222,44 @@ pub async fn search_catalog_page(query: &str, language: &str, start: u32) -> Res
             params.append_pair("q", query.trim());
         }
     }
-    catalog_page(&metadata_xml(url).await?, start)
+    catalog_page(&metadata_xml(url).await?, start, page_size)
+}
+
+fn collect_languages(languages: &mut BTreeSet<String>, entries: &[CatalogEntry]) {
+    for entry in entries {
+        languages.extend(
+            entry
+                .language
+                .split(',')
+                .map(str::trim)
+                .filter(|code| language_code(code))
+                .map(str::to_owned),
+        );
+    }
+}
+
+pub async fn catalog_languages() -> Result<Vec<String>> {
+    // The OPDS languages feed includes non-Wikipedia projects and ignores category filters.
+    // Fetch just archive metadata when the learner opens the language picker, once per session.
+    static LANGUAGES: tokio::sync::OnceCell<Vec<String>> = tokio::sync::OnceCell::const_new();
+    let codes = LANGUAGES
+        .get_or_try_init(|| async {
+            let mut languages = BTreeSet::new();
+            let mut start = 0;
+            loop {
+                let page = fetch_page("", "", start, LANGUAGE_PAGE_SIZE).await?;
+                collect_languages(&mut languages, &page.entries);
+                let Some(next) = page.next else { break };
+                start = next;
+            }
+            Ok::<Vec<String>, anyhow::Error>(languages.into_iter().collect())
+        })
+        .await?;
+    Ok(codes.clone())
 }
 
 pub async fn search_catalog(query: &str) -> Result<Vec<CatalogEntry>> {
-    let language = if query.trim().is_empty() { "eng" } else { "" };
-    Ok(search_catalog_page(query, language, 0).await?.entries)
+    Ok(search_catalog_page(query, "", 0).await?.entries)
 }
 pub(super) struct Manifest {
     pub bytes: u64,
@@ -271,20 +321,101 @@ mod tests {
           <tags>_pictures:no;_details:yes</tags><flavour>nopic</flavour>
           <link href="https://download.kiwix.org/zim/wikipedia/sky.zim.meta4" type="application/x-zim" length="1000"/></entry>
           <entry><title>Unsupported link</title></entry></feed>"#;
-        let page = catalog_page(xml, 2).unwrap();
+        let page = catalog_page(xml, 2, PAGE_SIZE).unwrap();
         assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.total, 6);
         let entry = &page.entries[0];
         assert_eq!(entry.collection, "sky");
         assert_eq!(entry.article_count, Some(73));
         assert_eq!(entry.pictures, Some(false));
         assert_eq!(page.next, Some(4));
-        assert!(catalog_page(xml, 0).is_err());
+        assert!(catalog_page(xml, 0, PAGE_SIZE).is_err());
         assert!(
-            catalog_page(&xml.replace(">6<", ">4<"), 2)
+            catalog_page(&xml.replace(">6<", ">4<"), 2, PAGE_SIZE)
                 .unwrap()
                 .next
                 .is_none()
         );
+    }
+    #[test]
+    fn language_picker_uses_all_downloadable_editions_and_splits_bilingual_records() {
+        let entries = (0..101).map(|i| {
+            let language = if i == 100 { "egl,rgn" } else { "eng" };
+            format!(r#"<entry><id>urn:uuid:{}</id><language>{language}</language><link type="application/x-zim" href="https://download.kiwix.org/zim/wikipedia/book.zim.meta4"/></entry>"#, Uuid::from_u128(i))
+        }).collect::<String>();
+        let xml = format!(
+            "<feed><totalResults>101</totalResults><startIndex>0</startIndex><itemsPerPage>101</itemsPerPage>{entries}</feed>"
+        );
+        let page = catalog_page(&xml, 0, LANGUAGE_PAGE_SIZE).unwrap();
+        let mut languages = BTreeSet::new();
+        collect_languages(&mut languages, &page.entries);
+        assert_eq!(page.entries.len(), 101);
+        assert_eq!(page.next, None);
+        assert_eq!(
+            languages.into_iter().collect::<Vec<_>>(),
+            ["egl", "eng", "rgn"]
+        );
+        assert!(catalog_page(&xml, 0, PAGE_SIZE).is_err());
+    }
+    #[tokio::test]
+    #[ignore = "reads the public Kiwix catalog and one Metalink manifest"]
+    async fn live_wikipedia_catalog_pages_cover_every_edition_and_language() -> Result<()> {
+        let mut editions = BTreeSet::new();
+        let mut languages = BTreeSet::new();
+        let mut english = None;
+        let mut bilingual = None;
+        let mut start = 0;
+        let total = loop {
+            let page = search_catalog_page("", "", start).await?;
+            collect_languages(&mut languages, &page.entries);
+            for entry in page.entries {
+                assert!(
+                    editions.insert(entry.id.clone()),
+                    "Repeated edition during pagination"
+                );
+                if entry.language.contains(',') {
+                    bilingual = Some(entry.clone());
+                }
+                if entry.collection == "wikipedia_en_all" && entry.edition == "maxi" {
+                    english = Some(entry);
+                }
+            }
+            match page.next {
+                Some(next) => start = next,
+                None => break page.total,
+            }
+        };
+        assert_eq!(editions.len(), total as usize);
+        assert_eq!(
+            catalog_languages().await?,
+            languages.iter().cloned().collect::<Vec<_>>()
+        );
+        if let Some(entry) = bilingual {
+            for language in entry.language.split(',') {
+                let mut start = 0;
+                loop {
+                    let page = search_catalog_page("", language, start).await?;
+                    if page.entries.iter().any(|item| item.id == entry.id) {
+                        break;
+                    }
+                    start = page
+                        .next
+                        .context("Bilingual edition missing from its language")?;
+                }
+            }
+        }
+        let entry = english.context("Missing full English Wikipedia")?;
+        let exact = catalog_entry(&entry.id).await?;
+        let manifest = metalink(&metadata_xml(exact.manifest).await?)?;
+        assert!(manifest.bytes > u64::from(u32::MAX));
+        // OPDS reports sizes to the nearest KiB boundary. The transfer uses the exact manifest size.
+        assert!(manifest.bytes.abs_diff(entry.bytes) < 1024);
+        println!(
+            "{total} Wikipedia editions in {} languages; full English with pictures: {} bytes",
+            languages.len(),
+            manifest.bytes
+        );
+        Ok(())
     }
     #[test]
     fn ignores_non_kiwix_catalog_destinations() {
