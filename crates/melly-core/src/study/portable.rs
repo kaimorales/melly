@@ -1,7 +1,7 @@
 //! Preserve authored learning material independently of the current archive or Finder folder.
 use super::{
     notes::{origin, source, validate_snapshot},
-    practice::read_review,
+    practice::{read_draft, read_review},
     *,
 };
 use crate::{projects::valid_id, storage::Store};
@@ -83,6 +83,13 @@ pub(crate) fn validate(
         );
         for r in &n.attempts {
             valid_id(&r.id)?;
+            if let Some(c) = &r.context {
+                c.validate()?;
+                ensure!(
+                    c.id == r.id && c.first_answer.is_some(),
+                    "Invalid first answer in review"
+                );
+            }
             ensure!(ids.insert(&r.id), "Duplicate review identifier");
             bounded(&r.question, 2048, "Review question")?;
             bounded(&r.answer, 16384, "Answer")?;
@@ -99,6 +106,10 @@ pub(crate) fn validate(
         }
         if let Some(d) = &n.draft {
             bounded(&d.answer, 16384, "Answer draft")?;
+            if let Some(c) = &d.context {
+                c.validate()?;
+                ensure!(ids.insert(&c.id), "Duplicate draft identifier");
+            }
             ensure!(!n.question.is_empty(), "Draft has no question");
         }
         bytes += serde_json::to_vec(n)?.len();
@@ -145,14 +156,14 @@ impl Store {
             note.memory = schedule::Memory::read(&self.conn, &note.id)?;
             note.links=self.conn.prepare("SELECT kind,source_id,locator,title,quote FROM study_links WHERE note_id=?1 ORDER BY rowid")?
                 .query_map([&note.id],|r|source(r,0))?.collect::<rusqlite::Result<_>>()?;
-            note.draft=self.conn.query_row("SELECT answer,used_hint FROM study_attempt_drafts WHERE note_id=?1 AND question=?2",
-              [&note.id,&note.question],|r|Ok(AttemptDraft{answer:r.get(0)?,used_hint:r.get(1)?})).optional()?;
+            note.draft=self.conn.query_row("SELECT answer,used_hint,context FROM study_attempt_drafts WHERE note_id=?1 AND question=?2",
+              [&note.id,&note.question],read_draft).optional()?;
             bytes += serde_json::to_vec(&note)?.len();
             ensure!(
                 bytes <= remaining,
                 "Export a smaller project: study data exceeds the backup limit"
             );
-            let mut history=self.conn.prepare("SELECT id,question,answer,rating,used_hint,reviewed_at,next_due_at FROM study_attempts WHERE note_id=?1 ORDER BY reviewed_at,rowid")?;
+            let mut history=self.conn.prepare("SELECT id,question,answer,rating,used_hint,reviewed_at,next_due_at,context FROM study_attempts WHERE note_id=?1 ORDER BY reviewed_at,rowid")?;
             for r in history.query_map([&note.id], read_review)? {
                 let attempt = r?;
                 count += 1;
@@ -175,6 +186,7 @@ pub(crate) fn restore_study(
     map: &HashMap<String, String>,
     files: &HashMap<&str, &str>,
     missing: &mut HashMap<(String, String), String>,
+    attempts: &HashMap<String, String>,
 ) -> Result<()> {
     for n in notes {
         let p = &map[&n.project_id];
@@ -204,13 +216,40 @@ pub(crate) fn restore_study(
                 params![id,s.kind.as_str(),file_identity(s),s.locator,s.title,s.quote])?;
         }
         for r in &n.attempts {
-            tx.execute("INSERT INTO study_attempts(id,note_id,question,answer,rating,used_hint,reviewed_at,next_due_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-                params![uuid::Uuid::new_v4().to_string(),id,r.question,r.answer,r.rating.key(),r.used_hint,r.reviewed_at,r.next_due_at])?;
+            let attempt_id = attempts[&r.id].clone();
+            let ctx = r
+                .context
+                .clone()
+                .map(|mut c| {
+                    c.id = attempt_id.clone();
+                    serde_json::to_string(&c)
+                })
+                .transpose()?;
+            tx.execute("INSERT INTO study_attempts(id,note_id,question,answer,rating,used_hint,reviewed_at,next_due_at,context) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![attempt_id,id,r.question,r.answer,r.rating.key(),r.used_hint,r.reviewed_at,r.next_due_at,ctx])?;
         }
         if let Some(d) = &n.draft {
-            tx.execute("INSERT INTO study_attempt_drafts(note_id,question,answer,used_hint) VALUES(?1,?2,?3,?4)",
-                params![id,n.question,d.answer,d.used_hint])?;
+            let ctx = d
+                .context
+                .clone()
+                .map(|mut c| {
+                    c.id = attempts[&c.id].clone();
+                    serde_json::to_string(&c)
+                })
+                .transpose()?;
+            tx.execute("INSERT INTO study_attempt_drafts(note_id,question,answer,used_hint,context) VALUES(?1,?2,?3,?4,?5)",
+                params![id,n.question,d.answer,d.used_hint,ctx])?;
         }
     }
     Ok(())
+}
+
+impl BackupNote {
+    pub(crate) fn attempt_ids(&self) -> impl Iterator<Item = &str> {
+        self.attempts.iter().map(|r| r.id.as_str()).chain(
+            self.draft
+                .iter()
+                .filter_map(|d| d.context.as_ref().map(|c| c.id.as_str())),
+        )
+    }
 }

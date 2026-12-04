@@ -149,3 +149,75 @@ fn proposals_corrections_goals_and_original_sources_roundtrip() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn freezing_a_review_keeps_the_first_answer_and_exact_variant_through_restore() -> Result<()> {
+    use crate::study::{AttemptDraft, Rating, RecallContext, ReviewInput};
+    let db = Store::memory()?;
+    let project = db.create_folder("Recall")?.id;
+    let note = NoteInput {
+        id: uuid::Uuid::new_v4().to_string(),
+        expected_version: None,
+        body: "One approach".into(),
+        source: Some(wiki()),
+        question: "First numerical example".into(),
+    };
+    db.study_save_note(&project, &note)?;
+    let a = assessment("fresh numbers");
+    let context = RecallContext {
+        id: a.id.clone(),
+        question: a.question.clone(),
+        first_answer: Some(a.first_answer.clone()),
+        used_hint: false,
+    };
+    let mut draft = AttemptDraft {
+        context: Some(context.clone()),
+        answer: a.first_answer.clone(),
+        used_hint: false,
+    };
+    let mut mismatch = a.clone();
+    mismatch.first_answer = "A different first answer".into();
+    assert!(
+        db.study_checkpoint(&project, &note.id, 1, &draft, Some(&mismatch))
+            .is_err()
+    );
+    assert!(db.study_attempt_draft(&project, &note.id)?.is_none());
+    db.study_checkpoint(&project, &note.id, 1, &draft, Some(&a))?;
+    let mut changed = context.clone();
+    changed.first_answer = Some("Overwritten".into());
+    draft.context = Some(changed);
+    assert!(db.study_save_draft(&project, &note.id, 1, &draft).is_err());
+    let target = Store::memory()?;
+    target.restore_backup(db.backup(Some(&project), |_| unreachable!())?)?;
+    let p = target.folders()?[0].id.clone();
+    let n = target.study_notes(&p, "", None)?.items.remove(0);
+    let restored = target
+        .study_attempt_draft(&p, &n.id)?
+        .unwrap()
+        .context
+        .unwrap();
+    let evidence = target.knowledge_detail(&p, &a.concept)?.evidence.remove(0);
+    assert_eq!(restored.id, evidence.input.id);
+    assert_ne!(restored.id, a.id);
+    let grade = ReviewInput {
+        id: restored.id,
+        answer: "After comparing, I can show both contributions.".into(),
+        rating: Rating::Good,
+        expected_version: n.version,
+        used_hint: false,
+    };
+    target.study_review(&p, &n.id, &grade)?;
+    let history = target.study_history(&p, &n.id)?.remove(0);
+    assert_eq!(
+        history.context.unwrap().first_answer.as_ref(),
+        Some(&a.first_answer)
+    );
+    assert_eq!(history.answer, grade.answer);
+    assert_eq!(
+        target.knowledge_detail(&p, &a.concept)?.evidence[0]
+            .revision
+            .as_ref(),
+        Some(&grade.answer)
+    );
+    Ok(())
+}

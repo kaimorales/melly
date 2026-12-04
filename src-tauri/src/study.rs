@@ -132,9 +132,10 @@ pub async fn study_save_draft(
     note_id: String,
     version: i64,
     draft: AttemptDraft,
+    evidence: Option<knowledge::Assessment>,
 ) -> Reply<()> {
     query(s, move |db| {
-        db.study_save_draft(&project_id, &note_id, version, &draft)
+        db.study_checkpoint(&project_id, &note_id, version, &draft, evidence.as_ref())
     })
     .await
 }

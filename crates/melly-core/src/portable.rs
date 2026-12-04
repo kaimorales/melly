@@ -159,6 +159,10 @@ impl Backup {
             );
             ensure!(
                 message.sources.iter().all(|s| s.snippet.len() <= 16_384
+                    && s.figures.len() <= 3
+                    && s.figures
+                        .iter()
+                        .all(|f| (1..=12).contains(&f.number) && f.caption.len() <= 720)
                     && s.title.len() <= 2_056
                     && s.id.len() <= 300
                     && s.url.as_ref().is_none_or(|u| u.len() <= 4096)
@@ -408,6 +412,15 @@ impl Store {
                 "Conflicting backup identities"
             );
         }
+        let mut attempts = HashMap::new();
+        for id in backup.study.iter().flat_map(|n| n.attempt_ids()) {
+            ensure!(
+                attempts
+                    .insert(id.to_owned(), uuid::Uuid::new_v4().to_string())
+                    .is_none(),
+                "Conflicting recall identities"
+            );
+        }
         let mut created = Vec::new();
         let result = (|| {
             for folder in &backup.folders {
@@ -507,6 +520,7 @@ impl Store {
                 &map,
                 &file_owners,
                 &mut missing,
+                &attempts,
             )?;
             crate::study::knowledge::portable::restore(
                 &tx,
@@ -514,6 +528,7 @@ impl Store {
                 &map,
                 &file_owners,
                 &mut missing,
+                &attempts,
             )?;
             let note_owners: HashMap<_, _> = backup
                 .study
@@ -534,6 +549,18 @@ impl Store {
                         .get(message.chat_id.as_str())
                         .copied()
                         .flatten();
+                    if source.kind == "concept" {
+                        let citation = crate::study::knowledge::references::citation_id;
+                        let dest = project
+                            .filter(|p| old == citation(p, &source.title))
+                            .and_then(|p| map.get(p));
+                        if let Some(id) = dest {
+                            source.id = citation(id, &source.title);
+                        } else {
+                            source.kind = "unavailable".into();
+                            source.id = format!("unavailable:{}", uuid::Uuid::new_v4());
+                        }
+                    }
                     if source.kind == "study" {
                         if let Some(mapped) = map.get(&source.id).filter(|_| {
                             note_owners

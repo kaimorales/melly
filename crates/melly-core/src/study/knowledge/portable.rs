@@ -42,6 +42,10 @@ pub(crate) fn validate(
     notes: &[BackupNote],
 ) -> Result<usize> {
     let owners: HashMap<_, _> = notes.iter().map(|n| (&n.id, &n.project_id)).collect();
+    let practice: HashMap<_, _> = notes
+        .iter()
+        .flat_map(|n| n.attempt_ids().map(move |id| (id, n.project_id.as_str())))
+        .collect();
     let mut total = 0;
     let mut count = 0;
     let mut ids = HashSet::new();
@@ -88,6 +92,12 @@ pub(crate) fn validate(
         }
         for a in &g.attempts {
             a.input.validate()?;
+            ensure!(
+                practice
+                    .get(a.input.id.as_str())
+                    .is_none_or(|owner| *owner == g.project),
+                "Learning attempt belongs to another project"
+            );
             source(&a.input.source)?;
             ensure!(
                 has(&a.input.concept) && ids.insert(&a.input.id) && (0..=LAST_DATE).contains(&a.at),
@@ -229,6 +239,7 @@ pub(crate) fn restore(
     map: &HashMap<String, String>,
     files: &HashMap<&str, &str>,
     missing: &mut HashMap<(String, String), String>,
+    attempts: &HashMap<String, String>,
 ) -> Result<()> {
     for g in graphs {
         let p = &map[&g.project];
@@ -267,7 +278,10 @@ pub(crate) fn restore(
         let mut assessed = HashSet::new();
         for a in &g.attempts {
             let mut input = a.input.clone();
-            input.id = uuid::Uuid::new_v4().to_string();
+            input.id = attempts
+                .get(&input.id)
+                .cloned()
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
             input.source = remap(&input.source);
             db.execute(
                 "INSERT INTO concept_attempts VALUES(?1,?2,?3,?4,?5)",

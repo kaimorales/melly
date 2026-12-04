@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 mod map;
+pub(crate) mod references;
 pub(crate) mod portable;
 #[cfg(test)]
 mod tests;
@@ -237,9 +238,21 @@ impl Store {
     }
     fn record_at(&self, project: &str, input: &Assessment, at: i64) -> Result<()> {
         self.ensure_active_project(project)?;
+        check_source(self, project, &input.source)?;
+        let tx = self.conn.unchecked_transaction()?;
+        Self::record_assessment(&tx, project, input, at)?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub(super) fn record_assessment(
+        tx: &Connection,
+        project: &str,
+        input: &Assessment,
+        at: i64,
+    ) -> Result<()> {
         input.validate()?;
         let serialized = serde_json::to_string(input)?;
-        let tx = self.conn.unchecked_transaction()?;
+
         let stored: Option<(String, String)> = tx
             .query_row(
                 "SELECT project,input FROM concept_attempts WHERE id=?1",
@@ -254,16 +267,16 @@ impl Store {
             );
             return Ok(());
         }
-        check_source(self, project, &input.source)?;
-        map::offer_neighbors(&tx, project, &input.concept)?;
-        ensure_concept(&tx, project, &input.concept, true)?;
-        attach(&tx, project, &input.concept, &input.source)?;
+
+        map::offer_neighbors(tx, project, &input.concept)?;
+        ensure_concept(tx, project, &input.concept, true)?;
+        attach(tx, project, &input.concept, &input.source)?;
         tx.execute(
             "INSERT INTO concept_attempts(id,project,name,at,input) VALUES(?1,?2,?3,?4,?5)",
             params![input.id, project, input.concept, at, serialized],
         )?;
-        map::recompute(&tx, project, &input.concept)?;
-        tx.commit()?;
+        map::recompute(tx, project, &input.concept)?;
+
         Ok(())
     }
     pub fn knowledge_update(

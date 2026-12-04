@@ -74,7 +74,10 @@ export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice,
         </article>) : <p className="study-muted">No matching passages in this project.</p>}
       </section>
       {history.length > 0 && <details className="study-block"><summary>Practice history ({history.length})</summary>
-        {history.map(r => <article className="study-attempt" key={r.id}><small>{new Date(r.reviewedAt).toLocaleDateString()} · {r.rating}{r.usedHint ? ' · used a hint' : ''}</small><p>{r.answer}</p></article>)}</details>}
+        {history.map(r => <article className="study-attempt" key={r.id}><small>{new Date(r.reviewedAt).toLocaleDateString()} · self-rated {r.rating}{r.usedHint ? ' · used a hint' : ''}</small>
+          {r.context?.firstAnswer ? <><p>{r.context.question}</p><strong>First answer</strong><p>{r.context.firstAnswer}</p>
+            {r.answer !== r.context.firstAnswer && <><strong>After comparison</strong><p>{r.answer}</p></>}</> : <p>{r.answer}</p>}
+        </article>)}</details>}
       {deleting ? <div className="study-block" role="group" aria-label="Confirm delete">
         <p>Delete this note, its connections, and its practice history?</p><div className="study-inline">
           <button className="button" disabled={busy} onClick={() => setDeleting(false)}>Keep note</button>

@@ -160,6 +160,7 @@ fn recall_uses_self_rating_and_retries_do_not_advance_schedule_twice() {
     db.study_save_note(&p, &n).unwrap();
     assert_eq!(db.study_due(&p).unwrap()[0].id, n.id);
     let draft = AttemptDraft {
+        context: None,
         answer: "One spin per orbit".into(),
         used_hint: true,
     };
@@ -300,6 +301,7 @@ fn backup_restores_original_passages_reviews_and_drafts_under_fresh_scoped_ids()
         &n.id,
         reviewed.summary.version,
         &AttemptDraft {
+            context: None,
             answer: "I wonder whether phases affect this.".into(),
             used_hint: true,
         },
@@ -483,6 +485,7 @@ fn migrating_passage_only_profiles_preserves_questions_links_history_and_fts() -
         &n.id,
         2,
         &AttemptDraft {
+            context: None,
             answer: "My next attempt".into(),
             used_hint: false,
         },

@@ -1,7 +1,7 @@
 import { readerPreview, readerPreviewFiles, readerPreviewPassages } from './reader-preview';
 import { previewWiki } from './wiki-preview';
 import { clearKnowledgePreview, knowledgePreview } from './knowledge-preview';
-import { clearStudyPreview, studyPreview } from './study-preview';
+import { clearStudyPreview, previewRecall as studyPreview } from './recall-preview';
 import type { LearningScope, LearningTarget } from './learning-source';
 import type { Backend, Bootstrap, Chat, Connection, Folder, Message, ProviderView, SendInput, Settings, Source, StreamUpdate } from './types';
 

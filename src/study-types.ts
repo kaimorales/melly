@@ -32,7 +32,8 @@ export interface NoteInput {
 export interface NoteCursor { updatedAt: number; id: string }
 export interface NotePage { items: NoteSummary[]; next: NoteCursor | null }
 export type Rating = 'again' | 'hard' | 'good' | 'easy';
-export interface AttemptDraft { answer: string; usedHint: boolean }
+export interface RecallContext { id: string; question: string; firstAnswer: string | null; usedHint: boolean }
+export interface AttemptDraft { answer: string; usedHint: boolean; context?: RecallContext | null }
 export interface ReviewInput extends AttemptDraft { id: string; expectedVersion: number; rating: Rating }
 export interface Review extends AttemptDraft {
   id: string; question: string; rating: Rating; reviewedAt: number; nextDueAt: number;

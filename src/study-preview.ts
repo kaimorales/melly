@@ -107,8 +107,9 @@ export function studyPreview<T = unknown>(command: string, args: Record<string,u
         if(n.history.some(r=>r.id===review.id))return detail(n);
         if(n.version!==review.expectedVersion)throw new Error('This question changed.');
         const interval={again:600000,hard:Math.max(day,n.interval*1.2),good:Math.max(2*day,n.interval*2),easy:Math.max(4*day,n.interval*3)}[review.rating];
+        const context=n.draft?.context;
         n.interval=Math.min(365*day,interval);n.dueAt=Date.now()+n.interval;n.version++;n.updatedAt=Date.now();n.draft=null;
-        n.history.unshift({...review,question:n.question,reviewedAt:n.updatedAt,nextDueAt:n.dueAt});return detail(n);
+        n.history.unshift({...review,context,question:n.question,reviewedAt:n.updatedAt,nextDueAt:n.dueAt});return detail(n);
       }
       case 'study_history':return structuredClone(get(args.noteId).history.slice(0,30));
       default:throw new Error('Unsupported study preview operation.');

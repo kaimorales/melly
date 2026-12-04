@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS study_attempts (
     rating TEXT NOT NULL CHECK (rating IN ('again','hard','good','easy')),
     used_hint INTEGER NOT NULL,
     reviewed_at INTEGER NOT NULL,
-    next_due_at INTEGER NOT NULL
+    next_due_at INTEGER NOT NULL,
+    context TEXT
 );
 CREATE INDEX IF NOT EXISTS study_attempts_note ON study_attempts(note_id, reviewed_at DESC);
 CREATE VIRTUAL TABLE IF NOT EXISTS study_notes_fts USING fts5(
@@ -64,7 +65,7 @@ CREATE TRIGGER IF NOT EXISTS study_notes_au AFTER UPDATE OF body,question ON stu
 END;
 CREATE TABLE IF NOT EXISTS study_attempt_drafts (
     note_id TEXT PRIMARY KEY REFERENCES study_notes(id) ON DELETE CASCADE,
-    question TEXT NOT NULL, answer TEXT NOT NULL, used_hint INTEGER NOT NULL
+    question TEXT NOT NULL, answer TEXT NOT NULL, used_hint INTEGER NOT NULL, context TEXT
 );
 
 CREATE TABLE IF NOT EXISTS study_memory (

@@ -100,6 +100,8 @@ pub struct Review {
     pub used_hint: bool,
     pub reviewed_at: i64,
     pub next_due_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<RecallContext>,
 }
 
 impl crate::storage::Store {
@@ -120,11 +122,20 @@ impl crate::storage::Store {
             tx.execute_batch(
                 "INSERT INTO study_notes SELECT * FROM old_study_notes;
                 INSERT INTO study_links SELECT * FROM old_study_links;
-                INSERT INTO study_attempts SELECT * FROM old_study_attempts;
-                INSERT INTO study_attempt_drafts SELECT * FROM old_study_drafts;
+                INSERT INTO study_attempts(id,note_id,question,answer,rating,used_hint,reviewed_at,next_due_at) SELECT id,note_id,question,answer,rating,used_hint,reviewed_at,next_due_at FROM old_study_attempts;
+                INSERT INTO study_attempt_drafts(note_id,question,answer,used_hint) SELECT note_id,question,answer,used_hint FROM old_study_drafts;
                 DROP TABLE old_study_notes; DROP TABLE old_study_links;
                 DROP TABLE old_study_attempts; DROP TABLE old_study_drafts;",
             )?;
+        }
+        for table in ["study_attempts", "study_attempt_drafts"] {
+            if !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name='context')",
+                [table],
+                |r| r.get::<_, bool>(0),
+            )? {
+                tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN context TEXT"))?;
+            }
         }
         tx.execute_batch(include_str!("study/knowledge/schema.sql"))?;
         tx.commit()?;
@@ -170,6 +181,29 @@ pub struct DueQuestion {
 pub struct AttemptDraft {
     pub answer: String,
     pub used_hint: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<RecallContext>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecallContext {
+    pub id: String,
+    pub question: String,
+    pub first_answer: Option<String>,
+    pub used_hint: bool,
+}
+impl RecallContext {
+    fn validate(&self) -> anyhow::Result<()> {
+        crate::projects::valid_id(&self.id)?;
+        bounded(&self.question, 2048, "Recall question")?;
+        anyhow::ensure!(!self.question.trim().is_empty(), "Recall question is blank");
+        if let Some(a) = &self.first_answer {
+            bounded(a, 16384, "First answer")?;
+            anyhow::ensure!(!a.trim().is_empty(), "First answer is blank");
+        }
+        Ok(())
+    }
 }
 
 pub(crate) mod portable;
