@@ -1,7 +1,7 @@
 //! Ordered source text retained from the native PDF/OCR importer.
 use crate::{projects::FilePassage, storage::Store};
 use anyhow::{Result, ensure};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 impl Store {
     pub fn reader_passages(&self, project_id: &str, file_id: &str) -> Result<Vec<FilePassage>> {
@@ -41,6 +41,17 @@ impl Store {
             kind TEXT NOT NULL,source_id TEXT NOT NULL,page INTEGER NOT NULL,locator TEXT NOT NULL,viewed INTEGER NOT NULL,
             PRIMARY KEY(scope,kind,source_id),CHECK(scope=coalesce(project_id,'')),CHECK(project_id IS NOT NULL OR kind='wiki')
         );")?;
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS reader_chats(
+            scope TEXT NOT NULL, kind TEXT NOT NULL, source_id TEXT NOT NULL,
+            chat_id TEXT NOT NULL UNIQUE REFERENCES chats(id) ON DELETE CASCADE,
+            PRIMARY KEY(scope,kind,source_id)
+        );
+        CREATE TRIGGER IF NOT EXISTS reader_chat_moved AFTER UPDATE OF folder_id ON chats
+        WHEN OLD.folder_id IS NOT NEW.folder_id BEGIN
+            DELETE FROM reader_chats WHERE chat_id=NEW.id;
+        END;",
+        )?;
         if old {
             tx.execute_batch("INSERT INTO reader_positions SELECT project_id,project_id,kind,source_id,page,locator,viewed
                 FROM legacy_reader_positions; DROP TABLE legacy_reader_positions;")?;
@@ -68,13 +79,43 @@ impl Store {
         }
         Ok(())
     }
+    /// Reading discussions resume for the same source, inside the same project only.
+    pub fn reader_chat(
+        &self,
+        project: &str,
+        kind: &str,
+        source: &str,
+        title: &str,
+    ) -> Result<crate::models::Chat> {
+        self.validate_reader_source(project, kind, source)?;
+        let tx = self.conn.unchecked_transaction()?;
+        let id: Option<String> = tx
+            .query_row(
+                "SELECT chat_id FROM reader_chats WHERE scope=?1 AND kind=?2 AND source_id=?3",
+                params![project, kind, source],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(id) = id {
+            return self.chat(&id);
+        }
+        let folder = (!project.is_empty()).then_some(project);
+        let chat = self.create_chat(folder)?;
+        let title = title.trim().chars().take(84).collect::<String>();
+        self.rename_chat(&chat.id, &format!("Reading · {title}"))?;
+        tx.execute(
+            "INSERT INTO reader_chats(scope,kind,source_id,chat_id) VALUES(?1,?2,?3,?4)",
+            params![project, kind, source, chat.id],
+        )?;
+        tx.commit()?;
+        self.chat(&chat.id)
+    }
     pub fn reader_position(
         &self,
         project: &str,
         kind: &str,
         source: &str,
     ) -> Result<Option<(u32, String)>> {
-        use rusqlite::OptionalExtension;
         self.validate_reader_source(project, kind, source)?;
         Ok(self.conn.query_row("SELECT page,locator FROM reader_positions WHERE scope=?1 AND kind=?2 AND source_id=?3",
           params![project,kind,source], |r|Ok((r.get(0)?,r.get(1)?))).optional()?)
@@ -97,6 +138,28 @@ impl Store {
             ON CONFLICT(scope,kind,source_id) DO UPDATE SET page=excluded.page,locator=excluded.locator,viewed=excluded.viewed",params![project,kind,source,page,locator])?;
         tx.execute("DELETE FROM reader_positions WHERE rowid IN (SELECT rowid FROM reader_positions WHERE scope=?1 ORDER BY viewed DESC,rowid DESC LIMIT -1 OFFSET 200)",[project])?;
         tx.commit()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod reader_chat_tests {
+    use super::*;
+
+    #[test]
+    fn resumes_only_in_the_original_source_and_scope() -> Result<()> {
+        let store = Store::memory()?;
+        let project = store.create_folder("Study")?;
+        let get = |scope: &str| store.reader_chat(scope, "wiki", "article", "An article");
+        let local = get(&project.id)?;
+        assert_eq!(local.id, get(&project.id)?.id);
+        let global = get("")?;
+        assert_ne!(local.id, global.id);
+        store.move_chat(&local.id, None)?;
+        assert_ne!(local.id, get(&project.id)?.id);
+        assert_eq!(global.id, get("")?.id);
+        store.delete_chat(&global.id)?;
+        assert_ne!(get("")?.id, global.id);
         Ok(())
     }
 }

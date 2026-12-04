@@ -40,6 +40,22 @@ pub struct ReaderPosition {
 }
 
 #[tauri::command]
+pub fn reader_chat(
+    s: State<'_, AppState>,
+    project_id: String,
+    kind: String,
+    source_id: String,
+    title: String,
+) -> Reply<melly_core::models::Chat> {
+    s.engine
+        .store
+        .lock()
+        .unwrap()
+        .reader_chat(&project_id, &kind, &source_id, &title)
+        .map_err(error)
+}
+
+#[tauri::command]
 pub fn reader_progress(
     s: State<'_, AppState>,
     project_id: String,

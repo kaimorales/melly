@@ -41,6 +41,7 @@ const folders: Folder[] = [];
 const chats: Chat[] = [];
 const messages: Message[] = [];
 const composerDrafts = new Map<string, { content: string; attachments: never[]; editing: null; learning?: LearningScope }>();
+const readerChats = new Map<string, string>();
 const recentReading = new Map<string, LearningTarget[]>();
 let sampleProject: string | null = null;
 const listeners = new Map<string, Set<(payload: unknown) => void>>();
@@ -191,6 +192,15 @@ export const mockBackend: Backend = {
       case 'library_recent': result = (recentReading.get(projectId) || []).map(source => ({
         ...source, ...(readerPreview('reader_progress', {projectId,kind:source.kind,sourceId:source.id}) || {}),
       })); break;
+      case 'reader_chat': {
+        const folder = projectId || null;
+        const key = JSON.stringify([folder, args.kind, args.sourceId]);
+        const previous = chats.find(chat => chat.id === readerChats.get(key) && chat.folderId === folder);
+        const chat = previous || newChat(folder, 'Reading · ' + String(args.title).slice(0,84));
+        readerChats.set(key, chat.id);
+        result = copy(chat);
+        break;
+      }
       case 'library_remember': {
         const source = {...args.location as LearningTarget, title:String(args.title)};
         const previous = recentReading.get(projectId) || [];

@@ -738,6 +738,7 @@ fn main() {
             project_files::file_source,
             reader::reader_file_page,
             reader::reader_find,
+            reader::reader_chat,
             reader::reader_progress,
             reader::set_reader_progress,
             project_files::open_pdf_source,

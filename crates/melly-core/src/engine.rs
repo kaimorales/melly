@@ -652,7 +652,7 @@ impl Engine {
             store.summary_reference(&input.chat_id)?
         );
         if !scope.is_empty() {
-            prompt.push_str("\nFor questions about the selected learning materials, support claims with passage citations. Identify missing or conflicting evidence. Distinguish your own explanation from the user's notes.");
+            prompt.push_str("\nFor questions about the selected learning materials, support claims with passage citations. Identify missing or conflicting evidence. Distinguish source claims from your own examples, inferences and the learner's notes. When asked to tutor, work on one idea at a time. Use the learner's answer to identify a specific gap, explain it briefly, and offer one unfamiliar example they can try.");
         }
         let edit_link = chat
             .folder_id
