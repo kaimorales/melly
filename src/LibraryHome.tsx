@@ -76,9 +76,11 @@ export function LibraryHome({project, folders, query, onQuery, onAsk, onProject,
         <section className="library-section"><div className="library-section-heading"><h3>Sources</h3><button className="text-action" onClick={() => onVisit({screen:'packs'})}>Manage packs</button></div>
           <ResultRow title="Offline Wikipedia" detail="Browse articles on this Mac" icon="book" onClick={() => onVisit({screen:'wiki'})} />
           {project && <ResultRow title="Project files" detail={files.length ? files.length + (files.length === 1 ? ' file' : ' files') : 'Add a paper or link a folder'} icon="folder" onClick={onFiles} />}
+          {project && <ResultRow title="Lecture capture" icon="mic" onClick={() => onVisit({screen:'lecture'})} />}
           {files.filter(file => !recent.slice(0,4).some(source => source.kind === 'file' && source.id === file.id)).slice(0,4).map(file => <ResultRow key={file.id} icon="file" title={file.name} detail={file.linkedPath === file.name ? undefined : file.linkedPath || undefined} onClick={() => read({kind:'file',id:file.id,title:file.name})} />)}
         </section>
         {project ? <section className="library-section"><h3>Study</h3>
+          <ResultRow title="Knowledge map" icon="map" onClick={() => onVisit({screen:'map'})} />
           <ResultRow title="Notes and connections" icon="edit" onClick={() => onVisit({screen:'notes'})} />
           <ResultRow title="Practice" detail={due ? due + (due === 1 ? ' question ready' : ' questions ready') : 'Revisit your questions'} icon="clock" onClick={() => onVisit({screen:'notes', tab:'review'})} />
         </section> : <div className="library-project-prompt"><p>Choose a project to read your files, connect notes, and practice.</p><button className="text-action" onClick={onCreate}>Create a project</button></div>}

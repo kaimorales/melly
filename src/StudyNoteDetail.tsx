@@ -10,8 +10,8 @@ export function PassageLink({ source, onOpen }: { source: StudySource; onOpen: (
   </button>;
 }
 
-interface Props { backLabel: string; projectId: string; noteId: string; onOpen: (source: StudySource) => void; onBack: () => void; onPractice: () => void }
-export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice, backLabel }: Props) {
+interface Props { onMap?: (note: StudyNote) => void; backLabel: string; projectId: string; noteId: string; onOpen: (source: StudySource) => void; onBack: () => void; onPractice: () => void }
+export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice, backLabel, onMap }: Props) {
   const [note, setNote] = useState<StudyNote | null>(null);
   const [history, setHistory] = useState<Review[]>([]);
   const [suggestions, setSuggestions] = useState<StudySource[] | null>(null);
@@ -62,6 +62,7 @@ export function StudyNoteDetail({ projectId, noteId, onOpen, onBack, onPractice,
     {error && <p className="dialog-error" role="alert">{error}</p>}
     {!note ? !error && <p role="status">Opening note…</p> : <>
       <h2>{note.body ? 'Your note' : 'Your question'}</h2><p className="study-lead">{note.body || note.question}</p>
+      {onMap && <button className="text-action" onClick={() => onMap(note)}>Link to a concept</button>}
       <StudyConnections note={note} busy={busy} onOpen={onOpen} onRemove={source => { void mutate(() => study.unlink(projectId,noteId,source)); }} />
       {note.question && <section className="study-block"><h3>Recall question</h3><p>{note.question}</p>
         <div className="study-inline"><button className="button" onClick={onPractice}>Practice now</button>

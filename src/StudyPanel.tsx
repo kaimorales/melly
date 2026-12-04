@@ -3,7 +3,7 @@ import { onStudyChanged, study } from './study-api';
 import { StudyCapture } from './StudyCapture';
 import { StudyPractice } from './StudyPractice';
 import { StudyNoteDetail } from './StudyNoteDetail';
-import type { DueQuestion, NotePage, NoteSummary, StudySource } from './study-types';
+import type { DueQuestion, NotePage, NoteSummary, StudyNote, StudySource } from './study-types';
 import './study.css';
 
 export { StudyCapture } from './StudyCapture';
@@ -11,6 +11,7 @@ export type { StudySource } from './study-types';
 
 interface PanelProps {
   projectId: string;
+  onMap?: (note: StudyNote) => void;
   onOpenNote?: (id: string) => void;
   onOpenSource: (source: StudySource) => void;
   onAsk?: (source: StudySource, question: string) => void;
@@ -24,7 +25,7 @@ export function StudyPanel(props: PanelProps) {
   return <Panel key={[props.projectId, props.initialNoteId, props.initialView].join('/')} {...props} />;
 }
 
-function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote, onAsk, onClose }: PanelProps) {
+function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote, onAsk, onClose, onMap }: PanelProps) {
   const [screen, setScreen] = useState<Screen>(() => initialNoteId ? {view:'detail',id:initialNoteId} : {view:initialView ?? 'notes'});
   const [search, setSearch] = useState('');
   const [page, setPage] = useState<NotePage | null>(null);
@@ -75,7 +76,7 @@ function Panel({ projectId, initialNoteId, initialView, onOpenSource, onOpenNote
     if (id !== initialNoteId) onOpenNote?.(id);
   };
   if (screen.view === 'new') return <StudyCapture projectId={projectId} source={null} onClose={() => setScreen({view:'notes'})} onSaved={n => { setScreen({view:'notes'}); openNote(n.id); }} />;
-  if (screen.view === 'detail') return <StudyNoteDetail key={screen.id} noteId={screen.id} projectId={projectId} onOpen={onOpenSource} backLabel={initialNoteId && onClose ? 'Back' : 'All notes'}
+  if (screen.view === 'detail') return <StudyNoteDetail onMap={onMap} key={screen.id} noteId={screen.id} projectId={projectId} onOpen={onOpenSource} backLabel={initialNoteId && onClose ? 'Back' : 'All notes'}
     onPractice={() => setScreen({view:'practice',id:screen.id})} onBack={initialNoteId && onClose ? onClose : () => setScreen({view:'notes'})} />;
   if (screen.view === 'practice') return <StudyPractice onAsk={onAsk} key={screen.id} noteId={screen.id} projectId={projectId}
     onBack={() => setScreen({view:'notes'})} onNext={() => setScreen({view:'review'})} />;

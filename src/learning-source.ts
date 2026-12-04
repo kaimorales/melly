@@ -16,7 +16,8 @@ export interface LearningScope {
   wiki?: boolean;
   files?: boolean;
   notes?: boolean;
+  progress?: boolean;
 }
 
 export const hasLearningSources = (scope?: LearningScope) =>
-  Boolean(scope?.passage || scope?.wiki || scope?.files || scope?.notes);
+  Boolean(scope?.passage || scope?.wiki || scope?.files || scope?.notes || scope?.progress);

@@ -1,3 +1,4 @@
+import { saveTranscriptPreview, projectTranscripts, clearTranscriptPreview, readTranscriptPreview } from './lecture-preview';
 import { readerPreview, readerPreviewFiles, readerPreviewPassages } from './reader-preview';
 import { previewWiki } from './wiki-preview';
 import { clearKnowledgePreview, knowledgePreview } from './knowledge-preview';
@@ -42,8 +43,8 @@ const folders: Folder[] = [];
 const chats: Chat[] = [];
 const messages: Message[] = [];
 const composerDrafts = new Map<string, { content: string; attachments: never[]; editing: null; learning?: LearningScope }>();
-const readerChats = new Map<string, string>();
 const readerPractice = new Map<string,string>();
+const readerChats = new Map<string, string>();
 const recentReading = new Map<string, LearningTarget[]>();
 let sampleProject: string | null = null;
 const listeners = new Map<string, Set<(payload: unknown) => void>>();
@@ -161,14 +162,16 @@ export const mockBackend: Backend = {
   async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
     const projectId = String(args.projectId || '');
     if (command.startsWith('wiki_')) return await previewWiki(command,args,emit) as T;
-    if (command.startsWith('reader_') || command === 'set_reader_progress') {
+    if (['reader_file_page', 'reader_find', 'reader_progress', 'set_reader_progress'].includes(command)) {
+      const transcript = readTranscriptPreview(command,args);
+      if (transcript) return transcript as T;
       if (args.fileId && projectId !== sampleProject) throw new Error('This sample file belongs to the Astronomy project.');
       return readerPreview(command,args) as T;
     }
     if (command.startsWith('study_') || command.startsWith('knowledge_')) {
       if (!folders.some(f => f.id === projectId && !f.archived)) throw new Error('Project unavailable.');
       if (command.startsWith('knowledge_')) return knowledgePreview<T>(command,args);
-      return studyPreview<T>(command,args,projectId === sampleProject ? readerPreviewPassages() : []);
+      return studyPreview<T>(command,args,[...(projectId === sampleProject ? readerPreviewPassages() : []), ...projectTranscripts(projectId).flatMap(t => t.passages)]);
     }
     let result: unknown;
     switch (command) {
@@ -186,23 +189,20 @@ export const mockBackend: Backend = {
         for (let i = messages.length - 1; i >= 0; i--) if (ids.has(messages[i].chatId)) messages.splice(i, 1);
         for (let i = chats.length - 1; i >= 0; i--) if (ids.has(chats[i].id)) chats.splice(i, 1);
         clearKnowledgePreview(folder.id); clearStudyPreview(folder.id); recentReading.delete(folder.id);
+        clearTranscriptPreview(folder.id);
         folders.splice(folders.indexOf(folder), 1); break;
       }
       case 'project_link': result = args.folderId === sampleProject && sampleProject ? {folderId:sampleProject,name:'Observation journal',status:'Example folder'} : null; break;
       case 'cancel_project_scan': break;
       case 'link_project_directory': case 'refresh_linked_project': case 'unlink_project': throw new Error('Use the desktop app to link folders.');
-      case 'project_files': result = args.folderId === sampleProject && sampleProject ? readerPreviewFiles(sampleProject) : []; break;
+      case 'lecture_save_text':
+        if (!folders.some(folder => folder.id === projectId && !folder.archived)) throw new Error('Project unavailable.');
+        result = saveTranscriptPreview(projectId, String(args.title || ''), String(args.text || '')); break;
+      case 'project_files': result = [...(args.folderId === sampleProject && sampleProject ? readerPreviewFiles(sampleProject) : []),
+        ...projectTranscripts(String(args.folderId)).map(t => t.file)]; break;
       case 'library_recent': result = (recentReading.get(projectId) || []).map(source => ({
         ...source, ...(readerPreview('reader_progress', {projectId,kind:source.kind,sourceId:source.id}) || {}),
       })); break;
-      case 'reader_chat': {
-        const folder = projectId || null;
-        const key = JSON.stringify([folder, args.kind, args.sourceId]);
-        const previous = chats.find(chat => chat.id === readerChats.get(key) && chat.folderId === folder);
-        const chat = previous || newChat(folder, 'Reading · ' + String(args.title).slice(0,84));
-        readerChats.set(key, chat.id);
-        result = copy(chat);
-        break;
       case 'reader_practice_draft': case 'set_reader_practice_draft': {
         const source = args.source as import('./learning-source').LearningSource;
         const key = JSON.stringify([projectId,source.kind,source.id,source.locator,source.quote]);
@@ -211,6 +211,14 @@ export const mockBackend: Backend = {
         else readerPractice.delete(key);
         break;
       }
+      case 'reader_chat': {
+        const folder = projectId || null;
+        const key = JSON.stringify([folder, args.kind, args.sourceId]);
+        const previous = chats.find(chat => chat.id === readerChats.get(key) && chat.folderId === folder);
+        const chat = previous || newChat(folder, 'Reading · ' + String(args.title).slice(0,84));
+        readerChats.set(key, chat.id);
+        result = copy(chat);
+        break;
       }
       case 'library_remember': {
         const source = {...args.location as LearningTarget, title:String(args.title)};
@@ -219,7 +227,8 @@ export const mockBackend: Backend = {
       }
       case 'library_find_files': {
         const words = String(args.query || '').toLowerCase().split(/\s+/).filter(Boolean);
-        result = sampleProject && projectId === sampleProject ? readerPreviewPassages().filter(p => words.some(w => (p.title+' '+p.quote).toLowerCase().includes(w))) : [];
+        result = [...(projectId === sampleProject ? readerPreviewPassages() : []), ...projectTranscripts(projectId).flatMap(t => t.passages)]
+          .filter(p => words.some(w => (p.title+' '+p.quote).toLowerCase().includes(w))).slice(0,8);
         break;
       }
       case 'import_project_file': case 'show_project_directory': case 'open_project_file': throw new Error('Use the desktop app to manage project files.');

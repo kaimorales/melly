@@ -1,0 +1,23 @@
+.concept-map h2 { margin-top: 18px; }
+.concept-state strong { font-weight: 550; margin-right: 6px; }
+.concept-branches { list-style: none; margin: 0 0 0 8px; padding: 0 0 0 20px; border-inline-start: 1px solid var(--rule); }
+.concept-branches li { position: relative; padding: 6px 0; }
+.concept-branches li::before { content: ''; position: absolute; width: 20px; left: -20px; top: 30px; border-top: 1px solid var(--rule); }
+.concept-map details > summary { cursor: pointer; }
+.concept-branches details { margin: 4px 0; color: var(--secondary); font-size: 12px; }
+.concept-attempt { border-bottom: 1px solid var(--rule); padding: 10px 0; }
+.concept-attempt summary strong { font-weight: 500; }
+.concept-attempt small, .concept-path small { color: var(--secondary); margin-inline-start: 8px; }
+.concept-attempt dl { font-size: 13px; }
+.concept-attempt dt { color: var(--secondary); }
+.concept-attempt dd { margin: 3px 0 12px; white-space: pre-wrap; }
+.concept-attempt .text-action, .concept-branches details button { margin-right: 12px; }
+.concept-form { display: grid; gap: 10px; margin: 12px 0; justify-items: start; }
+.concept-form label { display: grid; width: min(100%, 32rem); gap: 4px; font-size: 13px; }
+.concept-form input, .concept-form select { background: var(--panel); color: var(--ink); border: 1px solid var(--rule); border-radius: 6px; padding: 7px; }
+.concept-path { padding-left: 24px; font-size: 13px; }
+
+.concept-canvas { overflow: auto; max-height: min(58vh, 580px); margin: 8px 0 16px; overscroll-behavior: contain; }
+.concept-canvas svg { position: absolute; inset: 0; color: var(--secondary); opacity: .65; pointer-events: none; }
+.concept-diagram-node { position: absolute; justify-content: start; align-content: center; background: var(--panel); }
+.concept-diagram-node strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; }
