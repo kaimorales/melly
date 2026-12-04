@@ -103,7 +103,7 @@ export function knowledgePreview<T>(command:string,args:Record<string,unknown>):
       }
       case 'knowledge_detail':{
         const n=g.nodes.get(key(name));if(!n)throw new Error('Concept unavailable in this project.');
-        return {concept:summary(n),sources:n.sources,notes:linkedNotes(n).map(note=>({id:note.id,title:note.body || note.question})),evidence:n.evidence.slice(0,30),nextEvidence:n.evidence.length>30?n.evidence[29].id:null};
+        return {concept:summary(n),sources:n.sources,notes:linkedNotes(n).map(note=>({id:note.id,title:note.question || note.body.slice(0,160)})),evidence:n.evidence.slice(0,30),nextEvidence:n.evidence.length>30?n.evidence[29].id:null};
       }
       case 'knowledge_map':{
         const focus=key(String(args.focus||'')),query=key(String(args.query||''));

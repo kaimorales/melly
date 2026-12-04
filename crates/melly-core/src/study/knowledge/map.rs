@@ -186,7 +186,7 @@ impl Store {
             .optional()?
             .context("Concept unavailable in this project")?;
         let sources=self.conn.prepare("SELECT source FROM concept_sources WHERE project=?1 AND name=?2 ORDER BY rowid DESC LIMIT 40")?.query_map([p,name],|r|json(r.get(0)?))?.collect::<rusqlite::Result<_>>()?;
-        let notes=self.conn.prepare("SELECT n.id,substr(coalesce(nullif(n.body,''),n.question),1,160) FROM concept_notes c JOIN study_notes n ON n.id=c.note WHERE project=?1 AND name=?2 ORDER BY n.updated_at DESC LIMIT 40")?.query_map([p,name],|r|Ok(ConceptNote{id:r.get(0)?,title:r.get(1)?}))?.collect::<rusqlite::Result<_>>()?;
+        let notes=self.conn.prepare("SELECT n.id,coalesce(nullif(n.question,''),substr(n.body,1,160)) FROM concept_notes c JOIN study_notes n ON n.id=c.note WHERE project=?1 AND name=?2 ORDER BY n.updated_at DESC LIMIT 40")?.query_map([p,name],|r|Ok(ConceptNote{id:r.get(0)?,title:r.get(1)?}))?.collect::<rusqlite::Result<_>>()?;
         let page = self.knowledge_evidence(p, name, None)?;
         Ok(ConceptDetail {
             concept,

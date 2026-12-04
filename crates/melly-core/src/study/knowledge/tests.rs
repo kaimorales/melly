@@ -246,6 +246,7 @@ fn an_attempted_exercise_is_due_tomorrow_and_retries_keep_its_date() -> Result<(
     assert_eq!(exercise.variant, a.variant);
     let detail = db.knowledge_detail(&p, &a.concept)?;
     assert_eq!(detail.notes[0].id, n.id);
+    assert_eq!(detail.notes[0].title, n.question);
     assert_eq!(detail.concept.due_at, saved.summary.due_at);
     assert_eq!(db.study_save_after(&p, &n, Some(&a.id))?.summary.version, 1);
     n.question = "Another question".into();
