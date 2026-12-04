@@ -4,7 +4,7 @@
   const finish = payload => invoke('plugin:event|emit_to', {
     target: { kind: 'WebviewWindow', label: 'main' }, event: 'melly-smoke-finished', payload,
   });
-  function waitFor(description, get) {
+  function waitFor(description, get, timeoutMs = 5000) {
     const ready = get();
     if (ready) return Promise.resolve(ready);
     return new Promise((resolve, reject) => {
@@ -19,7 +19,7 @@
       const timeout = setTimeout(() => {
         observer.disconnect();
         reject(new Error('Timed out waiting for ' + description));
-      }, 5000);
+      }, timeoutMs);
       observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
     });
   }
@@ -137,6 +137,14 @@
     } else {
       await click('Library');
       await element('input[aria-label="Search library"]');
+      if (window.__MELLY_SMOKE_SURFACE__ === 'catalog') {
+        await click('Download Wikipedia packs');
+        await waitFor('live Kiwix catalog', () => document.querySelector('.wiki-collection'), 20000);
+        if (!document.querySelector('.wiki-language summary')?.textContent.includes('All languages'))
+          throw new Error('The catalog opened with a language restriction.');
+        if (!document.querySelector('.wiki-catalog-filters > small')?.textContent.match(/[1-9]/))
+          throw new Error('Missing the public catalog edition count.');
+      }
     }
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     samples.sort((a, b) => a - b);

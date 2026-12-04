@@ -70,6 +70,7 @@ pub fn run(app: &tauri::AppHandle) -> Result<()> {
     let surface = match std::env::var("MELLY_SMOKE_SURFACE").as_deref() {
         Ok("reader") => "reader",
         Ok("map") => "map",
+        Ok("catalog") => "catalog",
         _ => "library",
     };
     window.eval(format!(
