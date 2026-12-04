@@ -10,6 +10,7 @@ mod file_edits;
 mod file_history;
 mod inline_secret;
 mod learning_chat;
+mod lecture;
 mod library;
 mod linked_projects;
 mod login_state;
@@ -755,6 +756,8 @@ fn main() {
             project_files::open_pdf_source,
             project_files::project_files,
             project_files::import_project_file,
+            lecture::lecture_capture_audio,
+            lecture::lecture_save_text,
             project_files::remove_project_file,
             project_files::show_project_directory,
             project_files::open_project_file,

@@ -78,15 +78,24 @@ pub(crate) fn import_managed_file(
     let result = (|| {
         std::fs::write(directory.join(&file.name), bytes)
             .map_err(|_| "Could not copy the file. Check available disk space.")?;
-        let retired = engine.with_idle_project(&file.folder_id, |store| {
-            let retired = replace_file_id.map(|id| {
-                let previous = store.project_file(id)?;
-                anyhow::ensure!(previous.folder_id == file.folder_id && previous.linked_path.is_none(), "Only managed files in this project can be replaced");
-                Ok::<_, anyhow::Error>(store.managed_file_path(id)?.parent().unwrap().to_path_buf())
-            }).transpose()?;
-            store.replace_project_file(replace_file_id, &file, &passages)?;
-            Ok(retired)
-        }).map_err(error)?;
+        let retired = engine
+            .with_idle_project(&file.folder_id, |store| {
+                let retired = replace_file_id
+                    .map(|id| {
+                        let previous = store.project_file(id)?;
+                        anyhow::ensure!(
+                            previous.folder_id == file.folder_id && previous.linked_path.is_none(),
+                            "Only managed files in this project can be replaced"
+                        );
+                        Ok::<_, anyhow::Error>(
+                            store.managed_file_path(id)?.parent().unwrap().to_path_buf(),
+                        )
+                    })
+                    .transpose()?;
+                store.replace_project_file(replace_file_id, &file, &passages)?;
+                Ok(retired)
+            })
+            .map_err(error)?;
         if let Some(path) = retired {
             // The new copy is already committed. Keep it if Trash is unavailable.
             if trash_directory(&path).is_err() {
