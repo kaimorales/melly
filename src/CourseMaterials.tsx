@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { backend } from './backend';
+import { Icon } from './icons';
+import { CourseDocument } from './CourseDocument';
 import { Dialog } from './dialogs';
 import type { StudySource } from './study-types';
-import type { FileReaderPage } from './reader-types';
 import {
   materialRoles,
+  canStudyMaterial,
+  type MaterialStudyTarget,
   materialsApi,
   type CourseMaterial,
   type CourseGuidance,
@@ -13,98 +15,6 @@ import {
   type OutlineItem,
 } from './course-materials-api';
 import './course-materials.css';
-
-function CourseDocument({
-  projectId,
-  fileId,
-  title,
-  source,
-  close,
-}: {
-  projectId: string;
-  fileId: string;
-  title: string;
-  source?: StudySource;
-  close: () => void;
-}) {
-  const [page, setPage] = useState<FileReaderPage | null>(null);
-  const [number, setNumber] = useState<number>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    setError('');
-    setPage(null);
-    void backend
-      .invoke<FileReaderPage>('reader_file_page', {
-        projectId,
-        fileId,
-        page: number,
-        locator: number ? null : source?.locator,
-        quote: number ? null : source?.quote,
-      })
-      .then((p) => {
-        if (active) setPage(p);
-      })
-      .catch((e) => {
-        if (active) setError(String(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [projectId, fileId, number, source]);
-  const unit = page?.format === 'slides' ? 'Slide' : 'Page';
-  return (
-    <Dialog title={title} onClose={close} className="course-source-dialog">
-      <div className="course-source-bar">
-        <button
-          type="button"
-          className="button"
-          onClick={() => void materialsApi.original(projectId, fileId).catch((e) => setError(String(e)))}
-        >
-          Open original
-        </button>
-        {page && (
-          <div className="course-source-pages">
-            <button
-              type="button"
-              className="button"
-              disabled={page.page <= 1}
-              onClick={() => setNumber(page.page - 1)}
-            >
-              Previous
-            </button>
-            <span>
-              {unit} {page.page} of {page.pageCount}
-            </span>
-            <button
-              type="button"
-              className="button"
-              disabled={page.page >= page.pageCount}
-              onClick={() => setNumber(page.page + 1)}
-            >
-              Next
-            </button>
-          </div>
-        )}
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {!page && !error && <p role="status">Opening source…</p>}
-      {source && !number && <blockquote className="course-source-quote">{source.quote}</blockquote>}
-      {page?.anchorMissing && <p role="status">The saved passage could not be located in this version.</p>}
-      {page && (
-        <div className="course-source-body">
-          {page.image ? (
-            <img alt={'Original page ' + page.page} src={page.image.dataUrl} />
-          ) : page.blocks.length ? (
-            page.blocks.map((b, i) => <p key={i}>{b.text}</p>)
-          ) : (
-            <p>No readable text on this page. Open the original to inspect it.</p>
-          )}
-        </div>
-      )}
-    </Dialog>
-  );
-}
 
 export function CourseCitation({
   projectId,
@@ -141,6 +51,7 @@ export function CourseCitation({
           fileId={open.id}
           title={open.title}
           source={open}
+          mode="citation"
           close={() => setOpen(null)}
         />
       )}
@@ -153,15 +64,22 @@ export function CourseMaterials({
   onChange,
   importState,
   importBusy,
+  openFileId,
+  consumeOpenFile,
   addFiles,
+  files,
+  study,
 }: {
   projectId: string;
   onChange: () => void;
   importState: CourseImportState | null;
   importBusy: boolean;
+  openFileId?: string;
+  consumeOpenFile: () => void;
   addFiles: () => void;
+  files: CourseMaterial[] | null;
+  study: (source: MaterialStudyTarget) => void;
 }) {
-  const [files, setFiles] = useState<CourseMaterial[]>([]);
   const [editing, setEditing] = useState(false),
     [error, setError] = useState('');
   const result = importState?.results ?? [];
@@ -169,27 +87,21 @@ export function CourseMaterials({
   const [open, setOpen] = useState<CourseMaterial | null>(null),
     [remove, setRemove] = useState<CourseMaterial | null>(null);
   useEffect(() => {
-    let active = true;
-    setFiles([]);
-    setError('');
-    void materialsApi
-      .list(projectId)
-      .then((v) => {
-        if (active) setFiles(v);
-      })
-      .catch((e) => {
-        if (active) setError(String(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [projectId]);
+    if (!openFileId) return;
+    const file = files?.find((item) => item.file.id === openFileId);
+    if (file) {
+      setOpen(file);
+      consumeOpenFile();
+    }
+  }, [openFileId, files, consumeOpenFile]);
+  useEffect(() => {
+    if (importState?.busy) setOpen(null);
+  }, [importState?.busy]);
   async function run(action: () => Promise<void>) {
     setEditing(true);
     setError('');
     try {
       await action();
-      setFiles(await materialsApi.list(projectId));
       onChange();
     } catch (e) {
       setError(String(e));
@@ -197,18 +109,40 @@ export function CourseMaterials({
       setEditing(false);
     }
   }
+  if (open) {
+    const allowed = !open.answerContent && open.role !== 'answer_key' && open.role !== 'disputed';
+    const readingStatus = !allowed
+      ? 'This source is excluded from tutor requests. You can read it and add notes.'
+      : open.indexedPassages === 0
+        ? 'Melly could not index readable text for a lesson. Add a searchable PDF or a text copy in Materials.'
+        : undefined;
+    return (
+      <CourseDocument
+        mode="reader"
+        projectId={projectId}
+        fileId={open.file.id}
+        title={open.file.name}
+        close={() => setOpen(null)}
+        discuss={allowed}
+        readingStatus={readingStatus}
+        studyBusy={working}
+        indexingDetails={open.warning}
+        study={canStudyMaterial(open) ? study : undefined}
+      />
+    );
+  }
   return (
     <section className="course-materials" aria-label="Course materials">
       <div className="course-material-heading">
+        <h1>Course materials</h1>
         <button type="button" className="button" disabled={working} onClick={addFiles}>
+          <Icon name="plus" />
           Add files…
         </button>
       </div>
-      {!files.length && (
-        <p>
-          Drop a syllabus, slides, notes, readings or a practice set here. Melly imports text, Markdown, PDF,
-          PowerPoint and images on your Mac.
-        </p>
+      {!files && !importState?.busy && <p role="status">Loading materials…</p>}
+      {files?.length === 0 && !importState?.busy && (
+        <p>Drop a syllabus, slides, notes, readings or a practice set here.</p>
       )}
       {importState?.busy && <p role="status">{importState.progress || 'Preparing materials…'}</p>}
       {!!result.length && (
@@ -231,55 +165,92 @@ export function CourseMaterials({
             ))}
         </div>
       )}
-      {(error || importState?.error) && <p role="alert">{error || importState?.error}</p>}
-      <ul className="course-material-list">
-        {files.map((m) => (
-          <li key={m.file.id}>
-            <div className="course-source-row">
-              <button type="button" className="button course-source-name" onClick={() => setOpen(m)}>
-                {m.file.name}
-              </button>
-              <label>
-                <select
-                  aria-label={'Type of ' + m.file.name}
-                  value={m.role}
-                  disabled={working}
-                  onChange={(e) =>
-                    void run(() => materialsApi.role(projectId, m.file.id, e.target.value as MaterialRole))
-                  }
-                >
-                  {Object.entries(materialRoles).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                className="button"
-                aria-label={'Remove ' + m.file.name}
-                disabled={working}
-                onClick={() => setRemove(m)}
-              >
-                Remove
-              </button>
-            </div>
-            {m.warning && <small>{m.warning}</small>}
-            {(m.answerContent || m.role === 'answer_key' || m.role === 'disputed') && (
-              <small>Excluded from lesson prompts and practice.</small>
-            )}
-          </li>
-        ))}
-      </ul>
-      {open && (
-        <CourseDocument
-          projectId={projectId}
-          fileId={open.file.id}
-          title={open.file.name}
-          close={() => setOpen(null)}
-        />
+      {(error || importState?.error) && (
+        <div role="alert">
+          <p>{error || importState?.error}</p>
+          {importState?.error && (
+            <button type="button" className="button" disabled={working} onClick={addFiles}>
+              Choose files to retry
+            </button>
+          )}
+        </div>
       )}
+      <ul className="course-material-list">
+        {files?.map((m) => {
+          const excluded = m.answerContent || m.role === 'answer_key' || m.role === 'disputed';
+          const suffix = m.file.name.split('.').pop()?.toUpperCase();
+          const status = excluded
+            ? 'Excluded from lesson prompts and practice.'
+            : m.indexedPassages > 0
+              ? 'Ready to study'
+              : 'No indexed text. Add a text copy to study this file.';
+          return (
+            <li key={m.file.id}>
+              <div className="course-source-row">
+                <div className="course-file-title">
+                  <Icon name="book" />
+                  <div>
+                    <strong>{m.file.name}</strong>
+                    <small>
+                      {suffix ? suffix + ' · ' : ''}
+                      {status}
+                    </small>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => setOpen(m)}
+                  aria-label={'Read ' + m.file.name}
+                >
+                  Read
+                </button>
+                {canStudyMaterial(m) && (
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={working}
+                    aria-label={'Study ' + m.file.name}
+                    onClick={() => study({ fileId: m.file.id, title: m.file.name })}
+                  >
+                    Study
+                    <Icon name="right" />
+                  </button>
+                )}
+              </div>
+              <div className="course-file-controls">
+                <label>
+                  <span>Type</span>
+                  <select
+                    aria-label={'Type of ' + m.file.name}
+                    value={m.role}
+                    disabled={working}
+                    onChange={(e) =>
+                      void run(() => materialsApi.role(projectId, m.file.id, e.target.value as MaterialRole))
+                    }
+                  >
+                    {Object.entries(materialRoles).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="button"
+                  aria-label={'Remove ' + m.file.name}
+                  disabled={working}
+                  onClick={() => setRemove(m)}
+                >
+                  Remove
+                </button>
+              </div>
+              {m.warning && <small className="course-file-warning">{m.warning}</small>}
+            </li>
+          );
+        })}
+      </ul>
       {remove && (
         <Dialog title="Remove course material?" onClose={() => setRemove(null)}>
           <p>

@@ -13,6 +13,7 @@ interface Fixture {
   replies: { question: string; text: string; sources: StudySource[] }[];
 }
 const lessons = new Map<string, Map<string, Fixture>>();
+const lastSelected = new Map<string, string>();
 const questions = {
   diagnostic: 'If the forces on a cart balance, what happens to its velocity?',
   practice: 'A 2 kg cart has a net force of 6 N. What is its acceleration in m/s²?',
@@ -26,6 +27,7 @@ const solutions = {
   review: 'The acceleration is 2 m/s².',
 };
 const srcNames = [
+  'course_choose_materials',
   'course_guidance',
   'course_materials',
   'course_import_materials',
@@ -38,6 +40,7 @@ const srcNames = [
 ];
 const copy = <T>(v: T): T => structuredClone(v);
 export function coursePreview(command: string, a: Record<string, unknown>): unknown {
+  if (command === 'course_import_pending') return null;
   if (srcNames.includes(command)) return courseMaterialsPreview(command, a);
   const id = String(a.projectId ?? a.courseId ?? '');
   let group = lessons.get(id);
@@ -59,7 +62,16 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
     if (i >= 0) courses.unshift(...courses.splice(i, 1));
     return;
   }
-  if (command === 'course_lesson') return copy(group.get(String(a.concept))?.v ?? null);
+  if (command === 'course_lesson') {
+    const scope = a.scope as LessonView['sourceScope'];
+    const saved = scope
+      ? [...group.values()].find(
+          ({ v }) => v.sourceScope?.fileId === scope.fileId && v.sourceScope?.page === scope.page,
+        )
+      : group.get(String(a.concept));
+    if (saved && a.remember) lastSelected.set(id, saved.v.concept);
+    return copy(saved?.v ?? null);
+  }
   if (command === 'course_cancel_tutor') return;
   if (command === 'course_progress') {
     const names = [...new Set([...outline().map((i) => i.name), ...group.keys()])];
@@ -91,6 +103,7 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
       concepts,
       nextConcept:
         concepts.find((c) => c.state === 'review-due')?.name ||
+        concepts.find((c) => c.name === lastSelected.get(id) && c.sessionId && c.dueAt === null)?.name ||
         concepts.find((c) => c.sessionId && group.get(c.name)?.v.stage !== 'complete')?.name ||
         concepts.find((c) => c.state === 'upcoming')?.name ||
         names[0] ||
@@ -130,19 +143,47 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
     }
     throw new Error('No graded course response was found.');
   }
+  if (command === 'course_ask_source') {
+    const { fileId, page, selection } = a.input as import('./course-tutor-api').ReadingQuestion;
+    const source = courseMaterialsPreview('course_open_source', {
+      projectId: id,
+      sourceId: 'file:' + fileId,
+      source: selection,
+    }) as StudySource;
+    if (source.id !== fileId || (page && source.locator !== 'page:' + page))
+      throw new Error('Choose a readable passage on this page.');
+    return {
+      text:
+        'The sample passage reads “' +
+        source.quote +
+        '” Open the Mac app to discuss it with your selected tutor.',
+      sources: [source],
+    };
+  }
   if (command === 'course_generate_lesson') {
-    const concept = String(a.concept);
-    if (group.has(concept)) return copy(group.get(concept)!.v);
-    const ref = outline().find((o) => o.sourceId);
-    const sources: StudySource[] = ref
-      ? [
-          courseMaterialsPreview('course_open_source', {
-            projectId: id,
-            sourceId: ref.sourceId,
-          }) as StudySource,
-        ]
+    let concept = String(a.concept);
+    let ref =
+      outline().find((o) => o.name === concept)?.sourceId ?? outline().find((o) => o.sourceId)?.sourceId;
+    if (typeof a.fileId === 'string') ref = 'file:' + a.fileId;
+    const sources = ref
+      ? [courseMaterialsPreview('course_open_source', { projectId: id, sourceId: ref }) as StudySource]
       : [];
+    if (a.page != null && (!a.fileId || sources[0]?.locator !== 'page:' + a.page))
+      throw new Error('This page has no indexed text for a lesson.');
+    if (a.fileId) {
+      const title = concept;
+      for (let n = 2; group.has(concept); n++) {
+        if (
+          group.get(concept)!.v.sourceScope?.fileId === a.fileId &&
+          group.get(concept)!.v.sourceScope?.page === a.page
+        )
+          return copy(group.get(concept)!.v);
+        concept = title + ' (' + n + ')';
+      }
+    } else if (group.has(concept)) return copy(group.get(concept)!.v);
     const v: LessonView = {
+      sourceScope:
+        typeof a.fileId === 'string' ? { fileId: a.fileId, page: a.page as number | undefined } : undefined,
       id: crypto.randomUUID(),
       concept,
       stage: 'diagnostic',
@@ -166,6 +207,7 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
       followups: [],
     };
     group.set(concept, { v, evidence: [], sources, replies: [] });
+    lastSelected.set(id, concept);
     return copy(v);
   }
   const l = [...group.values()].find((x) => x.v.id === a.sessionId);

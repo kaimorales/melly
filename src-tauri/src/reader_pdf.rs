@@ -105,7 +105,7 @@ mod mac {
         }
     }
 
-    pub fn render(bytes: &[u8], number: u32) -> Result<(u32, PageImage)> {
+    fn with_pdf<T>(bytes: &[u8], inspect: impl FnOnce(id, usize) -> Result<T>) -> Result<T> {
         unsafe {
             let pool = NSAutoreleasePool::new(nil);
             let data: id =
@@ -117,53 +117,10 @@ mod mac {
                 let locked: bool = msg_send![doc, isLocked];
                 let count: usize = msg_send![doc, pageCount];
                 ensure!(
-                    !locked && (1..=500).contains(&count),
-                    "Choose an unlocked PDF with 1–500 pages"
+                    !locked && count > 0 && u32::try_from(count).is_ok(),
+                    "Choose an unlocked PDF with at least one page"
                 );
-                ensure!(
-                    (1..=count).contains(&(number as usize)),
-                    "This PDF page is unavailable"
-                );
-                let page: id = msg_send![doc,pageAtIndex:(number as usize - 1)];
-                let rect: NSRect = msg_send![page,boundsForBox:CROP_BOX];
-                let rotation: i64 = msg_send![page, rotation];
-                let (w, h) = if rotation.rem_euclid(180) == 90 {
-                    (rect.size.height, rect.size.width)
-                } else {
-                    (rect.size.width, rect.size.height)
-                };
-                ensure!(
-                    [w, h].iter().all(|v| v.is_finite() && *v > 0.),
-                    "This PDF page has invalid dimensions"
-                );
-                let scale = MAX_RASTER_EDGE / w.max(h);
-                let size = NSSize::new((w * scale).round().max(1.), (h * scale).round().max(1.));
-                let thumb: id = msg_send![page, thumbnailOfSize:size forBox:CROP_BOX];
-                ensure!(thumb != nil, "Could not render this PDF page");
-                let tiff: id = msg_send![thumb, TIFFRepresentation];
-                ensure!(tiff != nil, "Could not read the rendered page");
-                let bitmap: id = msg_send![class!(NSBitmapImageRep), imageRepWithData:tiff];
-                ensure!(bitmap != nil, "Could not encode the rendered page");
-                let properties: id = msg_send![class!(NSDictionary), dictionary];
-                let jpeg: id =
-                    msg_send![bitmap,representationUsingType:3usize properties:properties];
-                ensure!(jpeg != nil, "Could not encode this PDF page");
-                let n: usize = msg_send![jpeg, length];
-                ensure!(
-                    n > 0 && n <= 8 * 1024 * 1024,
-                    "Rendered PDF page exceeds the display limit"
-                );
-                let encoded = string(msg_send![jpeg,base64EncodedStringWithOptions:0usize]);
-                Ok((
-                    count as u32,
-                    PageImage {
-                        data_url: format!("data:image/jpeg;base64,{encoded}"),
-                        width: size.width,
-                        height: size.height,
-                        rotation: rotation.rem_euclid(360) as u16,
-                        lines: lines(page, rect, rotation),
-                    },
-                ))
+                inspect(doc, count)
             })();
             if doc != nil {
                 let _: () = msg_send![doc, release];
@@ -172,9 +129,83 @@ mod mac {
             result
         }
     }
+    pub fn page_count(bytes: &[u8]) -> Result<u32> {
+        with_pdf(bytes, |_, count| Ok(count as u32))
+    }
+    pub fn page_text(bytes: &[u8], number: u32) -> Result<String> {
+        with_pdf(bytes, |doc, count| unsafe {
+            ensure!(
+                (1..=count).contains(&(number as usize)),
+                "This PDF page is unavailable"
+            );
+            let page: id = msg_send![doc, pageAtIndex:(number as usize - 1)];
+            ensure!(page != nil, "Could not read this PDF page");
+            let characters: usize = msg_send![page, numberOfCharacters];
+            ensure!(
+                characters <= 1_000_000,
+                "This PDF page contains too much text"
+            );
+            Ok(string(msg_send![page, string]))
+        })
+    }
+    pub fn render(bytes: &[u8], number: u32) -> Result<(u32, PageImage)> {
+        with_pdf(bytes, |doc, count| unsafe {
+            ensure!(
+                (1..=count).contains(&(number as usize)),
+                "This PDF page is unavailable"
+            );
+            let page: id = msg_send![doc,pageAtIndex:(number as usize - 1)];
+            let rect: NSRect = msg_send![page,boundsForBox:CROP_BOX];
+            let rotation: i64 = msg_send![page, rotation];
+            let (w, h) = if rotation.rem_euclid(180) == 90 {
+                (rect.size.height, rect.size.width)
+            } else {
+                (rect.size.width, rect.size.height)
+            };
+            ensure!(
+                [w, h].iter().all(|v| v.is_finite() && *v > 0.),
+                "This PDF page has invalid dimensions"
+            );
+            let scale = MAX_RASTER_EDGE / w.max(h);
+            let size = NSSize::new((w * scale).round().max(1.), (h * scale).round().max(1.));
+            let thumb: id = msg_send![page, thumbnailOfSize:size forBox:CROP_BOX];
+            ensure!(thumb != nil, "Could not render this PDF page");
+            let tiff: id = msg_send![thumb, TIFFRepresentation];
+            ensure!(tiff != nil, "Could not read the rendered page");
+            let bitmap: id = msg_send![class!(NSBitmapImageRep), imageRepWithData:tiff];
+            ensure!(bitmap != nil, "Could not encode the rendered page");
+            let properties: id = msg_send![class!(NSDictionary), dictionary];
+            let jpeg: id = msg_send![bitmap,representationUsingType:3usize properties:properties];
+            ensure!(jpeg != nil, "Could not encode this PDF page");
+            let n: usize = msg_send![jpeg, length];
+            ensure!(
+                n > 0 && n <= 8 * 1024 * 1024,
+                "Rendered PDF page exceeds the display limit"
+            );
+            let encoded = string(msg_send![jpeg,base64EncodedStringWithOptions:0usize]);
+            Ok((
+                count as u32,
+                PageImage {
+                    data_url: format!("data:image/jpeg;base64,{encoded}"),
+                    width: size.width,
+                    height: size.height,
+                    rotation: rotation.rem_euclid(360) as u16,
+                    lines: lines(page, rect, rotation),
+                },
+            ))
+        })
+    }
 }
 #[cfg(target_os = "macos")]
-pub use mac::render;
+pub use mac::{page_count, page_text, render};
+#[cfg(not(target_os = "macos"))]
+pub fn page_count(_: &[u8]) -> anyhow::Result<u32> {
+    anyhow::bail!("PDF reading requires macOS")
+}
+#[cfg(not(target_os = "macos"))]
+pub fn page_text(_: &[u8], _: u32) -> anyhow::Result<String> {
+    anyhow::bail!("PDF reading requires macOS")
+}
 #[cfg(not(target_os = "macos"))]
 pub fn render(_: &[u8], _: u32) -> anyhow::Result<(u32, PageImage)> {
     anyhow::bail!("PDF reading requires macOS")

@@ -89,6 +89,9 @@ pub(crate) fn validate(
             lesson.content.sources.len() <= 6 && lesson.state.followups.len() <= 8,
             "Too many source references or tutor replies"
         );
+        if let Some(scope) = &lesson.content.source_scope {
+            scope.check(&lesson.content.sources)?;
+        }
         for s in &lesson.content.sources {
             source(s)?;
         }
@@ -103,6 +106,13 @@ pub(crate) fn validate(
         if let Some(m) = lesson.state.memory {
             m.validate()?;
         }
+        ensure!(
+            lesson
+                .state
+                .last_selected_at
+                .is_none_or(|t| (0..=4_134_000_000_000).contains(&t)),
+            "Invalid lesson selection date"
+        );
         ensure!(
             lesson
                 .state
@@ -171,6 +181,14 @@ pub(crate) fn restore(
         let id = Uuid::new_v4().to_string();
         let mut content = lesson.content.clone();
         content.sources = content.sources.iter().map(&mut remap).collect();
+        if let Some(scope) = &mut content.source_scope {
+            scope.file_id = content
+                .sources
+                .first()
+                .context("Missing lesson source")?
+                .id
+                .clone();
+        }
         let mut state = lesson.state.clone();
         for item in &mut state.followups {
             item.sources = item.sources.iter().map(&mut remap).collect();

@@ -17,6 +17,20 @@ export interface CourseMaterial {
   role: MaterialRole;
   warning: string;
   answerContent: boolean;
+  indexedPassages: number;
+}
+export interface MaterialStudyTarget {
+  fileId: string;
+  title: string;
+  page?: number;
+}
+export function canStudyMaterial(material: CourseMaterial) {
+  return (
+    material.indexedPassages > 0 &&
+    !material.answerContent &&
+    material.role !== 'answer_key' &&
+    material.role !== 'disputed'
+  );
 }
 export interface CourseGuidance {
   kind: 'assessment' | 'prerequisite';
@@ -34,6 +48,7 @@ export interface CourseImportResult {
 }
 export interface CourseImportState {
   projectId: string;
+  openFileId?: string;
   busy: boolean;
   progress: string;
   results: CourseImportResult[];
@@ -44,8 +59,11 @@ export interface ImportProgress {
   name: string;
   index: number;
   total: number;
+  page?: number;
+  pages?: number;
 }
 export const materialsApi = {
+  pending: (projectId: string) => backend.invoke<number | null>('course_import_pending', { projectId }),
   guidance: (projectId: string) => backend.invoke<CourseGuidance[]>('course_guidance', { projectId }),
   list: (projectId: string) => backend.invoke<CourseMaterial[]>('course_materials', { projectId }),
   add: (projectId: string, ticket?: string) =>

@@ -159,6 +159,11 @@ impl std::fmt::Debug for ClaudeContinuation {
         f.write_str("ClaudeContinuation([redacted])")
     }
 }
+/// Processing rules for one course proposal. Ordinary chat never sets this.
+pub struct TutorOutput {
+    pub reply_tokens: usize,
+    pub schema: Option<Value>,
+}
 #[derive(Clone, Debug)]
 pub enum ProviderEvent {
     Delta(String),

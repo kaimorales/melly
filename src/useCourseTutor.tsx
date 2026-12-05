@@ -80,7 +80,7 @@ export function useCourseTutor(courseId: string, provider: ProviderView | undefi
           </strong>
         </p>
         <p>
-          Melly may send your course title, goal, exam date, study time, selected excerpts, recent lesson
+          Melly may send your course title, goal, exam date, study time, selected excerpts, recent reading or lesson
           exchanges, and the answers you submit to this connection. Your provider’s usual billing applies.
         </p>
         <p className="course-endpoint">{provider.connection.baseUrl}</p>

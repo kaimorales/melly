@@ -134,7 +134,7 @@ Settings shows recorded usage for each supported connection and model.
 
 ## Portable data
 
-`export_data(chatId?,folderId?)` writes Markdown for one chat or version-1 JSON for a project/full backup through a native save panel. Export rejects active replies. `prepare_restore()` reads and validates a native-selected backup and returns a one-use ticket plus counts; `finish_restore(ticket,confirm)` cancels or adds the prepared content. Restore never replaces existing identities. Payloads are bounded to 96 MiB JSON / 48 MiB decoded content, 500 projects, 5,000 chats/files, 20,000 messages and 2,000 attachments. UUIDs, timestamps, references and filenames are validated, new UUIDs/citations assigned, and new private files cleaned up on failure. Keys, settings, external directory contents/paths and usage history are excluded. Restored project permissions default off.
+`export_data(chatId?,folderId?)` writes Markdown for one chat or version-1 JSON for a project/full backup through a native save panel. Export rejects active replies. `prepare_restore()` reads and validates a native-selected backup and returns a one-use ticket plus counts; `finish_restore(ticket,confirm)` cancels or adds the prepared content. Restore never replaces existing identities. Payloads are bounded to 256 MiB JSON / 160 MiB decoded content, 500 projects, 5,000 chats/files, 20,000 messages and 2,000 attachments. UUIDs, timestamps, references and filenames are validated, new UUIDs/citations assigned, and new private files cleaned up on failure. Keys, settings, external directory contents/paths and usage history are excluded. Restored project permissions default off.
 
 ## File changes in linked chats
 

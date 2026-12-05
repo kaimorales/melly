@@ -4,9 +4,9 @@ Melly is a Mac app for learning a course or investigating a question. Start with
 
 ## Try a course
 
-1. Open Melly. Enter a topic under **What do you want to understand?**, or click **Create a course** and give it a name. An exam date, a capability goal and minutes per session are optional. Existing project collections can be adopted here.
-2. Choose **Materials** and add files, or drop them in the window. The original is retained. A course can use notes, a syllabus, PDF slides, PowerPoint slides, papers, practice sets and supported images. Check the classifications, especially for keys or disputed material. Select a source to inspect its original context.
-3. Open **Learn → Lesson outline**. Inspect the sources, move a topic up, or edit the proposal. **Suggest outline** asks the selected tutor for another proposal. Select a topic or click **Start lesson**.
+1. From Learn, drop a PDF, choose **Open files…**, or type a question. A single PDF opens in its reader and can start its own course. Use **Create a course** to name a class, set an exam date or adopt an existing project.
+2. In the reader, choose **Study this PDF** for a lesson on the paper or **Study this page** for a closer look. Turn pages, ask about a passage, or save a note. In an existing course, **Materials → Add files…** adds to the same class. Each readable file also has a **Study** button in the list.
+3. For a course-wide path, open **Learn → Lesson outline**. Inspect the sources, move a topic up, or edit the proposal. **Suggest outline** asks the selected tutor for another proposal. Select a topic or click **Start lesson**.
 4. Give your own answer to the starting question. A lesson can move through a worked example, a practice question and an independent application. Ask a follow-up, request a hint or reveal the worked answer when needed. The original response is saved separately from help and revisions.
 5. In **Progress**, choose **Evidence** beside a concept to inspect the actual answers. In **Review**, reopen due questions. When you return to the app, **Resume course** picks up saved work.
 

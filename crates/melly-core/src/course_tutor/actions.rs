@@ -20,6 +20,19 @@ fn course_sources(store: &Store, course: &str, query: &str) -> Result<Vec<Source
     Ok(sources)
 }
 
+fn ensure_current_materials(store: &Store, course: &str, refs: &[Source]) -> Result<()> {
+    if refs.is_empty() {
+        ensure!(
+            !store
+                .course_materials(course)?
+                .iter()
+                .any(|m| m.indexed_passages > 0 && m.details.allowed()),
+            "New course material finished importing. Try again to study it."
+        );
+    }
+    Ok(())
+}
+
 fn matches_snapshot(source: &Source, snapshot: &StudySource) -> bool {
     source
         .reading
@@ -48,13 +61,13 @@ impl Engine {
         let (metadata, refs) =
             op.with_store(|s| Ok((s.course(course)?, course_sources(s, course, "")?)))?;
         let input = json!({"task":"outline","course":course_context(&metadata),"excerpts":excerpt_data(&refs)});
-        let outline: Outline = op.propose(OUTLINE, input).await?;
+        let mut outline: Outline = op.propose(OUTLINE, input).await?;
         ensure!(
             (1..=8).contains(&outline.concepts.len()),
             "The tutor returned an invalid number of concepts"
         );
-        crate::course_materials::validate_outline(&outline.concepts)?;
         op.with_store(|s| {
+            ensure_current_materials(s, course, &refs)?;
             let mut ids = Vec::new();
             for candidate in &outline.concepts {
                 ensure!(
@@ -69,6 +82,12 @@ impl Engine {
                 }
             }
             checked_sources(s, course, &refs, &ids)?;
+            for item in &mut outline.concepts {
+                if let Some(label) = &item.source_id {
+                    item.source_id = Some(source_for_label(&refs, label)?.id.clone());
+                }
+            }
+            crate::course_materials::validate_outline(&outline.concepts)?;
             Ok(outline.concepts)
         })
     }
@@ -79,41 +98,90 @@ impl Engine {
         concept: &str,
         route: &TutorRoute,
     ) -> Result<LessonView> {
+        self.tutor_generate_from_source(course, concept, None, None, route)
+            .await
+    }
+
+    pub async fn tutor_generate_from_source(
+        &self,
+        course: &str,
+        concept: &str,
+        file_id: Option<&str>,
+        page: Option<u32>,
+        route: &TutorRoute,
+    ) -> Result<LessonView> {
         ensure!(
             plain(concept, 1, 180) && concept == concept.trim(),
             "Choose a concept in this course"
         );
+        ensure!(
+            page.is_none() || file_id.is_some(),
+            "Choose a file for this page."
+        );
+        let scope = file_id.map(|id| crate::study::lesson::SourceScope {
+            file_id: id.into(),
+            page,
+        });
         let op = self.course_operation(course, route)?;
-        if let Some(existing) = op.with_store(|s| s.course_existing_lesson(course, concept))? {
+        let existing =
+            op.with_store(|s| s.course_lookup_lesson(course, concept, scope.as_ref(), true))?;
+        if let Some(existing) = existing {
             return Ok(existing);
         }
-        let (metadata, refs) = op.with_store(|s| {
+        let (metadata, refs, concept) = op.with_store(|s| {
             let metadata = s.course(course)?;
+            if let Some(selection) = &scope {
+                let refs =
+                    s.course_file_references(course, &selection.file_id, selection.page, "")?;
+                let mut title = concept.to_owned();
+                for n in 2..=1002 {
+                    if s.course_existing_lesson(course, &title)?.is_none() {
+                        return Ok((metadata, refs, title));
+                    }
+                    let suffix = format!(" ({n})");
+                    title = format!(
+                        "{}{}",
+                        clipped(concept, 180 - suffix.len()).trim_end(),
+                        suffix
+                    );
+                }
+                bail!("Choose another title for this lesson.");
+            }
             let outline = s.course_outline(course)?;
             let selected = outline
                 .iter()
-                .find(|item| item.name.eq_ignore_ascii_case(concept));
-            let mut refs = course_sources(s, course, concept)?;
-            if let Some(id) = selected.and_then(|item| item.source_id.as_deref()) {
+                .find(|i| i.name.eq_ignore_ascii_case(concept));
+            let refs = if let Some(id) = selected.and_then(|i| i.source_id.as_deref()) {
                 let cited = s.course_reference(course, id)?;
+                let file = cited
+                    .reading
+                    .as_ref()
+                    .context("Missing document location")?
+                    .id
+                    .clone();
+                let mut refs = s.course_file_references(course, &file, None, concept)?;
                 refs.retain(|r| r.id != cited.id);
                 refs.insert(0, cited);
                 refs.truncate(3);
-            }
-            Ok((metadata, refs))
+                refs
+            } else {
+                course_sources(s, course, concept)?
+            };
+            Ok((metadata, refs, concept.to_owned()))
         })?;
-        let input = json!({"task":"lesson","course":course_context(&metadata),"concept":concept,"excerpts":excerpt_data(&refs)});
+        let input = json!({"task":"lesson","course":course_context(&metadata),"concept":concept,"sourceStudy":scope.is_some(),"excerpts":excerpt_data(&refs)});
         let proposal: PlanProposal = op.propose(LESSON, input).await?;
         proposal.validate()?;
         op.with_store(|s| {
+            ensure_current_materials(s, course, &refs)?;
             let sources = checked_sources(s, course, &refs, &proposal.source_ids)?;
-            s.course_install_plan(
+            s.course_install_plan_for(
                 course,
-                concept,
+                &concept,
                 &proposal.plan,
                 &sources,
-                &op.connection.provider_id,
-                &op.connection.model_id,
+                (&op.connection.provider_id, &op.connection.model_id),
+                scope,
             )
         })
     }
@@ -155,7 +223,7 @@ impl Engine {
         };
         let verdict = proposal.verdict(&rubric, &frozen.answer)?;
         op.with_store(|s| {
-            let ids = refs.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+            let ids = (0..refs.len()).map(source_label).collect::<Vec<_>>();
             checked_sources(s, course, &refs, &ids)?;
             s.course_apply_grade(course, session, exercise, verdict, &proposal.feedback)
         })
@@ -182,7 +250,12 @@ impl Engine {
                         || lesson.verdict.is_some()),
                 "Answer independently or ask for a hint before discussing this exercise"
             );
-            let refs = course_sources(s, course, &format!("{} {}", lesson.concept, question))?;
+            let query = format!("{} {}", lesson.concept, question);
+            let refs = if let Some(scope) = s.course_lesson_scope(course, session)? {
+                s.course_file_references(course, &scope.file_id, scope.page, &query)?
+            } else {
+                course_sources(s, course, &query)?
+            };
             Ok((lesson, refs))
         })?;
         let previous = lesson.followups.iter().rev().find(|turn| turn.sources.iter().all(|saved| refs.iter().any(|r| matches_snapshot(r, saved)))).map(|last|

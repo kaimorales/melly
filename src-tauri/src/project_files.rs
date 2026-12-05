@@ -98,6 +98,12 @@ pub(crate) fn publish_managed_file(
     let result = (|| {
         std::fs::write(directory.join(&file.name), bytes)
             .map_err(|_| "Could not copy the file. Check available disk space.")?;
+        if let (None, Some(details)) = (replace_file_id, details) {
+            engine
+                .add_course_material(&file, passages, details)
+                .map_err(error)?;
+            return Ok(file.clone());
+        }
         let retired = engine
             .with_idle_project(&file.folder_id, |store| {
                 let retired = replace_file_id
@@ -134,6 +140,15 @@ pub(crate) fn publish_managed_file(
 }
 
 pub fn read_file(path: &Path) -> anyhow::Result<Vec<u8>> {
+    read_file_with_limit(path, MAX_FILE_BYTES)
+}
+
+pub(crate) fn read_course_file(path: &Path) -> anyhow::Result<Vec<u8>> {
+    let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    read_file_with_limit(path, projects::managed_file_limit(name))
+}
+
+fn read_file_with_limit(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(target_os = "macos")]
@@ -146,12 +161,17 @@ pub fn read_file(path: &Path) -> anyhow::Result<Vec<u8>> {
         .map_err(|_| anyhow::anyhow!("Could not open the selected file"))?;
     let meta = file.metadata()?;
     anyhow::ensure!(
-        meta.is_file() && meta.len() <= MAX_FILE_BYTES,
-        "Choose a regular file up to 20 MiB"
+        meta.is_file() && meta.len() <= limit,
+        "Choose a regular file up to {} MiB",
+        limit / (1024 * 1024)
     );
-    let mut bytes = Vec::new();
-    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-    anyhow::ensure!(bytes.len() as u64 <= MAX_FILE_BYTES, "File exceeds 20 MiB");
+    let mut bytes = Vec::with_capacity(meta.len() as usize + 1);
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    anyhow::ensure!(
+        bytes.len() as u64 <= limit,
+        "File exceeds {} MiB",
+        limit / (1024 * 1024)
+    );
     Ok(bytes)
 }
 

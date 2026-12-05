@@ -8,7 +8,8 @@ use std::{
     collections::{HashMap, HashSet},
     path::Path,
 };
-const MAX_BYTES: usize = 48 * 1024 * 1024;
+const MAX_BYTES: usize = 160 * 1024 * 1024;
+pub const MAX_BACKUP_BYTES: usize = 256 * 1024 * 1024;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Backup {
@@ -74,7 +75,7 @@ pub struct BackupSummary {
 }
 impl Backup {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        ensure!(bytes.len() <= 96 * 1024 * 1024, "Backup exceeds 96 MiB");
+        ensure!(bytes.len() <= MAX_BACKUP_BYTES, "Backup exceeds 256 MiB");
         let backup: Self =
             serde_json::from_slice(bytes).context("Choose a Melly backup JSON file")?;
         backup.validate()?;
@@ -92,7 +93,24 @@ impl Backup {
     }
     pub fn bytes(&self) -> Result<Vec<u8>> {
         self.validate()?;
-        Ok(serde_json::to_vec(self)?)
+        struct Output(Vec<u8>);
+        impl std::io::Write for Output {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                if buf.len() > MAX_BACKUP_BYTES - self.0.len() {
+                    return Err(std::io::Error::other(
+                        "Encoded backup exceeds 256 MiB. Export a smaller project.",
+                    ));
+                }
+                self.0.extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut output = Output(Vec::new());
+        serde_json::to_writer(&mut output, self)?;
+        Ok(output.0)
     }
     fn validate(&self) -> Result<()> {
         ensure!(self.version == 1, "This backup version is not supported");
@@ -270,9 +288,15 @@ impl Backup {
                 "Invalid file project"
             );
             crate::projects::valid_name(&file.name)?;
+            let limit = (crate::projects::managed_file_limit(&file.name) as usize)
+                .min(MAX_BYTES.saturating_sub(total));
+            ensure!(
+                file.data.len() <= limit.div_ceil(3) * 4,
+                "File exceeds the backup size limit"
+            );
             let bytes = STANDARD.decode(&file.data).context("Invalid file data")?;
             ensure!(
-                !bytes.is_empty() && bytes.len() <= 20 * 1024 * 1024,
+                !bytes.is_empty() && bytes.len() <= limit,
                 "Invalid file size"
             );
             total += bytes.len();
@@ -282,7 +306,8 @@ impl Backup {
                     chunk_ids.insert(chunk.id.clone())
                         && chunk.text.len() <= 16000
                         && chunk.first <= chunk.last
-                        && chunk.page.is_none_or(|p| (1..=500).contains(&p)),
+                        && chunk.page.is_none_or(|p| p > 0
+                            && (p <= 500 || file.name.to_ascii_lowercase().ends_with(".pdf"))),
                     "Invalid passage in backup"
                 );
                 total += chunk.text.len();
@@ -297,18 +322,24 @@ impl Backup {
                     && !attachment.text.contains('\0'),
                 "Invalid attachment text"
             );
+            let limit = (crate::projects::MAX_FILE_BYTES as usize)
+                .min(MAX_BYTES.saturating_sub(total + attachment.text.len()));
+            ensure!(
+                attachment.data.len() <= limit.div_ceil(3) * 4,
+                "Attachment exceeds the backup size limit"
+            );
             let bytes = STANDARD
                 .decode(&attachment.data)
                 .context("Invalid attachment data")?;
             ensure!(
-                !bytes.is_empty() && bytes.len() <= 20 * 1024 * 1024,
+                !bytes.is_empty() && bytes.len() <= limit,
                 "Invalid attachment size"
             );
             total += bytes.len() + attachment.text.len();
         }
         ensure!(
             total <= MAX_BYTES,
-            "Backup content exceeds 48 MiB. Export individual projects instead."
+            "Backup content exceeds 160 MiB. Export individual projects instead."
         );
         Ok(())
     }
@@ -411,7 +442,7 @@ impl Store {
                 }
                 ensure!(
                     size + file.bytes as usize <= MAX_BYTES,
-                    "Export a smaller project: backup exceeds 48 MiB"
+                    "Export a smaller project: backup exceeds 160 MiB"
                 );
                 let bytes = read(&self.managed_file_path(&file.id)?)?;
                 ensure!(

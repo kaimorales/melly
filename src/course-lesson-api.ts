@@ -1,13 +1,12 @@
 import { backend } from './backend';
 import type { StudySource } from './study-types';
 
-export type LessonStage =
-  'diagnostic' | 'teach' | 'practice' | 'transfer' | 'complete' | 'review';
-export type LessonAction =
-  'answer' | 'hint' | 'reveal' | 'continue' | 'review' | 'revise';
+export type LessonStage = 'diagnostic' | 'teach' | 'practice' | 'transfer' | 'complete' | 'review';
+export type LessonAction = 'answer' | 'hint' | 'reveal' | 'continue' | 'review' | 'revise';
 export type LessonVerdict = 'correct' | 'partial' | 'incorrect' | 'uncertain';
 
 export interface LessonView {
+  sourceScope?: { fileId: string; page?: number | null };
   followups: Array<{ question: string; text: string; sources: StudySource[] }>;
   id: string;
   concept: string;
@@ -42,17 +41,10 @@ export interface CourseProgress {
   dueCount: number;
 }
 export const lesson = {
-  view: (projectId: string, concept: string) =>
-    backend.invoke<LessonView | null>('course_lesson', { projectId, concept }),
-  progress: (projectId: string) =>
-    backend.invoke<CourseProgress>('course_progress', { projectId }),
-  action: (
-    projectId: string,
-    sessionId: string,
-    exerciseId: string,
-    action: LessonAction,
-    answer?: string,
-  ) =>
+  view: (projectId: string, concept: string, scope?: LessonView['sourceScope'], remember = false) =>
+    backend.invoke<LessonView | null>('course_lesson', { projectId, concept, scope, remember }),
+  progress: (projectId: string) => backend.invoke<CourseProgress>('course_progress', { projectId }),
+  action: (projectId: string, sessionId: string, exerciseId: string, action: LessonAction, answer?: string) =>
     backend.invoke<LessonView>('course_lesson_action', {
       projectId,
       sessionId,

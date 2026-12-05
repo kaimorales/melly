@@ -89,6 +89,8 @@ export function courseMaterialsPreview(command: string, args: Record<string, unk
     state = course(project);
   const id = String(args.fileId);
   switch (command) {
+    case 'course_choose_materials':
+      return { ticket: String(args.ticket || 'preview-files'), names: fixture.map((file) => file[1]) };
     case 'course_guidance': {
       const m = state.materials.find(
         (m) => m.file.id === fileId(project, 'syllabus') && m.role === 'syllabus',
@@ -117,6 +119,7 @@ export function courseMaterialsPreview(command: string, args: Record<string, unk
             file: { id, name, folderId: project, bytes: text.length, revision: 'fixture', linkedPath: null },
             role,
             warning: '',
+            indexedPassages: 1,
             answerContent: false,
           });
         return {

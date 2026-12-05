@@ -7,6 +7,15 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
+pub const MAX_COURSE_PDF_BYTES: u64 = 128 * 1024 * 1024;
+
+pub fn managed_file_limit(name: &str) -> u64 {
+    if name.to_ascii_lowercase().ends_with(".pdf") {
+        MAX_COURSE_PDF_BYTES
+    } else {
+        MAX_FILE_BYTES
+    }
+}
 pub const MAX_FILES: usize = 500;
 
 #[derive(Clone, Debug, Serialize)]
@@ -260,6 +269,15 @@ impl Store {
         file: &ProjectFile,
         passages: &[FilePassage],
     ) -> Result<()> {
+        self.replace_project_file_with_details(previous, file, passages, None)
+    }
+    pub(crate) fn replace_project_file_with_details(
+        &self,
+        previous: Option<&str>,
+        file: &ProjectFile,
+        passages: &[FilePassage],
+        details: Option<&crate::course_materials::MaterialDetails>,
+    ) -> Result<()> {
         ensure!(passages.len() <= 2000, "File contains too much text");
         let tx = self.conn.unchecked_transaction()?;
         if let Some(id) = previous {
@@ -274,6 +292,9 @@ impl Store {
         for passage in passages {
             tx.execute("INSERT INTO project_chunks(id,file_id,page,first_line,last_line,content) VALUES(?1,?2,?3,?4,?5,?6)",
                 params![Uuid::new_v4().to_string(),file.id,passage.page,passage.first_line,passage.last_line,passage.text])?;
+        }
+        if let Some(details) = details {
+            self.set_material_details(&file.id, details)?;
         }
         tx.commit()?;
         let _ = self.index_semantic_file(&file.id);
@@ -605,6 +626,9 @@ impl Store {
     pub fn read_project_file(&self, file: &ProjectFile) -> Result<Vec<u8>> {
         self.project_read(file)?.read()
     }
+    pub fn verify_project_file(&self, file: &ProjectFile) -> Result<()> {
+        self.project_read(file)?.verify()
+    }
     pub(crate) fn file_source_reads(
         &self,
         sources: &[Source],
@@ -626,7 +650,7 @@ impl Store {
         for source in sources.iter().filter(|source| source.kind == "file") {
             let citation = self.file_source(&source.id)?;
             if verified.insert(citation.file_id.clone()) {
-                self.read_project_file(&self.project_file(&citation.file_id)?)?;
+                self.verify_project_file(&self.project_file(&citation.file_id)?)?;
             }
         }
         Ok(())
@@ -641,13 +665,41 @@ pub struct ProjectRead {
     revision: String,
 }
 impl ProjectRead {
+    fn limit(&self) -> u64 {
+        if self.identity.is_none() {
+            self.relative
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map_or(MAX_FILE_BYTES, managed_file_limit)
+        } else {
+            MAX_FILE_BYTES
+        }
+    }
+    pub fn verify(&self) -> Result<()> {
+        let current = crate::linked::scoped_revision(
+            &self.root,
+            self.identity,
+            &self.relative,
+            self.limit(),
+        )?;
+        self.ensure_revision(&current)
+    }
     pub fn read(&self) -> Result<Vec<u8>> {
-        let bytes = crate::linked::read_scoped(&self.root, self.identity, &self.relative)?;
+        let bytes = crate::linked::read_scoped_with_limit(
+            &self.root,
+            self.identity,
+            &self.relative,
+            self.limit(),
+        )?;
+        self.ensure_revision(&crate::linked::revision(&bytes))?;
+        Ok(bytes)
+    }
+    fn ensure_revision(&self, revision: &str) -> Result<()> {
         ensure!(
-            crate::linked::revision(&bytes) == self.revision,
+            revision == self.revision,
             "File changed since indexing. Refresh linked files or import the updated file again."
         );
-        Ok(bytes)
+        Ok(())
     }
 }
 impl Store {

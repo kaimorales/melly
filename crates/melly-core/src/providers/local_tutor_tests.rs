@@ -94,7 +94,10 @@ async fn tutor_http_sends_the_complete_long_answer_and_leaves_chat_defaults_inta
             Arc::new(|_| {}),
             CancellationToken::new(),
             Some(8192),
-            limit,
+            limit.map(|reply_tokens| TutorOutput {
+                reply_tokens,
+                schema: None,
+            }),
         )
         .await?;
         let posted = server.await?;
@@ -124,7 +127,10 @@ async fn tutor_http_sends_the_complete_long_answer_and_leaves_chat_defaults_inta
         Arc::new(|_| {}),
         CancellationToken::new(),
         Some(8192),
-        Some(640),
+        Some(TutorOutput {
+            reply_tokens: 640,
+            schema: None,
+        }),
     )
     .await
     .unwrap_err();

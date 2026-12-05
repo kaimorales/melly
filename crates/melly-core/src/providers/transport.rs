@@ -66,6 +66,7 @@ pub(crate) async fn read_stream(
     provider: &str,
     sink: ProviderSink,
     cancel: &CancellationToken,
+    tutor_responses: bool,
 ) -> Result<()> {
     let content_type = response.headers().get(reqwest::header::CONTENT_TYPE);
     // The official ChatGPT plan route can return valid Responses SSE without
@@ -85,6 +86,7 @@ pub(crate) async fn read_stream(
     );
     let mut chunks = response.bytes_stream();
     let mut decoder = Decoder::new(protocol, provider);
+    decoder.collect_final_answer(tutor_responses);
     let mut prefix = headerless_plan.then(Vec::new);
     loop {
         let chunk = tokio::select! { biased; _ = cancel.cancelled() => bail!("Request cancelled"), chunk = chunks.next() => chunk };
@@ -224,6 +226,7 @@ mod tests {
             provider,
             Arc::new(move |e| captured.lock().unwrap().push(e)),
             &CancellationToken::new(),
+            false,
         )
         .await;
         task.abort();
@@ -358,6 +361,7 @@ mod tests {
                     "chatgpt",
                     Arc::new(move |e| captured.lock().unwrap().push(e)),
                     &cancel,
+                    false,
                 ),
             )
             .await
@@ -483,6 +487,7 @@ mod tests {
                 "mock-service",
                 Arc::new(move |e| captured.lock().unwrap().push(e)),
                 &cancel,
+                false,
             ),
         )
         .await
@@ -540,6 +545,7 @@ mod tests {
             "mock-service",
             Arc::new(move |e| captured.lock().unwrap().push(e)),
             &CancellationToken::new(),
+            false,
         )
         .await;
         task.abort();

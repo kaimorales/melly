@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { backend, nativeApp } from './backend';
-import { Icon } from './icons';
+import { Icon, ProviderIcon } from './icons';
 import type { CourseBootstrap } from './types';
 import { courseApi, type Course } from './course-api';
 import { lesson, type CourseProgress } from './course-lesson-api';
@@ -11,27 +11,62 @@ import './courses.css';
 
 const Room = lazy(() => import('./CourseRoom').then((m) => ({ default: m.CourseRoom })));
 const Settings = lazy(() => import('./CoursePreferences').then((m) => ({ default: m.CourseSettings })));
-type Screen = CourseScreen | 'home' | 'settings';
+type Screen = CourseScreen | 'home';
 const blank = (): Course => ({ id: crypto.randomUUID(), title: '', goal: '', examDate: null, minutes: null });
 export default function CourseApp() {
   const [data, setData] = useState<CourseBootstrap | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [current, setCurrent] = useState('');
   const [screen, setScreen] = useState<Screen>('home');
+  const [preferences, setPreferences] = useState(false);
+  const [fileDrag, setFileDrag] = useState(false);
   const [first, setFirst] = useState<string | null>(null);
   const [topic, setTopic] = useState('');
-  const [form, setForm] = useState<{ item: Course; edit: boolean; ticket?: string } | null>(null);
+  const [form, setForm] = useState<{ item: Course; edit: boolean; ticket?: string; names?: string[] } | null>(
+    null,
+  );
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
   const [importState, setImportState] = useState<CourseImportState | null>(null);
+  const [importRecovery, setImportRecovery] = useState<CourseImportState | null>(null);
   const importInFlight = useRef(false);
+  const importVisit = useRef(0);
+  const consumeOpenFile = useCallback(() => {
+    setImportState((old) => (old?.openFileId ? { ...old, openFileId: undefined } : old));
+  }, []);
   const [latest, setLatest] = useState<CourseProgress | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
   const [startupError, setStartupError] = useState('');
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const course = courses.find((c) => c.id === current);
+  useEffect(() => {
+    let live = true;
+    setImportRecovery(null);
+    if (current)
+      void materialsApi
+        .pending(current)
+        .then((pending) => {
+          if (!live || !pending) return;
+          const message =
+            pending < 0
+              ? 'The last import was interrupted. Choose any missing files again.'
+              : (pending === 1 ? 'One file needs' : pending + ' files need') + ' to be added again.';
+          setImportRecovery({ projectId: current, busy: false, results: [], progress: '', error: message });
+        })
+        .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [current, revision]);
+  const shownImport =
+    importState?.projectId === current &&
+    (importState.busy || importState.error || importState.results.length)
+      ? importState
+      : importRecovery?.projectId === current
+        ? importRecovery
+        : null;
   const refresh = useCallback(async () => {
     const [b, c] = await Promise.all([backend.invoke<CourseBootstrap>('course_bootstrap'), courseApi.list()]);
     setData(b);
@@ -77,10 +112,13 @@ export default function CourseApp() {
   }, [screen, recent?.id, revision]);
   const jump = async (c: Course, to: Screen = 'learn', start: string | null = null) => {
     await courseApi.open(c.id);
+    importVisit.current++;
+    consumeOpenFile();
     setCourses((old) => [c, ...old.filter((x) => x.id !== c.id)]);
     setFirst(start);
     setCurrent(c.id);
     setScreen(to);
+    setPreferences(false);
     setNotice('');
   };
   const save = async (item: Course, create: boolean, ticket?: string) => {
@@ -105,20 +143,25 @@ export default function CourseApp() {
       setBusy(false);
     }
   };
-  const openForm = (ticket?: string) => {
+  const openForm = () => {
     setForm({
       item: { ...blank(), title: topic.trim().slice(0, 80), goal: topic.trim() },
       edit: false,
-      ticket,
     });
   };
   const importMaterials = async (projectId: string, ticket?: string) => {
     if (importInFlight.current) return;
     importInFlight.current = true;
+    const visit = importVisit.current;
     setImportState({ projectId, busy: true, progress: '', results: [], error: '' });
     try {
       const results = await materialsApi.add(projectId, ticket);
-      setImportState({ projectId, busy: false, progress: '', results, error: '' });
+      const imported = results.length === 1 && results[0].status !== 'failed' ? results[0] : null;
+      const openFileId =
+        visit === importVisit.current && imported && /\.pdf$/i.test(imported.name)
+          ? (imported.fileId ?? undefined)
+          : undefined;
+      setImportState({ projectId, busy: false, progress: '', results, error: '', openFileId });
       if (results.length) setRevision((n) => n + 1);
     } catch (e) {
       setImportState({ projectId, busy: false, progress: '', results: [], error: String(e) });
@@ -129,10 +172,16 @@ export default function CourseApp() {
   useEffect(() => {
     const off = backend.listen<ImportProgress>(
       'course-import-progress',
-      ({ projectId, index, total, name }) =>
+      ({ projectId, index, total, name, page, pages }) =>
         setImportState((old) =>
           old?.busy && old.projectId === projectId
-            ? { ...old, progress: index + ' of ' + total + ' · ' + name }
+            ? {
+                ...old,
+                progress:
+                  (total > 1 ? index + ' of ' + total + ' · ' : '') +
+                  name +
+                  (page && pages ? ' · Reading page ' + page + ' of ' + pages : ''),
+              }
             : old,
         ),
     );
@@ -140,28 +189,69 @@ export default function CourseApp() {
       void off.then((fn) => fn());
     };
   }, []);
+  const chooseFiles = async (ticket?: string) => {
+    if (busy || importInFlight.current) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      const selection = await courseApi.chooseMaterials(ticket);
+      if (!selection) return;
+      const { names } = selection;
+      const goal = topic.trim();
+      const fileTitle =
+        names[0]
+          .replace(/\.[^.]+$/, '')
+          .replaceAll('_', ' ')
+          .trim() || names[0];
+      const item = {
+        ...blank(),
+        goal,
+        title: Array.from(goal || fileTitle)
+          .slice(0, 80)
+          .join(''),
+      };
+      if (names.length === 1 || goal) {
+        await save(item, true, selection.ticket);
+        setTopic('');
+      } else {
+        setForm({ item: { ...item, title: '' }, edit: false, ticket: selection.ticket, names });
+      }
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const drop = useRef<(ticket: string) => void>(() => {});
   drop.current = (ticket) => {
-    if (busy || importInFlight.current || form || screen === 'settings') {
+    if (busy || importInFlight.current || form || preferences) {
       setNotice('Finish the current action, then drop the files again.');
       return;
     }
     if (course && screen !== 'home') {
       setScreen('materials');
       void importMaterials(course.id, ticket);
-    } else openForm(ticket);
+    } else void chooseFiles(ticket);
   };
   useEffect(() => {
     let active = true;
+    const dragging = backend.listen<boolean>('file-drag', (value) => {
+      if (active) setFileDrag(value);
+    });
     const off = backend.listen<string>('file-drop', (t) => {
-      if (active) drop.current(t);
+      if (active) {
+        setFileDrag(false);
+        drop.current(t);
+      }
     });
     return () => {
       active = false;
+      void dragging.then((fn) => fn());
       void off.then((fn) => fn());
     };
   }, []);
   const nav = (to: CourseScreen) => {
+    setPreferences(false);
     if (course && screen !== 'home') {
       setScreen(to);
     } else if (recent) {
@@ -178,6 +268,7 @@ export default function CourseApp() {
       const dest = ({ '1': 'learn', '2': 'progress', '3': 'review' } as Record<string, CourseScreen>)[e.key];
       if (e.key.toLowerCase() === 'n') {
         e.preventDefault();
+        setPreferences(false);
         setScreen('home');
         requestAnimationFrame(() => input.current?.focus());
       } else if (dest) {
@@ -196,6 +287,7 @@ export default function CourseApp() {
       (!nativeApp || p.id !== 'mock'),
   );
   const home = () => {
+    setPreferences(false);
     setScreen('home');
     setFirst(null);
     setNotice('');
@@ -203,82 +295,112 @@ export default function CourseApp() {
   const nextStudy = latest?.concepts.find((c) => c.name === latest.nextConcept);
   const futureReview = nextStudy?.dueAt && nextStudy.dueAt > Date.now() ? nextStudy.dueAt : null;
   const welcome = (
-    <main className="course-page course-welcome">
-      <div className="course-mark">
-        <img
-          src={theme === 'dark' ? '/branding/melly-white-on-black.png' : '/branding/melly-black-on-white.png'}
-          alt=""
-        />
-      </div>
-      <h1>What do you want to understand?</h1>
-      <form
-        className="course-topic"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void startTopic();
-        }}
-      >
-        <label className="course-sr" htmlFor="course-topic">
-          What do you want to understand?
-        </label>
-        <input
-          id="course-topic"
-          ref={input}
-          placeholder="A topic, a question, or a skill…"
-          value={topic}
-          maxLength={1000}
-          onChange={(e) => setTopic(e.target.value)}
-        />
-        <button
-          className="button primary"
-          disabled={!topic.trim() || busy || !data}
-          aria-label="Start learning"
-        >
-          Start learning
-          <Icon name="right" />
-        </button>
-      </form>
-      {recent && (
-        <section className="course-resume">
-          <small>Continue studying</small>
-          <h2>{latest?.nextConcept || recent.title}</h2>
-          <p>
-            {latest?.nextConcept && latest.nextConcept !== recent.title ? recent.title + ' · ' : ''}
-            {latest?.dueCount
-              ? latest.dueCount +
-                (latest.dueCount === 1 ? ' concept is' : ' concepts are') +
-                ' due for review'
-              : futureReview
-                ? 'Next review on ' +
-                  new Date(futureReview).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
-                : 'Pick up your course'}
-          </p>
-          <button
-            className="button primary"
-            onClick={() =>
-              void jump(recent, latest?.dueCount ? 'review' : futureReview ? 'progress' : 'learn').catch(
-                (e) => setNotice(String(e)),
-              )
-            }
-          >
-            {latest?.dueCount ? 'Review now' : futureReview ? 'View progress' : 'Resume course'}
-            <Icon name="right" />
+    <main className="course-home">
+      <div className="course-scroll">
+        <div className="empty-state course-home-prompt">
+          <h1>What do you want to understand?</h1>
+          <button className="button" disabled={!data || busy} onClick={() => openForm()}>
+            <Icon name="folder" /> Create a course
           </button>
-        </section>
-      )}
-      <div className="course-create-row">
-        <button className="button" disabled={!data} onClick={() => openForm()}>
-          <Icon name="plus" />
-          Create a course
-        </button>
-        <span>or drop your course materials here</span>
+          {recent && (
+            <section className="course-resume">
+              <small>Continue studying</small>
+              <h2>{latest?.nextConcept || recent.title}</h2>
+              <p>
+                {latest?.nextConcept && latest.nextConcept !== recent.title ? recent.title + ' · ' : ''}
+                {latest?.dueCount
+                  ? latest.dueCount +
+                    (latest.dueCount === 1 ? ' concept is' : ' concepts are') +
+                    ' due for review'
+                  : futureReview
+                    ? 'Next review on ' +
+                      new Date(futureReview).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
+                    : 'Pick up your course'}
+              </p>
+              <button
+                className="button primary"
+                onClick={() =>
+                  void jump(recent, latest?.dueCount ? 'review' : futureReview ? 'progress' : 'learn').catch(
+                    (e) => setNotice(String(e)),
+                  )
+                }
+              >
+                {latest?.dueCount ? 'Review now' : futureReview ? 'View progress' : 'Resume course'}
+                <Icon name="right" />
+              </button>
+            </section>
+          )}
+        </div>
+      </div>
+      <div className="composer-area">
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void startTopic();
+          }}
+        >
+          <label htmlFor="course-topic" className="course-sr">
+            What do you want to understand?
+          </label>
+          <textarea
+            id="course-topic"
+            ref={input}
+            rows={2}
+            maxLength={1000}
+            placeholder="Ask a question or drop a PDF"
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void startTopic();
+              }
+            }}
+          />
+          <div className="composer-controls">
+            <button
+              type="button"
+              className="round-control learning-sources-trigger"
+              disabled={!data || busy || !!importState?.busy}
+              onClick={() => void chooseFiles()}
+            >
+              <Icon name="plus" /> Open files…
+            </button>
+            <button
+              type="button"
+              className="course-tutor-pill"
+              onClick={() => setPreferences(true)}
+              title="Change lesson tutor in Settings"
+              aria-label="Choose lesson tutor"
+            >
+              {provider && <ProviderIcon id={provider.id} theme={theme} small />}
+              <span>{provider ? data?.settings.defaultModel : 'Choose tutor'}</span>
+              <Icon name="down" />
+            </button>
+            <button
+              className="round-control send"
+              disabled={!topic.trim() || busy || !data}
+              title="Start learning"
+              aria-label="Start learning"
+            >
+              <Icon name="up" />
+            </button>
+          </div>
+        </form>
       </div>
     </main>
   );
   return (
-    <div className={'course-app' + (collapsed ? ' rail-hidden' : '')}>
-      <aside aria-label="Study navigation" className="course-rail">
-        <div className="course-brand" data-tauri-drag-region>
+    <div
+      className={
+        'app course-app ' +
+        (nativeApp ? 'native' : 'browser-preview') +
+        (collapsed ? ' rail-hidden sidebar-hidden' : '')
+      }
+    >
+      <aside aria-label="Study navigation" className="sidebar course-rail">
+        <div className="chrome course-brand" data-tauri-drag-region>
           <button onClick={home} aria-label="Melly home">
             Melly
           </button>
@@ -286,28 +408,49 @@ export default function CourseApp() {
             <Icon name="sidebar" />
           </button>
         </div>
-        <nav aria-label="Study">
+        <nav className="nav" aria-label="Study">
+          <button className="nav-row" onClick={home}>
+            <Icon name="edit" />
+            New topic
+          </button>
           <button
-            aria-current={screen === 'learn' || screen === 'home' ? 'page' : undefined}
+            className="nav-row"
+            aria-current={!preferences && (screen === 'learn' || screen === 'home') ? 'page' : undefined}
             onClick={() => nav('learn')}
           >
             <Icon name="book" />
             Learn
           </button>
-          <button aria-current={screen === 'progress' ? 'page' : undefined} onClick={() => nav('progress')}>
+          <button
+            className="nav-row"
+            aria-current={!preferences && screen === 'progress' ? 'page' : undefined}
+            onClick={() => nav('progress')}
+          >
             <Icon name="path" />
             Progress
           </button>
-          <button aria-current={screen === 'review' ? 'page' : undefined} onClick={() => nav('review')}>
+          <button
+            className="nav-row"
+            aria-current={!preferences && screen === 'review' ? 'page' : undefined}
+            onClick={() => nav('review')}
+          >
             <Icon name="clock" />
             Review
+          </button>
+          <button
+            className="nav-row"
+            aria-current={preferences ? 'page' : undefined}
+            onClick={() => setPreferences(true)}
+          >
+            <Icon name="settings" />
+            Settings
           </button>
         </nav>
         {courses.length > 0 && (
           <select
             className="compact-course-picker"
             aria-label="Switch course"
-            value={screen === 'home' || screen === 'settings' ? '' : current}
+            value={screen === 'home' || preferences ? '' : current}
             onChange={(e) => {
               const selected = courses.find((c) => c.id === e.target.value);
               if (selected) void jump(selected).catch((err) => setNotice(String(err)));
@@ -323,39 +466,25 @@ export default function CourseApp() {
             ))}
           </select>
         )}
-        <div className="course-list-heading">
+        <div className="section-label course-list-heading">
           <h2>Courses</h2>
           <button className="icon-button" aria-label="Create a course" onClick={() => openForm()}>
             <Icon name="plus" />
           </button>
         </div>
-        <div className="course-list">
+        <div className="sidebar-list course-list">
           {courses.map((c) => (
             <button
               key={c.id}
-              aria-current={
-                c.id === current && screen !== 'home' && screen !== 'settings' ? 'true' : undefined
-              }
+              aria-current={c.id === current && screen !== 'home' && !preferences ? 'true' : undefined}
               onClick={() => void jump(c).catch((e) => setNotice(String(e)))}
             >
-              {c.title}
+              <Icon name="folder" />
+              <span>{c.title}</span>
             </button>
           ))}
         </div>
-        <div className="course-rail-foot">
-          <button onClick={home}>
-            <Icon name="edit" />
-            New topic
-          </button>
-          <button
-            aria-current={screen === 'settings' ? 'page' : undefined}
-            onClick={() => setScreen('settings')}
-          >
-            <Icon name="settings" />
-            Settings
-          </button>
-          {!nativeApp && <small>Synthetic browser preview</small>}
-        </div>
+        {!nativeApp && <div className="sidebar-foot course-rail-foot">Synthetic browser preview</div>}
       </aside>
       <section className="course-main">
         {collapsed && (
@@ -386,16 +515,25 @@ export default function CourseApp() {
             </button>
           </div>
         )}
-        {screen === 'home' ? (
+        {fileDrag && !form && !preferences && !busy && !importState?.busy && (
+          <div className="file-drop-overlay course-drop-target" aria-hidden="true">
+            <Icon name="plus" />
+            <span>
+              {screen === 'home' ? 'Study these files' : 'Add to ' + (course?.title || 'course materials')}
+            </span>
+          </div>
+        )}
+        {preferences && data && (
           <>
-            <header className="course-bar" data-tauri-drag-region>
-              <span>Learn</span>
-            </header>
-            <div className="course-scroll">{welcome}</div>
-          </>
-        ) : screen === 'settings' && data ? (
-          <>
-            <header className="course-bar" data-tauri-drag-region>
+            <header className="main-header course-bar course-preferences-header" data-tauri-drag-region>
+              <button
+                className="icon-button"
+                aria-label="Back to study"
+                title="Back to study"
+                onClick={() => setPreferences(false)}
+              >
+                <Icon name="right" style={{ transform: 'rotate(180deg)' }} />
+              </button>
               <span>Settings</span>
             </header>
             <div className="course-scroll">
@@ -404,40 +542,52 @@ export default function CourseApp() {
               </Suspense>
             </div>
           </>
-        ) : course ? (
-          <Suspense fallback={<p className="course-loading">Opening course…</p>}>
-            <Room
-              key={course.id}
-              course={course}
-              screen={screen === 'settings' ? 'learn' : screen}
-              go={setScreen}
-              provider={provider}
-              model={data?.settings.defaultModel || ''}
-              settings={() => setScreen('settings')}
-              revision={revision}
-              importState={importState?.projectId === course.id ? importState : null}
-              importBusy={!!importState?.busy}
-              addFiles={() => void importMaterials(course.id)}
-              firstTopic={first}
-              onConsumed={() => setFirst(null)}
-              details={() => setForm({ item: course, edit: true })}
-            />
-          </Suspense>
-        ) : (
-          <main className="course-page">
-            <h1>{screen === 'review' ? 'Review' : 'Progress'}</h1>
-            <p>Choose a course to see your study history.</p>
-            <button className="button" onClick={() => openForm()}>
-              Create a course
-            </button>
-          </main>
         )}
+        <div className="course-pane" hidden={preferences && !!data}>
+          {screen === 'home' ? (
+            <>
+              <header className="main-header course-bar" data-tauri-drag-region>
+                <span>Learn</span>
+              </header>
+              {welcome}
+            </>
+          ) : course ? (
+            <Suspense fallback={<p className="course-loading">Opening course…</p>}>
+              <Room
+                key={course.id}
+                course={course}
+                screen={screen}
+                go={setScreen}
+                provider={provider}
+                model={data?.settings.defaultModel || ''}
+                settings={() => setPreferences(true)}
+                revision={revision}
+                importState={shownImport}
+                consumeOpenFile={consumeOpenFile}
+                importBusy={!!importState?.busy}
+                addFiles={() => void importMaterials(course.id)}
+                firstTopic={first}
+                onConsumed={() => setFirst(null)}
+                details={() => setForm({ item: course, edit: true })}
+              />
+            </Suspense>
+          ) : (
+            <main className="course-page">
+              <h1>{screen === 'review' ? 'Review' : 'Progress'}</h1>
+              <p>Choose a course to see your study history.</p>
+              <button className="button" onClick={() => openForm()}>
+                Create a course
+              </button>
+            </main>
+          )}
+        </div>
       </section>
       {form && (
         <CourseForm
           key={form.item.id}
           title={form.edit ? 'Course details' : 'Create a course'}
           initial={form.item}
+          files={form.names}
           close={() => setForm(null)}
           existing={form.edit ? [] : (data?.folders || []).filter((f) => !courses.some((c) => c.id === f.id))}
           adopt={async (id) => {

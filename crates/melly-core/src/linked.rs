@@ -23,18 +23,17 @@ pub fn root_identity(root: &Path) -> Result<(u64, u64)> {
     Ok((meta.dev(), meta.ino()))
 }
 
-#[cfg(unix)]
 pub fn read_scoped(root: &Path, identity: Option<(u64, u64)>, relative: &Path) -> Result<Vec<u8>> {
     read_scoped_with_limit(root, identity, relative, crate::projects::MAX_FILE_BYTES)
 }
 
 #[cfg(unix)]
-pub fn read_scoped_with_limit(
+fn open_scoped(
     root: &Path,
     identity: Option<(u64, u64)>,
     relative: &Path,
     limit: u64,
-) -> Result<Vec<u8>> {
+) -> Result<(File, u64)> {
     use std::{
         ffi::CString,
         os::{
@@ -87,29 +86,52 @@ pub fn read_scoped_with_limit(
         metadata.is_file() && metadata.len() <= limit,
         "File exceeds the supported size or is not a regular file"
     );
-    let mut bytes = Vec::new();
-    directory.take(limit + 1).read_to_end(&mut bytes)?;
+    Ok((directory, metadata.len()))
+}
+
+pub fn read_scoped_with_limit(
+    root: &Path,
+    identity: Option<(u64, u64)>,
+    relative: &Path,
+    limit: u64,
+) -> Result<Vec<u8>> {
+    let (file, length) = open_scoped(root, identity, relative, limit)?;
+    let mut bytes = Vec::with_capacity(length as usize + 1);
+    file.take(limit + 1).read_to_end(&mut bytes)?;
     ensure!(
         bytes.len() as u64 <= limit,
         "File exceeds the supported size"
     );
     Ok(bytes)
 }
+
+/// Verify a managed original before sending indexed text, without retaining another copy.
+pub(crate) fn scoped_revision(
+    root: &Path,
+    identity: Option<(u64, u64)>,
+    relative: &Path,
+    limit: u64,
+) -> Result<String> {
+    let (file, _) = open_scoped(root, identity, relative, limit)?;
+    let mut input = file.take(limit + 1);
+    let mut hash = Sha256::new();
+    let mut buf = [0u8; 32 * 1024];
+    loop {
+        let read = input.read(&mut buf)?;
+        if read == 0 {
+            break;
+        }
+        hash.update(&buf[..read]);
+    }
+    ensure!(input.limit() > 0, "File exceeds the supported size");
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 #[cfg(not(unix))]
 pub fn root_identity(_: &Path) -> Result<(u64, u64)> {
     anyhow::bail!("Linked folders require a Unix host")
 }
 #[cfg(not(unix))]
-pub fn read_scoped(_: &Path, _: Option<(u64, u64)>, _: &Path) -> Result<Vec<u8>> {
-    anyhow::bail!("Scoped file reads require a Unix host")
-}
-
-#[cfg(not(unix))]
-pub fn read_scoped_with_limit(
-    _: &Path,
-    _: Option<(u64, u64)>,
-    _: &Path,
-    _: u64,
-) -> Result<Vec<u8>> {
+fn open_scoped(_: &Path, _: Option<(u64, u64)>, _: &Path, _: u64) -> Result<(File, u64)> {
     anyhow::bail!("Scoped file reads require a Unix host")
 }

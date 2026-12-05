@@ -9,6 +9,8 @@ export interface Course {
   minutes: number | null;
 }
 export const courseApi = {
+  chooseMaterials: (ticket?: string) =>
+    backend.invoke<{ ticket: string; names: string[] } | null>('course_choose_materials', { ticket }),
   list: () => backend.invoke<Course[]>('courses'),
   save: (item: Course, create: boolean) => backend.invoke<Course>('save_course', { item, create }),
   open: (projectId: string) => backend.invoke<void>('open_course', { projectId }),

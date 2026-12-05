@@ -1,6 +1,6 @@
 //! Fixed cloud routes, bounded streaming, and credential-isolated transport.
 //! No provider credentials or raw request/response bodies are logged or exposed in errors.
-use crate::models::{Connection, ModelInfo, ProviderRequest, ProviderSink, Source};
+use crate::models::{Connection, ModelInfo, ProviderRequest, ProviderSink, Source, TutorOutput};
 use anyhow::{Result, ensure};
 use tokio_util::sync::CancellationToken;
 
@@ -91,7 +91,7 @@ pub(crate) async fn stream_with_context(
     sink: ProviderSink,
     cancel: CancellationToken,
     context: Option<usize>,
-    tutor_json_tokens: Option<usize>,
+    tutor: Option<TutorOutput>,
 ) -> Result<()> {
     transport::check_cancel(&cancel)?;
     validate_connection(&request.connection)?;
@@ -106,10 +106,16 @@ pub(crate) async fn stream_with_context(
         return mock::stream(request, guarded, cancel).await;
     }
     if request.connection.provider_id == "ollama-local" {
-        return local::stream(request, guarded, cancel, context, tutor_json_tokens).await;
+        return local::stream(request, guarded, cancel, context, tutor).await;
     }
     let (url, mut body, protocol) = protocol::request(&request)?;
     let provider = &request.connection.provider_id;
+    let tutor_responses = tutor.is_some() && matches!(protocol, sse::Protocol::Responses);
+    if tutor_responses && let Some(schema) = tutor.and_then(|output| output.schema) {
+        body["text"] = serde_json::json!({"format": {
+            "type": "json_schema", "name": "melly_lesson", "schema": schema, "strict": true
+        }});
+    }
     let client = if compatible::is_custom(provider) {
         compatible::client(&url)?
     } else {
@@ -127,7 +133,15 @@ pub(crate) async fn stream_with_context(
     }
     let http = authenticated(http.json(&body), provider, credential.as_deref())?;
     let response = transport::send(http, provider, &cancel).await?;
-    transport::read_stream(response, protocol, provider, guarded, &cancel).await
+    transport::read_stream(
+        response,
+        protocol,
+        provider,
+        guarded,
+        &cancel,
+        tutor_responses,
+    )
+    .await
 }
 
 fn authenticated(

@@ -360,8 +360,74 @@ fn blocks(p: &FilePassage) -> Vec<ReaderBlock> {
     result
 }
 
-/// Validate the quote against the current bytes before attaching it to a chat.
-/// The read descriptor checks the indexed revision and every path component.
+pub(crate) fn note_page_title(
+    store: &Arc<Mutex<Store>>,
+    project: &str,
+    file: &str,
+    locator: &str,
+) -> Result<String> {
+    let Some(Location::Page(page)) = Location::parse(locator) else {
+        anyhow::bail!("Select a page or text passage first")
+    };
+    let doc = load(store, project, file)?;
+    let count = match doc.format {
+        "pdf" => pdf::page_count(&doc.bytes)?,
+        "slides" => doc
+            .passages
+            .iter()
+            .filter_map(|p| p.page)
+            .max()
+            .unwrap_or(1),
+        _ => anyhow::bail!("Select a text passage to attach this note"),
+    };
+    ensure!(page <= count, "This page is unavailable");
+    Ok(doc.title)
+}
+
+/// Use the original physical page when a quote falls outside the bounded PDF search index.
+fn text_for_quote(
+    doc: &Snapshot,
+    location: &Location,
+    quote: &str,
+    course_discussion: bool,
+) -> Result<String> {
+    let indexed = doc.scoped_text(location)?;
+    let allows_discussion = |text: &str| {
+        ensure!(
+            !melly_core::course_materials::contains_key(text),
+            "This page contains answer material and is excluded from tutor discussions."
+        );
+        Ok::<(), anyhow::Error>(())
+    };
+    if course_discussion {
+        allows_discussion(&indexed)?;
+    }
+    let in_index = quote_in(&indexed, quote);
+    if (course_discussion || !in_index)
+        && doc.format == "pdf"
+        && let Location::Page(page) = location
+    {
+        let original = pdf::page_text(&doc.bytes, *page)?;
+        if course_discussion {
+            allows_discussion(&original)?;
+        }
+        if !in_index {
+            return Ok(original);
+        }
+    }
+    Ok(indexed)
+}
+
+pub(crate) fn resolve_course_passage(
+    store: &Arc<Mutex<Store>>,
+    project_id: &str,
+    file_id: &str,
+    locator: &str,
+    quote: &str,
+) -> Result<(String, String)> {
+    resolve_quote(store, project_id, file_id, locator, quote, true)
+}
+
 pub fn resolve_passage(
     store: &Arc<Mutex<Store>>,
     project_id: &str,
@@ -369,14 +435,26 @@ pub fn resolve_passage(
     locator: &str,
     quote: &str,
 ) -> Result<(String, String)> {
+    resolve_quote(store, project_id, file_id, locator, quote, false)
+}
+
+/// The read descriptor checks the indexed revision and every path component.
+fn resolve_quote(
+    store: &Arc<Mutex<Store>>,
+    project_id: &str,
+    file_id: &str,
+    locator: &str,
+    quote: &str,
+    course_discussion: bool,
+) -> Result<(String, String)> {
     ensure!(
         !quote.trim().is_empty() && quote.len() <= QUOTE_LIMIT,
         "Select a passage up to 8 KiB"
     );
     let location = Location::parse(locator).context("Unknown file passage location")?;
     let doc = load(store, project_id, file_id)?;
-    let text = doc.scoped_text(&location)?;
     let normalized_quote = normalized(quote);
+    let text = text_for_quote(&doc, &location, &normalized_quote, course_discussion)?;
     ensure!(
         quote_in(&text, &normalized_quote),
         "This quote is no longer present at its saved location. Reopen the file to select it again."
@@ -406,9 +484,7 @@ fn select_page(
         return (initial, false, None);
     };
     if let Some(location) = location
-        && doc
-            .scoped_text(&location)
-            .is_ok_and(|text| quote_in(&text, &quote))
+        && text_for_quote(doc, &location, &quote, false).is_ok_and(|text| quote_in(&text, &quote))
     {
         let exact_page = doc
             .passages
@@ -423,7 +499,7 @@ fn select_page(
             })
             .map(|(idx, p)| doc.page_for(idx, p));
         return (
-            exact_page.unwrap_or(initial),
+            exact_page.or(anchored).unwrap_or(initial),
             false,
             locator.map(str::to_owned),
         );

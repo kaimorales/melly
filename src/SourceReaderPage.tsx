@@ -85,7 +85,8 @@ function linePlacement(x: number, y: number, width: number, height: number, angl
   };
 }
 
-export function FilePageBody({ data, textMode, selection, onSelect }: {
+export function FilePageBody({ data, textMode, selection, onSelect, imageAlt }: {
+  imageAlt?: string;
   data: FileReaderPage; textMode: boolean; selection: ReaderReference | null; onSelect(block: ReaderBlock): void;
 }) {
   const image = data.image;
@@ -95,7 +96,7 @@ export function FilePageBody({ data, textMode, selection, onSelect }: {
     const selectionText = collapseWhitespace(selection?.quote || '');
     return <div className="reader-sheet">
       <div className="reader-printed-page" style={{ aspectRatio: image.width + ' / ' + image.height }}>
-        <img src={image.dataUrl} width={image.width} height={image.height} alt={'Page ' + data.page + ' of ' + data.title} draggable={false} />
+        <img src={image.dataUrl} width={image.width} height={image.height} alt={imageAlt || 'Page ' + data.page + ' of ' + data.title} draggable={false} />
         <svg className="reader-text-layer" viewBox={'0 0 1000 ' + vbHeight} role="group" aria-label="Selectable page text">
           {image.lines.map((line, i) => {
             const text = collapseWhitespace(line.text);

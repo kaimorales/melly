@@ -12,7 +12,7 @@ export function ReaderPagination({data, go}: {data: FileReaderPage; go(page:numb
   };
   return <div className="reader-pagination">
     <button className="icon-button" aria-label="Previous page" disabled={data.page <= 1} onClick={() => go(data.page - 1)}><Icon name="chevron" /></button>
-    <label>{data.format==='pdf'?'Page':'Part'} <input aria-label={data.format==='pdf'?'Go to page':'Go to part'} type="number" inputMode="numeric"
+    <label>{data.format==='slides'?'Slide':data.format==='pdf'?'Page':'Part'} <input aria-label={data.format==='slides'?'Go to slide':data.format==='pdf'?'Go to page':'Go to part'} type="number" inputMode="numeric"
       min={1} max={data.pageCount} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={commit}
       onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();} else if(e.key==='Escape'){setDraft(String(data.page));}}} />
       <span>of {data.pageCount}</span></label>

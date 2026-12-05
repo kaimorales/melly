@@ -184,17 +184,9 @@ pub async fn stream(
     sink: ProviderSink,
     cancel: CancellationToken,
     context_limit: Option<usize>,
-    tutor_json_tokens: Option<usize>,
+    tutor: Option<TutorOutput>,
 ) -> Result<()> {
-    stream_at(
-        BASE,
-        request,
-        sink,
-        cancel,
-        context_limit,
-        tutor_json_tokens,
-    )
-    .await
+    stream_at(BASE, request, sink, cancel, context_limit, tutor).await
 }
 
 async fn stream_at(
@@ -203,7 +195,7 @@ async fn stream_at(
     sink: ProviderSink,
     cancel: CancellationToken,
     context_limit: Option<usize>,
-    tutor_json_tokens: Option<usize>,
+    tutor: Option<TutorOutput>,
 ) -> Result<()> {
     ensure!(
         request.tools.is_empty() && !request.web_search,
@@ -226,7 +218,8 @@ async fn stream_at(
     sink(ProviderEvent::ContextCapacity(capacity));
     let context = context_limit.map_or(capacity, |limit| limit.min(capacity));
     let mut body = json!({"model":request.connection.model_id,"stream":true,"options":{"num_ctx":context,"num_predict":response_budget(context)}});
-    if let Some(reply) = tutor_json_tokens {
+    if let Some(ref output) = tutor {
+        let reply = output.reply_tokens;
         let [input] = request.messages.as_slice() else {
             bail!("Expected one bounded tutor task")
         };
@@ -237,7 +230,7 @@ async fn stream_at(
         );
         body["messages"] = json!([{"role":"system","content":request.system_prompt},{"role":"user","content":input.content}]);
         body["options"]["num_predict"] = json!(reply.min(response_budget(context)));
-        body["format"] = json!("json");
+        body["format"] = output.schema.clone().unwrap_or_else(|| json!("json"));
         body["truncate"] = json!(false);
         body["shift"] = json!(false);
         if let Some(values) = details["thinking"]["values"].as_array() {
@@ -256,14 +249,14 @@ async fn stream_at(
         body["messages"] = json!(history(&request, context)?);
     }
     let chat = client()?.post(format!("{base}/api/chat")).json(&body);
-    let response = if tutor_json_tokens.is_some() {
+    let response = if tutor.is_some() {
         send_tutor(chat, &cancel).await?
     } else {
         send(chat, &cancel).await?
     };
     let mut stream = response.bytes_stream();
     let mut decoder = Decoder {
-        tutor: tutor_json_tokens.is_some(),
+        tutor: tutor.is_some(),
         ..Default::default()
     };
     loop {

@@ -9,6 +9,37 @@ use serde::Serialize;
 use std::path::PathBuf;
 use tauri::{Emitter, State};
 
+#[derive(Serialize)]
+pub struct MaterialSelection {
+    ticket: String,
+    names: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn course_choose_materials(
+    app: tauri::AppHandle,
+    s: State<'_, AppState>,
+    ticket: Option<String>,
+) -> Reply<Option<MaterialSelection>> {
+    let ticket = if let Some(ticket) = ticket {
+        ticket
+    } else {
+        let paths = crate::attachments::pick_paths(&app, false, true).await?;
+        if paths.is_empty() {
+            return Ok(None);
+        }
+        s.file_drop.lock().unwrap().issue(&paths)
+    };
+    let names = s.file_drop.lock().unwrap().filenames(&ticket)?;
+    if names.is_empty() || names.len() > 32 {
+        return Err("Choose between 1 and 32 course files.".into());
+    }
+    if !names.iter().any(|name| supported(name)) {
+        return Err("Choose a PDF, PowerPoint, text, Markdown or image file.".into());
+    }
+    Ok(Some(MaterialSelection { ticket, names }))
+}
+
 #[tauri::command]
 pub fn course_materials(s: State<'_, AppState>, project_id: String) -> Reply<Vec<Material>> {
     s.engine
@@ -18,6 +49,16 @@ pub fn course_materials(s: State<'_, AppState>, project_id: String) -> Reply<Vec
         .course_materials(&project_id)
         .map_err(error)
 }
+#[tauri::command]
+pub fn course_import_pending(s: State<'_, AppState>, project_id: String) -> Reply<Option<i32>> {
+    s.engine
+        .store
+        .lock()
+        .unwrap()
+        .course_import_pending(&project_id)
+        .map_err(error)
+}
+
 #[tauri::command]
 pub async fn course_guidance(
     s: State<'_, AppState>,
@@ -81,6 +122,10 @@ struct Progress<'a> {
     name: &'a str,
     index: usize,
     total: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pages: Option<usize>,
 }
 
 fn supported(name: &str) -> bool {
@@ -130,7 +175,11 @@ pub async fn course_open_original(
     .map_err(error)
 }
 
-fn extract(name: &str, bytes: &[u8]) -> Reply<(Vec<FilePassage>, MaterialDetails)> {
+fn extract(
+    name: &str,
+    bytes: &[u8],
+    progress: &mut dyn FnMut(usize, usize),
+) -> Reply<(Vec<FilePassage>, MaterialDetails)> {
     if !supported(name) {
         return Err(
             "Choose a PDF, PowerPoint (.pptx), text, Markdown or supported image file.".into(),
@@ -138,8 +187,15 @@ fn extract(name: &str, bytes: &[u8]) -> Reply<(Vec<FilePassage>, MaterialDetails
     }
     let lower = name.to_lowercase();
     let mut warning = default_warning(name).to_string();
+    let mut pdf_answers = false;
     let (passages, empty) = if lower.ends_with(".pdf") {
-        crate::pdf::pdf_passages(bytes, true)?
+        let index = crate::pdf::pdf_passages(bytes, true, progress)?;
+        pdf_answers = index.answer_content;
+        if let Some(coverage) = index.coverage {
+            warning.push(' ');
+            warning.push_str(&coverage);
+        }
+        (index.passages, index.empty_pages)
     } else if lower.ends_with(".pptx") {
         melly_core::course_materials::slides::extract(bytes).map_err(error)?
     } else if crate::ocr::is_image(name) {
@@ -164,15 +220,25 @@ fn extract(name: &str, bytes: &[u8]) -> Reply<(Vec<FilePassage>, MaterialDetails
             warning.push_str(" On-device OCR checks up to 20 scanned pages per document.");
         }
         warning = format!(
-            "No indexed text on {label} {}. {warning}",
+            "No indexed text on {label} {}{}. {warning}",
             empty
                 .iter()
+                .take(10)
                 .map(u32::to_string)
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join(", "),
+            if empty.len() > 10 {
+                format!(" and {} more", empty.len() - 10)
+            } else {
+                String::new()
+            }
         );
     }
-    let details = MaterialDetails::new(name, &passages, warning);
+    let mut details = MaterialDetails::new(name, &passages, warning);
+    if pdf_answers {
+        details.answer_content = true;
+        details.role = MaterialRole::AnswerKey;
+    }
     Ok((passages, details))
 }
 fn import_one(
@@ -180,8 +246,9 @@ fn import_one(
     project: &str,
     path: &std::path::Path,
     name: &str,
+    progress: &mut dyn FnMut(usize, usize),
 ) -> Reply<(String, bool)> {
-    let bytes = project_files::read_file(path).map_err(error)?;
+    let bytes = project_files::read_course_file(path).map_err(error)?;
     let revision = melly_core::linked::revision(&bytes);
     let existing = {
         let store = engine.store.lock().unwrap();
@@ -192,7 +259,7 @@ fn import_one(
             .find(|f| {
                 f.linked_path.is_none()
                     && f.revision == revision
-                    && store.read_project_file(f).is_ok()
+                    && store.verify_project_file(f).is_ok()
             })
     };
     if let Some(existing) = existing {
@@ -207,7 +274,7 @@ fn import_one(
         }
         return Ok((existing.id, true));
     }
-    let (passages, details) = extract(name, &bytes)?;
+    let (passages, details) = extract(name, &bytes, progress)?;
     let file = project_files::publish_managed_file(
         engine,
         project.to_owned(),
@@ -223,7 +290,7 @@ fn import_batch(
     engine: &melly_core::engine::Engine,
     project: &str,
     paths: Vec<PathBuf>,
-    mut progress: impl FnMut(&str, usize, usize),
+    mut progress: impl FnMut(Progress<'_>),
 ) -> Reply<Vec<ImportResult>> {
     if paths.len() > 32 {
         return Err("Choose up to 32 files at a time.".into());
@@ -235,6 +302,15 @@ fn import_batch(
         .ensure_active_project(project)
         .map_err(error)?;
     let total = paths.len();
+    if total == 0 {
+        return Ok(Vec::new());
+    }
+    engine
+        .store
+        .lock()
+        .unwrap()
+        .set_course_import_pending(project, -1)
+        .map_err(error)?;
     let mut result = Vec::new();
     for (index, path) in paths.into_iter().enumerate() {
         let name = path
@@ -242,8 +318,22 @@ fn import_batch(
             .and_then(|s| s.to_str())
             .unwrap_or("Unnamed source")
             .to_owned();
-        progress(&name, index + 1, total);
-        let item = match import_one(engine, project, &path, &name) {
+        let file_progress = Progress {
+            project_id: project,
+            name: &name,
+            index: index + 1,
+            total,
+            page: None,
+            pages: None,
+        };
+        progress(file_progress.clone());
+        let item = match import_one(engine, project, &path, &name, &mut |page, pages| {
+            progress(Progress {
+                page: Some(page),
+                pages: Some(pages),
+                ..file_progress.clone()
+            });
+        }) {
             Ok((id, duplicate)) => ImportResult {
                 name,
                 file_id: Some(id),
@@ -259,6 +349,13 @@ fn import_batch(
         };
         result.push(item);
     }
+    let failed = result.iter().filter(|item| item.status == "failed").count() as i32;
+    engine
+        .store
+        .lock()
+        .unwrap()
+        .set_course_import_pending(project, failed)
+        .map_err(error)?;
     Ok(result)
 }
 #[tauri::command]
@@ -283,16 +380,8 @@ pub async fn course_import_materials(
     let operations = s.project_operations.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _lock = operations.lock().unwrap();
-        import_batch(&engine, &project_id, paths, |name, index, total| {
-            let _ = app.emit(
-                "course-import-progress",
-                Progress {
-                    project_id: &project_id,
-                    name,
-                    index,
-                    total,
-                },
-            );
+        import_batch(&engine, &project_id, paths, |progress| {
+            let _ = app.emit("course-import-progress", progress);
         })
     })
     .await
@@ -377,8 +466,10 @@ mod tests {
         let mut paths = names.iter().map(|n| fixtures.join(n)).collect::<Vec<_>>();
         paths.push(fixtures.join("Missing.txt"));
         let mut progress = Vec::new();
-        let batch = import_batch(&engine, &course.id, paths, |name, i, n| {
-            progress.push((name.to_owned(), i, n))
+        let batch = import_batch(&engine, &course.id, paths, |p| {
+            if p.page.is_none() {
+                progress.push((p.name.to_owned(), p.index, p.total));
+            }
         })
         .map_err(anyhow::Error::msg)?;
         assert_eq!(progress.len(), 6);
@@ -389,7 +480,7 @@ mod tests {
             &engine,
             &course.id,
             vec![fixtures.join("Syllabus.md")],
-            |_, _, _| {},
+            |_| {},
         )
         .map_err(anyhow::Error::msg)?;
         assert_eq!(second[0].status, "duplicate");

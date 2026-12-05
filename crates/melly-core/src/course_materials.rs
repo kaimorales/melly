@@ -11,6 +11,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+mod retrieval;
 pub mod slides;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -79,6 +80,7 @@ pub struct MaterialDetails {
 #[serde(rename_all = "camelCase")]
 pub struct Material {
     pub file: ProjectFile,
+    pub indexed_passages: usize,
     #[serde(flatten)]
     pub details: MaterialDetails,
 }
@@ -169,6 +171,7 @@ impl MaterialDetails {
 
 pub(crate) const SCHEMA:&str = "
     CREATE TABLE IF NOT EXISTS course_material_info(file TEXT PRIMARY KEY REFERENCES project_files(id) ON DELETE CASCADE,data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS course_import_recovery(project TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE, pending INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS course_outlines(project TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,items TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS course_outline_cache(project TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE, items TEXT NOT NULL);
     CREATE TRIGGER IF NOT EXISTS course_file_added AFTER INSERT ON project_files BEGIN DELETE FROM course_outline_cache WHERE project=NEW.folder_id; END;
@@ -209,20 +212,43 @@ impl Store {
         self.conn.execute("INSERT INTO course_material_info(file,data) VALUES(?1,?2) ON CONFLICT(file) DO UPDATE SET data=excluded.data",params![file_id,serde_json::to_string(details)?])?;
         Ok(())
     }
+    /// A running import records -1; a finished batch retains only the number of failures.
+    pub fn set_course_import_pending(&self, project: &str, pending: i32) -> Result<()> {
+        self.ensure_active_project(project)?;
+        if pending == 0 {
+            self.conn.execute(
+                "DELETE FROM course_import_recovery WHERE project=?1",
+                [project],
+            )?;
+        } else {
+            self.conn.execute(
+                "INSERT INTO course_import_recovery(project,pending) VALUES(?1,?2) ON CONFLICT(project) DO UPDATE SET pending=excluded.pending",
+                params![project, pending],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn course_import_pending(&self, project: &str) -> Result<Option<i32>> {
+        self.ensure_active_project(project)?;
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT pending FROM course_import_recovery WHERE project=?1",
+                [project],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn course_materials(&self, project: &str) -> Result<Vec<Material>> {
         self.ensure_active_project(project)?;
         self.project_files(project)?
             .into_iter()
             .filter(|f| f.linked_path.is_none())
             .map(|file| {
-                let stored: Option<String> = self
-                    .conn
-                    .query_row(
-                        "SELECT data FROM course_material_info WHERE file=?1",
-                        [&file.id],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
+                let (stored, indexed_passages): (Option<String>, usize) = self.conn.query_row(
+                    "SELECT (SELECT data FROM course_material_info WHERE file=?1), (SELECT count(*) FROM project_chunks WHERE file_id=?1)", [&file.id], |r| Ok((r.get(0)?,r.get(1)?)))?;
                 let details = match stored {
                     Some(s) => serde_json::from_str(&s)?,
                     None => {
@@ -236,7 +262,7 @@ impl Store {
                         d
                     }
                 };
-                Ok(Material { file, details })
+                Ok(Material { file, details, indexed_passages })
             })
             .collect()
     }
@@ -291,15 +317,31 @@ impl Store {
                 id: file.id,
                 locator,
             }),
-            snippet: chunk.text.trim().chars().take(900).collect(),
+            snippet: retrieval::teaching_excerpt(&chunk.text)
+                .chars()
+                .take(900)
+                .collect(),
             ..Source::default()
         })
     }
     pub fn course_reference(&self, project: &str, id: &str) -> Result<Source> {
-        let source =
-            self.resolve_course_chunk(project, id, &self.allowed_course_files(project)?)?;
-        self.verify_file_sources(std::slice::from_ref(&source))?;
-        Ok(source)
+        self.course_reference_batch(project, &[id])?
+            .pop()
+            .context("Missing course reference")
+    }
+
+    pub(crate) fn course_reference_batch(
+        &self,
+        project: &str,
+        ids: &[&str],
+    ) -> Result<Vec<Source>> {
+        let allowed = self.allowed_course_files(project)?;
+        let sources = ids
+            .iter()
+            .map(|id| self.resolve_course_chunk(project, id, &allowed))
+            .collect::<Result<Vec<_>>>()?;
+        self.verify_file_sources(&sources)?;
+        Ok(sources)
     }
     pub fn course_snapshot_reference(
         &self,
@@ -317,7 +359,7 @@ impl Store {
             return Ok(None);
         }
         let file = self.project_file(&snapshot.id)?;
-        if self.read_project_file(&file).is_err() {
+        if self.verify_project_file(&file).is_err() {
             return Ok(None);
         }
         let mut statement=self.conn.prepare("SELECT id FROM project_chunks WHERE file_id=?1 AND (CASE WHEN page IS NULL THEN 'lines:'||first_line||'-'||last_line ELSE 'page:'||page END)=?2 ORDER BY rowid LIMIT 2000")?;
@@ -325,7 +367,13 @@ impl Store {
             r.get::<_, String>(0)
         })? {
             let source = self.resolve_course_chunk(project, &format!("file:{}", row?), &allowed)?;
-            if source.snippet.starts_with(&snapshot.quote) {
+            if source.snippet.starts_with(&snapshot.quote)
+                || self
+                    .file_source(&source.id)?
+                    .text
+                    .trim_start()
+                    .starts_with(&snapshot.quote)
+            {
                 return Ok(Some(source));
             }
         }
@@ -351,9 +399,7 @@ impl Store {
             s.query_map(params![terms, project], |r| r.get(0))?
                 .collect::<rusqlite::Result<Vec<String>>>()?
         } else {
-            let mut s=self.conn.prepare("SELECT c.id FROM project_files f JOIN course_material_info m ON m.file=f.id JOIN project_chunks c ON c.rowid=(SELECT min(rowid) FROM project_chunks WHERE file_id=f.id AND length(trim(content))>0) WHERE f.folder_id=?1 AND json_extract(m.data,'$.role') NOT IN ('answer_key','disputed') AND json_extract(m.data,'$.answerContent')=0 ORDER BY (json_extract(m.data,'$.role')='syllabus') DESC,f.rowid LIMIT 5")?;
-            s.query_map([project], |r| r.get(0))?
-                .collect::<rusqlite::Result<Vec<String>>>()?
+            return self.course_overview_references(project, &allowed);
         };
         let mut verified = HashMap::new();
         let mut sources = Vec::new();
@@ -387,7 +433,7 @@ impl Store {
             .filter(|m| m.details.role == MaterialRole::Syllabus && m.details.allowed())
             .take(8)
         {
-            if self.read_project_file(&file.file).is_err() {
+            if self.verify_project_file(&file.file).is_err() {
                 continue;
             }
             let rows = chunks.query_map([&file.file.id], |r| {

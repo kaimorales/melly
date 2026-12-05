@@ -1,5 +1,5 @@
 use crate::{AppState, Reply, study::query};
-use melly_core::study::lesson::{CourseProgress, LessonAction, LessonView};
+use melly_core::study::lesson::{CourseProgress, LessonAction, LessonView, SourceScope};
 use tauri::State;
 
 #[tauri::command]
@@ -11,9 +11,16 @@ pub async fn course_lesson(
     s: State<'_, AppState>,
     project_id: String,
     concept: String,
+    scope: Option<SourceScope>,
+    remember: Option<bool>,
 ) -> Reply<Option<LessonView>> {
     query(s, move |db| {
-        db.course_existing_lesson(&project_id, &concept)
+        db.course_lookup_lesson(
+            &project_id,
+            &concept,
+            scope.as_ref(),
+            remember.unwrap_or(false),
+        )
     })
     .await
 }

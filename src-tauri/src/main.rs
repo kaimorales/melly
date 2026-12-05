@@ -7,6 +7,7 @@ mod coding_tools;
 mod compaction;
 mod course_lesson;
 mod course_materials;
+mod course_notes;
 mod course_tutor;
 mod courses;
 mod drafts;
@@ -787,8 +788,13 @@ fn main() {
                 course_lesson::course_progress,
                 course_lesson::course_lesson,
                 course_lesson::course_lesson_action,
+                course_notes::course_reader_notes,
+                course_notes::course_reader_note,
+                course_notes::course_save_reader_note,
                 course_materials::course_materials,
                 course_materials::course_import_materials,
+                course_materials::course_import_pending,
+                course_materials::course_choose_materials,
                 course_materials::course_material_role,
                 course_materials::course_remove_material,
                 course_materials::course_open_source,
@@ -800,6 +806,7 @@ fn main() {
                 course_tutor::course_grade_answer,
                 course_tutor::course_flag_feedback,
                 course_tutor::course_followup,
+                course_tutor::course_ask_source,
                 course_tutor::course_cancel_tutor,
                 course_tutor::course_new_review,
                 course_tutor::course_suggest_outline,

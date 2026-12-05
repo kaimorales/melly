@@ -52,7 +52,7 @@ pub trait Transport: Send + Sync {
         sink: ProviderSink,
         cancel: CancellationToken,
         context: usize,
-        _reply_tokens: usize,
+        _output: TutorOutput,
     ) -> Result<()> {
         self.stream_with_context(request, credential, sink, cancel, Some(context))
             .await
@@ -93,7 +93,7 @@ impl Transport for CloudTransport {
         sink: ProviderSink,
         cancel: CancellationToken,
         context: usize,
-        reply_tokens: usize,
+        output: TutorOutput,
     ) -> Result<()> {
         providers::stream_with_context(
             request,
@@ -101,7 +101,7 @@ impl Transport for CloudTransport {
             sink,
             cancel,
             Some(context),
-            Some(reply_tokens),
+            Some(output),
         )
         .await
     }
@@ -286,6 +286,26 @@ impl Engine {
             );
         }
         operation(&store)
+    }
+    /// A course tutor only uses the excerpts frozen for its operation. Publishing a
+    /// new managed file does not replace those excerpts or change existing roles.
+    pub fn add_course_material(
+        &self,
+        file: &crate::projects::ProjectFile,
+        passages: &[crate::projects::FilePassage],
+        details: &crate::course_materials::MaterialDetails,
+    ) -> Result<()> {
+        let active = self.active.lock().unwrap();
+        let store = self.store.lock().unwrap();
+        store.ensure_active_project(&file.folder_id)?;
+        ensure!(file.linked_path.is_none(), "Choose a managed course file");
+        for key in active.keys().filter(|key| !key.starts_with("lesson:")) {
+            ensure!(
+                !course_tutor::active_in_project(&store, key, &file.folder_id)?,
+                "Stop replies in this project first"
+            );
+        }
+        store.replace_project_file_with_details(None, file, passages, Some(details))
     }
     pub fn archive_project(&self, folder_id: &str, archived: bool) -> Result<()> {
         let active = self.active.lock().unwrap();
@@ -982,7 +1002,7 @@ impl Engine {
                     if cancel.is_cancelled() {
                         break;
                     }
-                    if read.read().is_ok() {
+                    if read.verify().is_ok() {
                         valid.extend(sources);
                     }
                 }

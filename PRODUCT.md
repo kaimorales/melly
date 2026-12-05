@@ -6,7 +6,7 @@ Melly helps a student decide what to study next, check independent understanding
 
 Learn starts with **What do you want to understand?** A returning student can resume the next course action or open due reviews. Creating a course takes a name. Time, goals and exam date can be added as needed.
 
-Materials belong to the course. An editable outline proposes a short sequence connected to the actual syllabus and excerpts where available. Explicit assessment statements can guide prioritization. A syllabus cannot establish what an instructor will put on an exam beyond its own statements.
+Materials belong to the course. A student can drop a paper into Learn, read the original, ask about a passage, save a note and start practice from the same page. An editable outline proposes a short sequence connected to the actual syllabus and excerpts where available. Explicit assessment statements can guide prioritization. A syllabus cannot establish what an instructor will put on an exam beyond its own statements.
 
 A tutor first checks prior knowledge. Explanations and worked examples lead into practice, then a new application. Help is available throughout the session and recorded separately. Progress exposes the learner’s original answer and evidence. A later independent question checks retention. Review uses the same interaction as the original exercise.
 

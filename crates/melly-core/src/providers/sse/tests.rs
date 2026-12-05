@@ -526,3 +526,31 @@ fn usage_only_frames_and_split_native_totals_are_preserved() {
     }
     assert_eq!((usage.input, usage.output), (Some(150), Some(20)));
 }
+
+#[test]
+fn course_responses_use_only_the_final_assistant_answer() -> Result<()> {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let capture = events.clone();
+    let sink: ProviderSink = Arc::new(move |event| capture.lock().unwrap().push(event));
+    let mut decoder = Decoder::new(Protocol::Responses, "chatgpt");
+    decoder.collect_final_answer(true);
+    let answer = r#"{"answer":"from the final message"}"#;
+    for frame in [
+        json!({"type":"response.output_item.added","output_index":0,"item":{"type":"message","role":"assistant","phase":"commentary"}}),
+        json!({"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"A preamble."}),
+        json!({"type":"response.output_item.added","output_index":1,"item":{"type":"message","role":"assistant","phase":"final_answer"}}),
+        // The authoritative completed output can carry text that never appeared in a delta.
+        json!({"type":"response.completed","response":{"status":"completed","output":[
+            {"type":"message","role":"assistant","phase":"commentary","content":[{"type":"output_text","text":"A preamble."}]},
+            {"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":answer}]}
+        ]}}),
+    ] {
+        decoder.push(format!("data: {frame}\n\n").as_bytes(), &sink)?;
+    }
+    decoder.finish()?;
+    let events = events.lock().unwrap();
+    assert!(
+        matches!(events.as_slice(), [ProviderEvent::Delta(text), ProviderEvent::Done] if text == answer)
+    );
+    Ok(())
+}

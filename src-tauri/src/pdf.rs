@@ -3,16 +3,23 @@
 use crate::Reply;
 use melly_core::projects::{FilePassage, text_passages};
 
+pub(crate) struct PdfIndex {
+    pub passages: Vec<FilePassage>,
+    pub empty_pages: Vec<u32>,
+    pub coverage: Option<String>,
+    pub answer_content: bool,
+}
+
 pub fn extract(name: &str, bytes: &[u8]) -> Reply<Vec<FilePassage>> {
     if crate::ocr::is_image(name) {
         return Ok(text_passages(&crate::ocr::text(bytes)?, None));
     }
     if name.to_ascii_lowercase().ends_with(".pdf") {
-        return pdf_passages(bytes, false).and_then(|(p, _)| {
-            if p.is_empty() {
+        return pdf_passages(bytes, false, &mut |_, _| {}).and_then(|index| {
+            if index.passages.is_empty() {
                 Err("No readable text was found, including after on-device OCR.".into())
             } else {
-                Ok(p)
+                Ok(index.passages)
             }
         });
     }
@@ -55,7 +62,59 @@ mod native {
             msg_send![document, initWithData:data]
         }
     }
-    pub fn passages(bytes: &[u8], keep_partial: bool) -> Reply<(Vec<FilePassage>, Vec<u32>)> {
+    // Bound temporary Foundation images and strings to a single page, especially during OCR.
+    unsafe fn read_page(doc: id, index: usize, scanned: &mut usize) -> Reply<String> {
+        unsafe {
+            let page: id = msg_send![doc, pageAtIndex:index];
+            if page == nil {
+                return Err("Could not read the page".into());
+            }
+            let characters: usize = msg_send![page, numberOfCharacters];
+            if characters > 2 * 1024 * 1024 {
+                return Err("Page contains too much text".into());
+            }
+            let string: id = msg_send![page, string];
+            if string != nil {
+                let ptr: *const std::ffi::c_char = msg_send![string, UTF8String];
+                if !ptr.is_null() {
+                    let bytes = CStr::from_ptr(ptr).to_bytes();
+                    if bytes.len() > 2 * 1024 * 1024 {
+                        return Err("Page contains too much text".into());
+                    }
+                    let text = String::from_utf8_lossy(bytes);
+                    if !text.trim().is_empty() {
+                        return Ok(text.into_owned());
+                    }
+                }
+            }
+            *scanned += 1;
+            if *scanned > 20 {
+                return Ok(String::new());
+            }
+            let size = NSSize::new(1600., 2000.);
+            let thumbnail: id = msg_send![page, thumbnailOfSize:size forBox:0usize];
+            let data: id = msg_send![thumbnail, TIFFRepresentation];
+            if data != nil {
+                let length: usize = msg_send![data, length];
+                let ptr: *const u8 = msg_send![data, bytes];
+                if !ptr.is_null() && length > 0 && length <= 32 * 1024 * 1024 {
+                    return match crate::ocr::text(std::slice::from_raw_parts(ptr, length)) {
+                        Ok(text) => Ok(text),
+                        Err(reason) if reason.starts_with("No readable text found") => {
+                            Ok(String::new())
+                        }
+                        Err(reason) => Err(reason),
+                    };
+                }
+            }
+            Ok(String::new())
+        }
+    }
+    pub(crate) fn passages(
+        bytes: &[u8],
+        course: bool,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Reply<PdfIndex> {
         unsafe {
             let pool = NSAutoreleasePool::new(nil);
             let doc = document(bytes);
@@ -65,68 +124,97 @@ mod native {
                 }
                 let locked: bool = msg_send![doc, isLocked];
                 let count: usize = msg_send![doc, pageCount];
-                if locked || count == 0 || count > 500 {
-                    return Err("Choose an unlocked PDF with up to 500 pages".into());
+                if locked {
+                    return Err("This PDF is locked. Import an unlocked copy.".into());
                 }
+                if count == 0 || u32::try_from(count).is_err() {
+                    return Err("This PDF has no supported pages.".into());
+                }
+                if !course && count > 500 {
+                    return Err("Choose a PDF with up to 500 pages".into());
+                }
+                let pages = count.min(2000);
                 let mut passages = Vec::new();
                 let mut empty = Vec::new();
-                let mut total = 0;
+                let mut bytes_left: usize = 2 * 1024 * 1024;
                 let mut scanned = 0;
-                for index in 0..count {
-                    let page: id = msg_send![doc, pageAtIndex:index];
-                    let string: id = msg_send![page, string];
-                    let mut text = String::new();
-                    if string != nil {
-                        let ptr: *const std::ffi::c_char = msg_send![string, UTF8String];
-                        if !ptr.is_null() {
-                            text = CStr::from_ptr(ptr).to_string_lossy().into_owned();
-                        }
+                let mut shortened = false;
+                let mut answer_content = false;
+                let mut last_update = std::time::Instant::now();
+                for index in 0..pages {
+                    if course
+                        && (index == 0
+                            || index + 1 == pages
+                            || last_update.elapsed() >= std::time::Duration::from_millis(300))
+                    {
+                        progress(index + 1, pages);
+                        last_update = std::time::Instant::now();
                     }
-                    if text.trim().is_empty() {
-                        scanned += 1;
-                        if scanned > 20 {
-                            if keep_partial {
-                                empty.push(index as u32 + 1);
-                                continue;
-                            }
-                            return Err("OCR supports up to 20 scanned pages per PDF. Split this file into smaller documents.".into());
+                    let page_pool = NSAutoreleasePool::new(nil);
+                    let text = read_page(doc, index, &mut scanned);
+                    page_pool.drain();
+                    let text = match text {
+                        Ok(text) => text,
+                        Err(_) if course => {
+                            empty.push(index as u32 + 1);
+                            continue;
                         }
-                        let size = NSSize::new(1600., 2000.);
-                        let thumbnail: id = msg_send![page, thumbnailOfSize:size forBox:0usize];
-                        let data: id = msg_send![thumbnail, TIFFRepresentation];
-                        if data != nil {
-                            let length: usize = msg_send![data, length];
-                            let ptr: *const u8 = msg_send![data, bytes];
-                            if !ptr.is_null() && length <= 32 * 1024 * 1024 {
-                                text =
-                                    match crate::ocr::text(std::slice::from_raw_parts(ptr, length))
-                                    {
-                                        Ok(text) => text,
-                                        Err(reason)
-                                            if reason.starts_with("No readable text found") =>
-                                        {
-                                            String::new()
-                                        }
-                                        Err(reason) => {
-                                            return Err(format!("Page {}: {reason}", index + 1));
-                                        }
-                                    };
-                            }
-                        }
+                        Err(reason) => return Err(format!("Page {}: {reason}", index + 1)),
+                    };
+                    if !course && scanned > 20 {
+                        return Err("OCR supports up to 20 scanned pages per PDF. Split this file into smaller documents.".into());
                     }
                     if text.trim().is_empty() {
                         empty.push(index as u32 + 1);
+                        continue;
                     }
-                    total += text.len();
-                    if total > 2 * 1024 * 1024 {
-                        return Err("PDF text exceeds 2 MiB".into());
+                    if course && !answer_content {
+                        answer_content = melly_core::course_materials::contains_key(&text);
                     }
-                    passages.extend(text_passages(&text, Some(index as u32 + 1)));
-                    if passages.len() > 2000 {
+                    // Reserve space for later pages instead of indexing only front matter in a textbook.
+                    let remaining_pages = pages - index;
+                    let chunk_cap = (2000 - passages.len()) / remaining_pages;
+                    let page_budget = if course && (pages > 100 || text.len() > bytes_left) {
+                        (bytes_left / remaining_pages).min(chunk_cap * 2396)
+                    } else {
+                        bytes_left
+                    };
+                    let mut end = text.len().min(page_budget);
+                    while !text.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    let mut chunks = text_passages(&text[..end], Some(index as u32 + 1));
+                    let cap = if course && pages > 100 {
+                        chunk_cap
+                    } else {
+                        2000 - passages.len()
+                    };
+                    if (!course && end != text.len()) || (!course && chunks.len() > cap) {
                         return Err("PDF contains too much text".into());
                     }
+                    shortened |= end < text.len() || chunks.len() > cap;
+                    chunks.truncate(cap);
+                    if chunks.is_empty() {
+                        empty.push(index as u32 + 1);
+                    }
+                    passages.extend(chunks);
+                    bytes_left -= end;
                 }
-                Ok((passages, empty))
+                let coverage = if pages < count {
+                    Some(format!(
+                        "Indexed excerpts from the first {pages} of {count} pages. Every page is available in the reader."
+                    ))
+                } else if shortened {
+                    Some("Some long pages were indexed as excerpts. The reader retains every original page.".into())
+                } else {
+                    None
+                };
+                Ok(PdfIndex {
+                    passages,
+                    empty_pages: empty,
+                    coverage,
+                    answer_content,
+                })
             })();
             if doc != nil {
                 let _: () = msg_send![doc, release];
@@ -183,7 +271,7 @@ pub(crate) use native::passages as pdf_passages;
 #[cfg(target_os = "macos")]
 pub use native::show;
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn pdf_passages(_: &[u8], _: bool) -> Reply<(Vec<FilePassage>, Vec<u32>)> {
+pub(crate) fn pdf_passages(_: &[u8], _: bool, _: &mut dyn FnMut(usize, usize)) -> Reply<PdfIndex> {
     Err("PDF import requires macOS".into())
 }
 #[cfg(not(target_os = "macos"))]

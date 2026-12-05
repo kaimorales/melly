@@ -133,9 +133,31 @@ pub enum LessonAction {
     Revise,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SourceScope {
+    pub file_id: String,
+    pub page: Option<u32>,
+}
+impl SourceScope {
+    fn check(&self, sources: &[StudySource]) -> Result<()> {
+        crate::projects::valid_id(&self.file_id)?;
+        ensure!(
+            self.page != Some(0)
+                && !sources.is_empty()
+                && sources.iter().all(|s| s.kind == super::SourceKind::File
+                    && s.id == self.file_id
+                    && self.page.is_none_or(|p| s.locator == format!("page:{p}"))),
+            "The lesson must cite the selected material."
+        );
+        Ok(())
+    }
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Content {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_scope: Option<SourceScope>,
     plan: LessonPlan,
     sources: Vec<StudySource>,
     provider_id: String,
@@ -146,6 +168,8 @@ struct Content {
 struct State {
     stage: Stage,
     cursor: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_selected_at: Option<i64>,
     due_at: Option<i64>,
     memory: Option<schedule::Memory>,
     used_review: bool,
@@ -195,6 +219,8 @@ struct Attempt {
 #[serde(rename_all = "camelCase")]
 pub struct LessonView {
     pub followups: Vec<LessonFollowup>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_scope: Option<SourceScope>,
     pub id: String,
     pub concept: String,
     pub stage: Stage,
@@ -302,6 +328,7 @@ fn view(db: &Connection, s: Session) -> Result<LessonView> {
     Ok(LessonView {
         id: s.id,
         concept: s.concept,
+        source_scope: s.content.source_scope,
         stage,
         exercise_id: s.state.cursor,
         followups: if show_sources {
@@ -386,6 +413,45 @@ impl Store {
             .optional()?;
         id.map(|id| self.course_lesson_by_id(p, &id)).transpose()
     }
+    pub(crate) fn course_scoped_lesson(
+        &self,
+        p: &str,
+        scope: &SourceScope,
+    ) -> Result<Option<LessonView>> {
+        self.ensure_active_project(p)?;
+        let found: Option<String> = self.conn.query_row(
+            "SELECT id FROM course_lessons WHERE project=?1 AND json_extract(content,'$.sourceScope.fileId')=?2 AND json_extract(content,'$.sourceScope.page') IS ?3 ORDER BY rowid LIMIT 1",
+            params![p,scope.file_id,scope.page], |r|r.get(0)).optional()?;
+        found.map(|id| self.course_lesson_by_id(p, &id)).transpose()
+    }
+    pub(crate) fn course_lesson_scope(&self, p: &str, id: &str) -> Result<Option<SourceScope>> {
+        Ok(session(&self.conn, p, id)?.content.source_scope)
+    }
+    pub fn course_lookup_lesson(
+        &self,
+        project: &str,
+        concept: &str,
+        scope: Option<&SourceScope>,
+        remember: bool,
+    ) -> Result<Option<LessonView>> {
+        let found = if let Some(scope) = scope {
+            ensure!(scope.page != Some(0), "Choose a valid page.");
+            let saved = self.course_scoped_lesson(project, scope)?;
+            if saved.is_some() {
+                self.course_file_access(project, &scope.file_id)?;
+            }
+            saved
+        } else {
+            self.course_existing_lesson(project, concept)?
+        };
+        if let Some(lesson) = found.as_ref().filter(|_| remember) {
+            self.conn.execute(
+                "UPDATE course_lessons SET state=json_set(state,'$.lastSelectedAt',?1) WHERE project=?2 AND id=?3",
+                params![current_time(), project, lesson.id],
+            )?;
+        }
+        Ok(found)
+    }
     pub fn course_lesson_by_id(&self, p: &str, id: &str) -> Result<LessonView> {
         self.ensure_active_project(p)?;
         view(&self.conn, session(&self.conn, p, id)?)
@@ -399,6 +465,22 @@ impl Store {
         provider_id: &str,
         model_id: &str,
     ) -> Result<LessonView> {
+        self.course_install_plan_for(p, concept, plan, sources, (provider_id, model_id), None)
+    }
+
+    pub(crate) fn course_install_plan_for(
+        &self,
+        p: &str,
+        concept: &str,
+        plan: &LessonPlan,
+        sources: &[StudySource],
+        route: (&str, &str),
+        source_scope: Option<SourceScope>,
+    ) -> Result<LessonView> {
+        let (provider_id, model_id) = route;
+        if let Some(scope) = &source_scope {
+            scope.check(sources)?;
+        }
         self.ensure_active_project(p)?;
         field(concept, 180, "Concept")?;
         ensure!(
@@ -414,6 +496,11 @@ impl Store {
         }
         let tx = self.conn.unchecked_transaction()?;
         if let Some(existing) = self.course_existing_lesson(p, concept)? {
+            ensure!(
+                source_scope.is_none()
+                    || self.course_lesson_scope(p, &existing.id)? == source_scope,
+                "This lesson title is already in use. Open the material again."
+            );
             return Ok(existing);
         }
         knowledge::ensure_concept(&tx, p, concept, true)?;
@@ -424,6 +511,7 @@ impl Store {
             id: Uuid::new_v4().to_string(),
             concept: concept.to_owned(),
             content: Content {
+                source_scope,
                 plan: plan.clone(),
                 sources: sources.to_vec(),
                 provider_id: provider_id.into(),
@@ -432,6 +520,7 @@ impl Store {
             state: State {
                 stage: Stage::Diagnostic,
                 cursor: String::new(),
+                last_selected_at: Some(current_time()),
                 due_at: None,
                 memory: None,
                 used_review: false,
@@ -468,11 +557,13 @@ impl Store {
                 ORDER BY last_attempt DESC,name LIMIT 160
             )
             SELECT c.name,l.id,json_extract(l.state,'$.dueAt'),c.state,
-                   (SELECT count(*) FROM concept_attempts a WHERE a.project=c.project AND a.name=c.name)
+                   (SELECT count(*) FROM concept_attempts a WHERE a.project=c.project AND a.name=c.name),
+                   json_extract(l.state,'$.lastSelectedAt')
             FROM concepts c LEFT JOIN course_lessons l ON l.project=c.project AND l.concept=c.name
             WHERE c.project=?1 AND (l.id IS NOT NULL OR c.name IN recent)
             ORDER BY c.last_attempt DESC,c.name")?;
         let mut known = std::collections::HashMap::new();
+        let mut last_open: Option<(i64, String)> = None;
         let mut listed: std::collections::HashSet<_> =
             names.iter().map(|n| n.to_ascii_lowercase()).collect();
         let mut rows = statement.query([p])?;
@@ -486,6 +577,12 @@ impl Store {
             let due: Option<i64> = row.get(2)?;
             let status: String = row.get(3)?;
             let attempts: usize = row.get(4)?;
+            let selected: Option<i64> = row.get(5)?;
+            if let Some(at) = selected.filter(|_| due.is_none())
+                && last_open.as_ref().is_none_or(|(prior, _)| at > *prior)
+            {
+                last_open = Some((at, name.clone()));
+            }
             let state = if due.is_some_and(|at| at <= now) {
                 "review-due"
             } else if status == "retained" {
@@ -525,6 +622,10 @@ impl Store {
             .iter()
             .filter(|c| c.state == "review-due")
             .min_by_key(|c| c.due_at)
+            .or_else(|| {
+                let (_, name) = last_open.as_ref()?;
+                concepts.iter().find(|c| c.name == *name)
+            })
             .or_else(|| {
                 concepts
                     .iter()

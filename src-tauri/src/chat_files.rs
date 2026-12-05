@@ -14,6 +14,23 @@ impl PendingDrop {
         self.0 = Some((ticket.clone(), paths.iter().take(33).cloned().collect()));
         ticket
     }
+    pub(crate) fn filenames(&self, ticket: &str) -> Reply<Vec<String>> {
+        let (_, paths) = self
+            .0
+            .as_ref()
+            .filter(|(id, _)| id == ticket)
+            .ok_or("Choose the files again")?;
+        paths
+            .iter()
+            .map(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .map(str::to_owned)
+                    .ok_or_else(|| "Choose files with readable names".to_owned())
+            })
+            .collect()
+    }
+
     pub(crate) fn take(&mut self, ticket: &str) -> Reply<Vec<PathBuf>> {
         if !self.0.as_ref().is_some_and(|(id, _)| id == ticket) {
             return Err("Drop the files again".into());

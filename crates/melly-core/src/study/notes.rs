@@ -44,8 +44,16 @@ pub(super) fn validate_snapshot(s: &StudySource) -> Result<()> {
     bounded(&s.locator, 1024, "Passage location")?;
     bounded(&s.title, 2048, "Source title")?;
     bounded(&s.quote, 32768, "Passage")?;
+    let page_anchor = s.kind == SourceKind::File
+        && s.locator
+            .strip_prefix("page:")
+            .and_then(|n| n.parse::<u32>().ok())
+            .is_some_and(|n| n > 0)
+        && s.quote.is_empty();
     ensure!(
-        !s.id.trim().is_empty() && !s.title.trim().is_empty() && !s.quote.trim().is_empty(),
+        !s.id.trim().is_empty()
+            && !s.title.trim().is_empty()
+            && (page_anchor || !s.quote.trim().is_empty()),
         "Select a source passage first"
     );
     Ok(())

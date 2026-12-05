@@ -105,12 +105,15 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
     <div className="course-followup">
       {replies.map((r, i) => (
         <div className="course-exchange" key={i}>
-          <h3>{r.question}</h3>
+          <div className="user-message">
+            <h3>{r.question}</h3>
+          </div>
           <Prose text={r.text} />
           <References projectId={projectId} sources={r.sources} />
         </div>
       ))}
       <form
+        className="composer course-reply-composer"
         onSubmit={(e) => {
           e.preventDefault();
           const question = follow.trim();
@@ -126,15 +129,22 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
         }}
       >
         <label htmlFor="course-followup">Ask a follow-up</label>
-        <div className="course-input-action">
-          <input
-            id="course-followup"
-            value={follow}
-            maxLength={1500}
-            onChange={(e) => setFollow(e.target.value)}
-            placeholder="Which step would you like to unpack?"
-          />
-          <button className="button" disabled={busy || !follow.trim()}>
+        <textarea
+          id="course-followup"
+          rows={1}
+          value={follow}
+          maxLength={1500}
+          onChange={(e) => setFollow(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              if (!busy && follow.trim()) e.currentTarget.form?.requestSubmit();
+            }
+          }}
+          placeholder="Which step would you like to unpack?"
+        />
+        <div className="composer-controls">
+          <button className="button primary" disabled={busy || !follow.trim()}>
             Ask
           </button>
         </div>
@@ -184,7 +194,7 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
             </div>
           )}
           {committed && (
-            <div className="course-answer">
+            <div className="user-message course-answer">
               <h3>Your first response</h3>
               <p>{view.firstAnswer || 'No response before help'}</p>
             </div>
@@ -222,7 +232,7 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
             </small>
           )}
           {view.revision && (
-            <p className="course-answer">
+            <p className="user-message course-answer">
               <strong>Revised response</strong>
               <br />
               {view.revision}
@@ -230,6 +240,7 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
           )}
           {!committed && !view.solution && (
             <form
+              className="composer course-reply-composer"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (answer.trim()) act('answer', answer);
@@ -239,20 +250,18 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
               <textarea
                 ref={input}
                 id="course-answer"
+                rows={2}
                 value={answer}
                 maxLength={4000}
                 onChange={(e) => setAnswer(e.target.value)}
                 onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     if (!busy && answer.trim()) act('answer', answer);
                   }
                 }}
               />
-              <div className="course-actions">
-                <button className="button primary" disabled={busy || !answer.trim()}>
-                  Check my answer
-                </button>
+              <div className="composer-controls">
                 {!view.hint && (
                   <button
                     type="button"
@@ -270,6 +279,9 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
                   onClick={() => act('reveal', answer.trim() ? answer : undefined)}
                 >
                   Show worked answer
+                </button>
+                <button className="button primary" disabled={busy || !answer.trim()}>
+                  Check my answer
                 </button>
               </div>
             </form>
@@ -298,7 +310,9 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
               {view.assisted && (
                 <details>
                   <summary>{committed ? 'Revise your explanation' : 'Explain it in your own words'}</summary>
-                  <label htmlFor="course-revision">{committed ? 'Revised response' : 'Your explanation after help'}</label>
+                  <label htmlFor="course-revision">
+                    {committed ? 'Revised response' : 'Your explanation after help'}
+                  </label>
                   <textarea
                     id="course-revision"
                     maxLength={4000}

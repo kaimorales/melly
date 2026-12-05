@@ -7,6 +7,7 @@ export function CourseForm({
   title,
   save,
   close,
+  files,
   existing = [],
   adopt,
 }: {
@@ -14,6 +15,7 @@ export function CourseForm({
   title: string;
   save: (course: Course) => Promise<void>;
   close: () => void;
+  files?: string[];
   existing?: { id: string; title: string }[];
   adopt?: (id: string) => Promise<void>;
 }) {
@@ -44,6 +46,11 @@ export function CourseForm({
       }}
     >
       <form className="course-form" onSubmit={submit}>
+        {files?.length && (
+          <p className="course-note">
+            {files.length} files selected · {files.join(', ')}
+          </p>
+        )}
         <label>
           Course name
           <input

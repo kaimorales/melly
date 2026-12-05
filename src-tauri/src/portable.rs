@@ -64,7 +64,7 @@ pub async fn export_data(
                     Ok(store.export_chat_markdown(&chat)?.into_bytes())
                 } else {
                     store
-                        .backup(folder_id.as_deref(), crate::project_files::read_file)?
+                        .backup(folder_id.as_deref(), crate::project_files::read_course_file)?
                         .bytes()
                 }
             })
@@ -96,11 +96,11 @@ pub async fn prepare_restore(
             .open(path)
             .map_err(|_| "Could not read the backup")?;
         let meta = file.metadata().map_err(|_| "Could not read the backup")?;
-        if !meta.is_file() || meta.len() > 96 * 1024 * 1024 {
-            return Err("Choose a Melly backup smaller than 96 MiB".into());
+        if !meta.is_file() || meta.len() > melly_core::portable::MAX_BACKUP_BYTES as u64 {
+            return Err("Choose a Melly backup smaller than 256 MiB".into());
         }
-        let mut bytes = Vec::new();
-        file.take(96 * 1024 * 1024 + 1)
+        let mut bytes = Vec::with_capacity(meta.len() as usize + 1);
+        file.take(melly_core::portable::MAX_BACKUP_BYTES as u64 + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| "Could not read the backup")?;
         Backup::from_bytes(&bytes).map_err(error)

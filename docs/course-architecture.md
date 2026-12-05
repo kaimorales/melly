@@ -13,7 +13,9 @@ The baseline was commit `1ed446e`. The pre-course workspace is recoverable from 
 
 ## Durable contract
 
-The project folder owns the course profile. Course creation commits the profile and folder together. The profile contains the optional goal, exam date and time budget. The two import entry points share per-file progress and outcomes. An import accepts up to 32 files at once, with a 20 MiB per-file limit. PDFs and PPTX presentations support up to 500 pages or slides. Scanned PDF extraction attempts on-device OCR on up to 20 pages per document. Original files remain available for visual inspection.
+The project folder owns the course profile. Course creation commits the profile and folder together. The profile contains the optional goal, exam date and time budget. The native picker and drag-and-drop share single-use file tickets, per-file progress and outcomes. A batch accepts up to 32 files. Course PDFs may be up to 128 MiB and other files up to 20 MiB. PDF indexing takes bounded excerpts from up to 2,000 pages and attempts on-device OCR on up to 20 scanned pages. PowerPoint supports up to 500 slides. The reader keeps the complete PDF available and import reports gaps in coverage.
+
+Materials can start a lesson from a specific file or page. The native controller resolves its identity and checks the source role before preparing excerpts. The reader supports page questions and private notes anchored to the original page or to a verified passage. Reading and note-taking are independent of assessment evidence. SQLite retains a per-course retry notice if the importer closes mid-batch or any files fail. Retrying a batch recognizes files that were already saved.
 
 Source roles, outline entries, sessions and exercise rounds use stable IDs. A saved plan contains the initial criteria and expected values. The exercise cursor identifies the current question. Actions referring to a previous cursor fail.
 

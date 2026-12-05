@@ -88,6 +88,8 @@ pub(crate) struct Decoder {
     protocol: Protocol,
     provider: String,
     framing: Framer,
+    // Course proposals consume the final answer as one object. Chat still streams each delta.
+    tutor_parts: Option<BTreeMap<(usize, usize), String>>,
     done: bool,
     stop: bool,
     paused: bool,
@@ -105,6 +107,7 @@ impl Decoder {
             protocol,
             provider: provider.into(),
             framing: Framer::default(),
+            tutor_parts: None,
             done: false,
             stop: false,
             paused: false,
@@ -116,6 +119,9 @@ impl Decoder {
             reasoning_details: BTreeMap::new(),
             sources: HashSet::new(),
         }
+    }
+    pub(crate) fn collect_final_answer(&mut self, enable: bool) {
+        self.tutor_parts = enable.then(BTreeMap::new);
     }
     pub(crate) fn push(&mut self, bytes: &[u8], sink: &ProviderSink) -> Result<bool> {
         if self.done {
@@ -150,6 +156,31 @@ impl Decoder {
                     "{} sent invalid stream data",
                     self.provider
                 );
+                if self.provider == "chatgpt" {
+                    let code = value
+                        .pointer("/response/error/code")
+                        .or_else(|| value.pointer("/error/code"))
+                        .or_else(|| (value["type"] == "error").then(|| &value["code"]))
+                        .and_then(Value::as_str);
+                    match code {
+                        Some("subscription_sharing_usage_limit_exceeded") => bail!(
+                            "The ChatGPT usage limit for this connection has been reached. Check Usage in your ChatGPT settings."
+                        ),
+                        Some(
+                            "subscription_sharing_usage_unavailable"
+                            | "subscription_sharing_user_unavailable",
+                        ) => {
+                            bail!("ChatGPT cannot verify plan availability right now. Retry later.")
+                        }
+                        Some("subscription_sharing_user_not_eligible") => bail!(
+                            "This ChatGPT account or workspace does not allow plan usage for the selected connection."
+                        ),
+                        Some("subscription_sharing_unsupported_capability") => bail!(
+                            "The selected ChatGPT model does not support this request. Choose another available model in Settings."
+                        ),
+                        _ => {}
+                    }
+                }
                 if !value["error"].is_null() {
                     bail!("{} stream failed", self.provider);
                 }
@@ -288,8 +319,36 @@ impl Decoder {
                     sink(ProviderEvent::Reasoning(text.into()));
                 }
             }
-            "response.output_text.delta" => {
-                if let Some(text) = value["delta"].as_str() {
+            "response.output_text.delta" | "response.output_text.done" => {
+                if let Some(parts) = self.tutor_parts.as_mut() {
+                    let slot = |name: &str| {
+                        if value.get(name).is_some() {
+                            index(value, name)
+                        } else {
+                            Ok(0)
+                        }
+                    };
+                    let output = slot("output_index")?;
+                    if self
+                        .native
+                        .get(&output)
+                        .is_some_and(|item| item["phase"] == "commentary")
+                    {
+                        return Ok(());
+                    }
+                    let part = parts.entry((output, slot("content_index")?)).or_default();
+                    if kind == "response.output_text.delta" {
+                        append(part, &value["delta"]);
+                    } else {
+                        replace(part, &value["text"]);
+                    }
+                    ensure!(
+                        part.len() <= 16_384,
+                        "The tutor exceeded the lesson response limit"
+                    );
+                } else if kind == "response.output_text.delta"
+                    && let Some(text) = value["delta"].as_str()
+                {
                     sink(ProviderEvent::Delta(text.into()));
                 }
             }
@@ -333,6 +392,10 @@ impl Decoder {
                     for (index, item) in items.iter().enumerate() {
                         self.response_item(index, item)?;
                     }
+                }
+                if let Some(parts) = self.tutor_parts.take() {
+                    let answer = final_answer(&self.native, parts)?;
+                    sink(ProviderEvent::Delta(answer));
                 }
                 self.complete(sink)?;
             }
@@ -688,6 +751,59 @@ impl Decoder {
             sink(ProviderEvent::Sources(sources));
         }
     }
+}
+
+/// Prefer the provider's completed assistant message. Some Responses streams include
+/// commentary messages or omit text deltas while still returning the completed output.
+fn final_answer(
+    items: &BTreeMap<usize, Value>,
+    parts: BTreeMap<(usize, usize), String>,
+) -> Result<String> {
+    let final_index = items
+        .iter()
+        .rev()
+        .find_map(|(index, item)| {
+            (item["type"] == "message"
+                && item["phase"] != "commentary"
+                && item["role"].as_str().is_none_or(|role| role == "assistant"))
+            .then_some(*index)
+        })
+        .or_else(|| {
+            parts
+                .keys()
+                .rev()
+                .find_map(|(index, _)| (!items.contains_key(index)).then_some(*index))
+        });
+    let index = final_index.ok_or_else(|| {
+        anyhow::anyhow!("The tutor completed without a lesson answer. Try again.")
+    })?;
+    let mut answer = String::new();
+    if let Some(content) = items
+        .get(&index)
+        .and_then(|item| item["content"].as_array())
+    {
+        for part in content {
+            ensure!(
+                part["type"] != "refusal",
+                "The selected tutor declined this request. Try another topic or source."
+            );
+            if part["type"] == "output_text"
+                && let Some(text) = part["text"].as_str()
+            {
+                answer.push_str(text);
+            }
+        }
+    }
+    if answer.is_empty() {
+        for (_, text) in parts.range((index, 0)..=(index, usize::MAX)) {
+            answer.push_str(text);
+        }
+    }
+    ensure!(
+        !answer.trim().is_empty(),
+        "The tutor completed without a lesson answer. Try again."
+    );
+    Ok(answer)
 }
 
 fn index(value: &Value, key: &str) -> Result<usize> {

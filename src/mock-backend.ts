@@ -173,6 +173,17 @@ export const mockBackend: Backend = {
     const projectId = String(args.projectId || '');
     if (command.startsWith('wiki_')) return await previewWiki(command,args,emit) as T;
     if (command === 'course_bootstrap') return copy(courseMetadata()) as T;
+    if (command === 'course_reader_notes') return studyPreview<T>('study_annotations', {...args, kind:'file', sourceId:args.fileId}, []);
+    if (command === 'course_reader_note') return studyPreview<T>('study_note',args,[]);
+    if (command === 'course_save_reader_note') {
+      const input = args.input as { id:string; version:number|null; locator:string;quote:string;body:string };
+      const file = (await import('./course-materials-preview')).courseMaterialsPreview('course_materials',args) as import('./course-materials-api').CourseMaterial[];
+      const sourceFile = file.find((m)=> m.file.id===args.fileId);
+      if (!sourceFile) throw new Error('This file is unavailable in this course.');
+      const prior = input.version == null ? null : studyPreview<import('./study-types').StudyNote>('study_note',{...args,noteId:input.id},[]);
+      const source = prior?.source || {kind:'file' as const,id:sourceFile.file.id,title:sourceFile.file.name,locator:input.locator,quote:input.quote};
+      return studyPreview<T>('study_save_note',{...args,input:{id:input.id,expectedVersion:input.version,body:input.body,question:prior?.question || '',source}},[source]);
+    }
     if (['courses','save_course','open_course'].includes(command) || command.startsWith('course_')) return (await import('./course-preview')).coursePreview(command,args) as T;
     if (command==='reader_file_page' && String(args.fileId).startsWith('course-fixture-')) return (await import('./course-materials-preview')).courseMaterialReaderPreview(args) as T;
     if (command==='knowledge_detail' || command==='knowledge_evidence') {
