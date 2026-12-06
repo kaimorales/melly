@@ -87,6 +87,8 @@ fn course(row: &Row<'_>) -> rusqlite::Result<Course> {
 impl Store {
     pub(crate) fn initialize_courses(&self) -> Result<()> {
         self.conn.execute_batch("CREATE TABLE IF NOT EXISTS course_profiles(project_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,goal TEXT NOT NULL DEFAULT '',exam_date TEXT,minutes INTEGER,opened INTEGER NOT NULL DEFAULT 0);")?;
+        self.conn.execute_batch(crate::course_plan::SCHEMA)?;
+        self.conn.execute_batch(crate::course_workspace::SCHEMA)?;
         Ok(())
     }
     pub(crate) fn export_course_profiles(&self, folder: Option<&str>) -> Result<Vec<Course>> {
