@@ -134,7 +134,7 @@ export function CoursePath({
                   <Icon name={c.state === 'demonstrated' || c.state === 'retained' ? 'check' : 'right'} />
                 </div>
                 <div className="course-path-main">
-                  <strong>{c.name}</strong>
+                  <strong>{c.label ?? c.name}</strong>
                   <small>
                     {stateText[c.state]}
                     {c.attempts ? ' · ' + c.attempts + (c.attempts === 1 ? ' attempt' : ' attempts') : ''}
@@ -144,7 +144,7 @@ export function CoursePath({
                   <button
                     className="button"
                     disabled={loading}
-                    aria-label={'Evidence for ' + c.name}
+                    aria-label={'Evidence for ' + (c.label ?? c.name)}
                     onClick={() => void inspect(c.name)}
                   >
                     Evidence
@@ -164,7 +164,7 @@ export function CoursePath({
       {detail && (
         <section className="course-evidence" aria-label="Supporting evidence">
           <div className="course-split">
-            <h2>{detail}</h2>
+            <h2>{progress.concepts.find((c) => c.name === detail)?.label ?? detail}</h2>
             <button className="button" onClick={() => setDetail('')}>
               Close evidence
             </button>

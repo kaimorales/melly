@@ -40,7 +40,7 @@ export function useCourseTutor(courseId: string, provider: ProviderView | undefi
     setConsent(false);
   };
   const request: TutorRequest = async (operation) => {
-    if (!provider || !modelId) throw new Error('Choose a lesson tutor in Settings first.');
+    if (!provider || !modelId) throw new Error('Choose a study tutor in Settings first.');
     if (id.current || decision.current) throw new Error('A tutor request is already in progress.');
     const remote = !isLocalTutor(provider);
     if (remote && approved.current !== key) {
@@ -73,23 +73,25 @@ export function useCourseTutor(courseId: string, provider: ProviderView | undefi
   };
   const dialog =
     consent && provider ? (
-      <Dialog title="Use a remote tutor?" onClose={() => reply(false)}>
+      <Dialog title={'Share with ' + provider.name + '?'} onClose={() => reply(false)}>
         <p>
-          <strong>
+          To help with this class, Melly will send your question, relevant excerpts from your files, and your
+          answers to {provider.name}.
+        </p>
+        <details className="course-consent-details">
+          <summary>Connection details</summary>
+          <p className="course-endpoint">
             {provider.name} · {modelId}
-          </strong>
-        </p>
-        <p>
-          Melly may send your course title, goal, exam date, study time, selected excerpts, recent reading or lesson
-          exchanges, and the answers you submit to this connection. Your provider’s usual billing applies.
-        </p>
-        <p className="course-endpoint">{provider.connection.baseUrl}</p>
+          </p>
+          <p className="course-endpoint">{provider.connection.baseUrl}</p>
+          <p className="course-endpoint">Your provider’s usual account limits or billing apply.</p>
+        </details>
         <div className="dialog-actions">
           <button className="button" onClick={() => reply(false)}>
-            Cancel
+            Not now
           </button>
           <button className="button primary" onClick={() => reply(true)}>
-            Allow for this session
+            Continue
           </button>
         </div>
       </Dialog>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MarkdownAnswer } from './MarkdownAnswer';
+import { TeachingText as Prose } from './TeachingText';
 import { CourseCitation } from './CourseMaterials';
 import { lesson, type LessonView } from './course-lesson-api';
 import { courseTutor } from './course-tutor-api';
@@ -7,23 +7,20 @@ import type { StudySource } from './study-types';
 import type { TutorRequest } from './useCourseTutor';
 
 const labels: Record<LessonView['stage'], string> = {
-  diagnostic: 'Starting question',
+  diagnostic: 'Quick check',
   teach: 'Lesson',
-  practice: 'Practice',
-  transfer: 'Independent application',
-  review: 'Spaced review',
-  complete: 'Lesson complete',
+  practice: 'Try one',
+  transfer: 'On your own',
+  review: 'Quick review',
+  complete: 'Nice work',
 };
-function Prose({ text }: { text: string }) {
-  return <MarkdownAnswer text={text} sources={[]} status="complete" onSource={() => {}} />;
-}
 function References({ projectId, sources }: { projectId: string; sources: StudySource[] }) {
   return (
     <div className="course-references">
       {sources.length ? (
         sources.map((s, i) => <CourseCitation key={s.id + s.locator + i} projectId={projectId} source={s} />)
       ) : (
-        <small>From the model’s general knowledge</small>
+        <small>From general knowledge</small>
       )}
     </div>
   );
@@ -35,9 +32,10 @@ interface Props {
   tutor: TutorRequest;
   modelBusy: boolean;
   review: () => void;
+  next?: { label: string; run: () => void };
   finish: () => void;
 }
-export function CourseSession({ projectId, view, update, tutor, modelBusy, review, finish }: Props) {
+export function CourseSession({ projectId, view, update, tutor, modelBusy, review, next, finish }: Props) {
   const [answer, setAnswer] = useState('');
   const [follow, setFollow] = useState('');
   const replies = view.followups;
@@ -71,15 +69,20 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
       if (alive.current) setWorking(false);
     }
   };
-  const nativeAction = (action: 'answer' | 'hint' | 'reveal' | 'continue' | 'revise', text?: string) =>
-    lesson.action(projectId, view.id, view.exerciseId, action, text);
+  const nativeAction = (
+    action: 'answer' | 'hint' | 'example' | 'reveal' | 'continue' | 'revise' | 'skip',
+    text?: string,
+  ) => lesson.action(projectId, view.id, view.exerciseId, action, text);
   const grade = async (v: LessonView) => {
     const graded = await tutor((params) =>
       courseTutor.grade({ ...params, sessionId: v.id, exerciseId: v.exerciseId }),
     );
     if (alive.current) update(graded);
   };
-  const act = (action: 'answer' | 'hint' | 'reveal' | 'continue' | 'revise', text?: string) =>
+  const act = (
+    action: 'answer' | 'hint' | 'example' | 'reveal' | 'continue' | 'revise' | 'skip',
+    text?: string,
+  ) =>
     void run(async () => {
       const next = await nativeAction(action, text);
       if (!alive.current) return;
@@ -141,7 +144,7 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
               if (!busy && follow.trim()) e.currentTarget.form?.requestSubmit();
             }
           }}
-          placeholder="Which step would you like to unpack?"
+          placeholder="Ask Melly anything about this…"
         />
         <div className="composer-controls">
           <button className="button primary" disabled={busy || !follow.trim()}>
@@ -153,15 +156,17 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
   );
   return (
     <article className="course-session" aria-label="Current lesson">
-      <div className="course-section-label">{labels[view.stage]}</div>
-      <h2>{view.concept}</h2>
+      <div className="course-section-label">
+        {view.stage === 'review' && view.examPractice ? 'Exam practice' : labels[view.stage]}
+      </div>
+      <h2>{view.label ?? view.concept}</h2>
       {view.stage === 'teach' ? (
         <>
           {body}
           <References projectId={projectId} sources={view.sources} />
           <div className="course-actions">
             <button className="button primary" disabled={busy} onClick={() => act('continue')}>
-              Try it myself
+              Got it — try one
             </button>
           </div>
           {followup}
@@ -170,10 +175,10 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
         <>
           <p>
             {view.dueAt
-              ? 'Scheduled for retrieval on ' +
+              ? 'We’ll check back on this on ' +
                 new Date(view.dueAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) +
-                '.'
-              : 'Your attempts are saved in Progress.'}
+                ' so it stays fresh.'
+              : 'Your work is saved in your study plan.'}
           </p>
           <div className="course-actions">
             {view.dueAt && view.dueAt <= Date.now() && (
@@ -181,8 +186,13 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
                 Start due review
               </button>
             )}
+            {next && !(view.dueAt && view.dueAt <= Date.now()) && (
+              <button className="button primary" disabled={busy} onClick={next.run}>
+                {next.label}
+              </button>
+            )}
             <button className="button" onClick={finish}>
-              See progress
+              Back to plan
             </button>
           </div>
         </>
@@ -195,14 +205,20 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
           )}
           {committed && (
             <div className="user-message course-answer">
-              <h3>Your first response</h3>
-              <p>{view.firstAnswer || 'No response before help'}</p>
+              <h3>Your answer</h3>
+              <p>{view.firstAnswer || 'Asked for a hint first'}</p>
             </div>
           )}
           {view.hint && (
             <div className="course-example">
               <h3>Hint</h3>
               <Prose text={view.hint} />
+            </div>
+          )}
+          {view.exampleHelp && (
+            <div className="course-example">
+              <h3>A different example</h3>
+              <Prose text={view.exampleHelp} />
             </div>
           )}
           {view.solution && (
@@ -216,10 +232,10 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
               <h3>
                 {(
                   {
-                    correct: 'Correct',
-                    partial: 'Partly there',
-                    incorrect: 'Needs another try',
-                    uncertain: 'Needs checking',
+                    correct: 'Nice work',
+                    partial: 'Almost there',
+                    incorrect: 'Not quite yet',
+                    uncertain: 'Let’s double-check',
                   } as Record<string, string>
                 )[view.verdict || ''] || 'Feedback'}
               </h3>
@@ -228,7 +244,7 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
           )}
           {view.assisted && (
             <small className="course-note">
-              Help used on this question. Independent evidence comes from a fresh question.
+              You used a hint on this one — we’ll try a fresh question next to make sure it stuck.
             </small>
           )}
           {view.revision && (
@@ -246,13 +262,18 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
                 if (answer.trim()) act('answer', answer);
               }}
             >
-              <label htmlFor="course-answer">Your response</label>
+              <label htmlFor="course-answer">Your answer</label>
               <textarea
                 ref={input}
                 id="course-answer"
                 rows={2}
                 value={answer}
                 maxLength={4000}
+                placeholder={
+                  view.stage === 'diagnostic'
+                    ? 'Give your best guess — or tap “I’m new to this — teach me.”'
+                    : 'Write your answer here…'
+                }
                 onChange={(e) => setAnswer(e.target.value)}
                 onKeyDown={(e) => {
                   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -272,14 +293,21 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
                     Get a hint
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="button"
-                  disabled={busy}
-                  onClick={() => act('reveal', answer.trim() ? answer : undefined)}
-                >
-                  Show worked answer
-                </button>
+                {view.stage === 'diagnostic' && (
+                  <button type="button" className="button" disabled={busy} onClick={() => act('skip')}>
+                    I’m new to this — teach me
+                  </button>
+                )}
+                {view.stage !== 'diagnostic' && !view.exampleHelp && (
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={busy}
+                    onClick={() => act('example', answer.trim() ? answer : undefined)}
+                  >
+                    Teach me this step
+                  </button>
+                )}
                 <button className="button primary" disabled={busy || !answer.trim()}>
                   Check my answer
                 </button>
@@ -301,15 +329,15 @@ export function CourseSession({ projectId, view, update, tutor, modelBusy, revie
                 )}
                 <button className="button primary" disabled={busy} onClick={() => act('continue')}>
                   {view.stage === 'diagnostic'
-                    ? 'Continue lesson'
+                    ? 'Continue'
                     : view.stage === 'practice'
-                      ? 'Try a fresh problem'
+                      ? 'Try a fresh one'
                       : 'Continue'}
                 </button>
               </div>
               {view.assisted && (
-                <details>
-                  <summary>{committed ? 'Revise your explanation' : 'Explain it in your own words'}</summary>
+                <details className="course-revision-disclosure">
+                  <summary>{committed ? 'Try explaining it again' : 'Explain it in your own words'}</summary>
                   <label htmlFor="course-revision">
                     {committed ? 'Revised response' : 'Your explanation after help'}
                   </label>

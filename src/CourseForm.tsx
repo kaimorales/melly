@@ -22,6 +22,7 @@ export function CourseForm({
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const isEdit = title === 'Class settings' || title === 'Course details';
   const run = async (operation: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -52,20 +53,20 @@ export function CourseForm({
           </p>
         )}
         <label>
-          Course name
+          Class name
           <input
             data-autofocus
             required
             maxLength={80}
             value={form.title}
-            placeholder="Intro Physics"
+            placeholder="Biology 101"
             onChange={(e) => setForm({ ...form, title: e.target.value })}
           />
         </label>
-        <details open={initial.goal || initial.examDate || initial.minutes ? true : undefined}>
-          <summary>Goals, exam date and study time</summary>
+        <details open={isEdit || initial.goal || initial.examDate || initial.minutes ? true : undefined}>
+          <summary>Exam date, goal, and study time</summary>
           <label>
-            What would you like to be able to do?
+            What do you want to focus on?
             <textarea
               maxLength={1000}
               value={form.goal}
@@ -82,7 +83,7 @@ export function CourseForm({
               />
             </label>
             <label>
-              Minutes per session
+              Minutes per day
               <input
                 type="number"
                 min="1"
@@ -97,7 +98,7 @@ export function CourseForm({
         </details>
         {existing.length > 0 && adopt && (
           <details>
-            <summary>Use an existing project</summary>
+            <summary>Use an existing folder</summary>
             <div className="course-saved-list">
               {existing.map((f) => (
                 <button
@@ -119,7 +120,7 @@ export function CourseForm({
             Cancel
           </button>
           <button className="button primary" disabled={busy || !form.title.trim()}>
-            {title === 'Course details' ? 'Save changes' : 'Create course'}
+            {isEdit ? 'Save changes' : 'Add class'}
           </button>
         </div>
       </form>

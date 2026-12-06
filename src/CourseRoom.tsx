@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { backend } from './backend';
 import type { Course } from './course-api';
 import {
   canStudyMaterial,
@@ -7,18 +8,51 @@ import {
   type CourseMaterial,
   type MaterialStudyTarget,
 } from './course-materials-api';
-import { CourseReadingRoom } from './CourseReaderDiscussion';
+import { CourseChat } from './CourseChat';
 import { CourseDocument } from './CourseDocument';
-import { lesson, type CourseProgress, type LessonView } from './course-lesson-api';
-import { courseTutor } from './course-tutor-api';
-import { CourseMaterials, CourseOutlineEditor } from './CourseMaterials';
-import { CoursePath } from './CoursePath';
-import { CourseSession } from './CourseSession';
-import { useCourseTutor } from './useCourseTutor';
+import { CourseLectureTranscript } from './CourseLecture';
+import { isTimedTranscript, timeLocator } from './course-lecture-api';
+import { lesson, type CourseProgress } from './course-lesson-api';
+import { CourseMaterials } from './CourseMaterials';
+import { CoursePracticeTest } from './CoursePracticeTest';
+import { CourseReadingRoom } from './CourseReaderDiscussion';
+import { CourseStudyPlan } from './CourseStudyPlan';
+import { planApi, type CoursePlan, type ExamAgenda } from './course-plan-api';
+import {
+  workspaceApi,
+  type ChatStreamEvent,
+  type CourseChatDetail,
+  type CourseChatMessage,
+  type CourseChatSummary,
+  type CourseQuizSummary,
+  type CourseQuizView,
+} from './course-workspace-api';
+import { Icon, ProviderIcon } from './icons';
+import { providerName } from './SettingsView';
 import type { ProviderView } from './types';
-import { Icon } from './icons';
+import { useCourseTutor } from './useCourseTutor';
 
-export type CourseScreen = 'learn' | 'progress' | 'review' | 'materials';
+export type ClassMode = 'hub' | 'chat' | 'quiz' | 'roadmap' | 'files';
+
+export interface ClassLaunch {
+  mode: ClassMode;
+  chatId?: string;
+  nonce: number;
+}
+
+function examBadge(examDate: string | null): string | null {
+  if (!examDate) return null;
+  const parts = examDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return null;
+  const exam = new Date(parts[0], parts[1] - 1, parts[2]);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((exam.getTime() - today.getTime()) / 86_400_000);
+  if (days === 0) return 'Exam today';
+  if (days > 0) return days === 1 ? 'Exam in 1 day' : `Exam in ${days} days`;
+  return 'Exam passed';
+}
+
 function materialTopic(source: MaterialStudyTarget) {
   const stem = source.title
     .replace(/\.[^.]+$/, '')
@@ -37,8 +71,8 @@ function materialTopic(source: MaterialStudyTarget) {
 
 export function CourseRoom({
   course,
-  screen,
-  go,
+  launch,
+  visible = true,
   provider,
   model,
   settings,
@@ -47,13 +81,14 @@ export function CourseRoom({
   importBusy,
   consumeOpenFile,
   addFiles,
-  firstTopic,
-  onConsumed,
   details,
+  onWorkspaceChange,
+  onChatsChange,
+  onActiveChatChange,
 }: {
   course: Course;
-  screen: CourseScreen;
-  go: (s: CourseScreen) => void;
+  launch?: ClassLaunch;
+  visible?: boolean;
   provider?: ProviderView;
   model: string;
   settings: () => void;
@@ -62,40 +97,89 @@ export function CourseRoom({
   importBusy: boolean;
   consumeOpenFile: () => void;
   addFiles: () => void;
-  firstTopic: string | null;
-  onConsumed: () => void;
   details: () => void;
+  onWorkspaceChange?: () => void;
+  onChatsChange?: (courseId: string) => void;
+  onActiveChatChange?: (chatId: string | null) => void;
 }) {
+  const [mode, setMode] = useState<ClassMode>(launch?.mode ?? 'hub');
   const [progress, setProgress] = useState<CourseProgress | null>(null);
-  const [concept, setConcept] = useState('');
-  const [view, setView] = useState<LessonView | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [reload, setReload] = useState(0);
-  const [materialRev, setMaterialRev] = useState(0);
-  const [outline, setOutline] = useState(false);
+  const [plan, setPlan] = useState<CoursePlan | null>(null);
+  const [agenda, setAgenda] = useState<ExamAgenda | null>(null);
   const [files, setFiles] = useState<CourseMaterial[] | null>(null);
   const [filesError, setFilesError] = useState('');
+  const [chats, setChats] = useState<CourseChatSummary[]>([]);
+  const [quizzes, setQuizzes] = useState<CourseQuizSummary[]>([]);
+
+  const [activeChatId, setActiveChatId] = useState<string | null>(launch?.chatId ?? null);
+  const [chatDetail, setChatDetail] = useState<CourseChatDetail | null>(null);
+  const [chatDraft, setChatDraft] = useState('');
+  const [hubPrompt, setHubPrompt] = useState('');
+  const [streaming, setStreaming] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
+  const [chatError, setChatError] = useState('');
+
+  const [activeQuiz, setActiveQuiz] = useState<CourseQuizView | null>(null);
   const [studySource, setStudySource] = useState<MaterialStudyTarget | null>(null);
   const [showReader, setShowReader] = useState(false);
-  const [failedLesson, setFailedLesson] = useState(false);
+
+  const [materialRev, setMaterialRev] = useState(0);
+  const [reload, setReload] = useState(0);
+  const [error, setError] = useState('');
+
   const mounted = useRef(true);
-  const switchId = useRef(0);
-  const lastRequest = useRef<{
-    name: string;
-    due: boolean;
-    generate: boolean;
-    source?: MaterialStudyTarget;
-  } | null>(null);
-  const conceptRef = useRef('');
-  const initial = useRef(firstTopic);
+  const refreshId = useRef(0);
+  const chatLoadId = useRef(0);
+  const quizLoadId = useRef(0);
+  const streamReqRef = useRef('');
+  const lastLaunchNonce = useRef<number | undefined>(undefined);
+
   const tutor = useCourseTutor(course.id, provider, model);
+  const configured = !!provider && !!model;
+  const theme =
+    typeof document !== 'undefined' ? document.documentElement.dataset.theme || 'light' : 'light';
+
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    onActiveChatChange?.(mode === 'chat' ? activeChatId : null);
+  }, [mode, activeChatId, onActiveChatChange]);
+
+  useEffect(() => {
+    const off = backend.listen<ChatStreamEvent>('course-chat-stream', (event) => {
+      if (!mounted.current) return;
+      if (event.requestId === streamReqRef.current && event.delta) {
+        setStreamingText((prev) => prev + event.delta);
+      }
+    });
+    return () => {
+      void off.then((fn) => fn());
+    };
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const version = ++refreshId.current;
+    const [nextPlan, nextProgress, nextAgenda, nextChats, nextQuizzes] = await Promise.all([
+      planApi.get(course.id),
+      lesson.progress(course.id),
+      planApi.agenda(course.id),
+      workspaceApi.chats(course.id),
+      workspaceApi.quizzes(course.id),
+    ]);
+    if (mounted.current && version === refreshId.current) {
+      setPlan(nextPlan);
+      setProgress(nextProgress);
+      setAgenda(nextAgenda);
+      setChats(nextChats);
+      setQuizzes(nextQuizzes);
+    }
+  }, [course.id]);
+
   useEffect(() => {
     let live = true;
     setFilesError('');
@@ -111,338 +195,680 @@ export function CourseRoom({
       live = false;
     };
   }, [course.id, revision, materialRev]);
-  const refresh = useCallback(async () => {
-    const p = await lesson.progress(course.id);
-    if (mounted.current) setProgress(p);
-    return p;
-  }, [course.id]);
-  const accepted = useCallback(
-    (v: LessonView) => {
-      if (mounted.current) {
-        setView(v);
-        setConcept(v.concept);
-        conceptRef.current = v.concept;
-        void refresh().catch((e) => setError(String(e)));
+
+  useEffect(() => {
+    setError('');
+    void refresh().catch((e) => {
+      if (mounted.current) setError(String(e));
+    });
+  }, [refresh, revision, reload, course.examDate, course.minutes, course.goal]);
+
+  const openChat = useCallback(
+    async (chatId: string) => {
+      const version = ++chatLoadId.current;
+      setMode('chat');
+      setActiveChatId(chatId);
+      setChatError('');
+      setStreamingText('');
+      setStudySource(null);
+      setShowReader(false);
+      try {
+        const detail = await workspaceApi.chatDetail(course.id, chatId);
+        if (mounted.current && version === chatLoadId.current) {
+          setChatDetail(detail);
+        }
+      } catch (e) {
+        if (mounted.current && version === chatLoadId.current) {
+          setChatError(String(e));
+        }
       }
     },
-    [refresh],
+    [course.id],
   );
-  const choose = async (name: string, due = false, generate = false, source?: MaterialStudyTarget) => {
-    const version = ++switchId.current;
-    lastRequest.current = { name, due, generate, source };
-    const current = () => mounted.current && version === switchId.current;
-    conceptRef.current = name;
-    setConcept(name);
-    setView(null);
-    setStudySource(source ?? null);
-    setShowReader(!!source);
-    setFailedLesson(false);
-    setError('');
-    setBusy(true);
-    go('learn');
-    setOutline(false);
-    try {
-      const scope = source ? { fileId: source.fileId, page: source.page } : undefined;
-      let next = await lesson.view(course.id, name, scope, true);
-      if (!current()) return;
-      if (next?.stage === 'complete' && due) {
-        next = next.needsFreshReview
-          ? await tutor.request((params) => courseTutor.review({ ...params, sessionId: next!.id }))
-          : await lesson.action(course.id, next.id, next.exerciseId, 'review');
-      } else if (!next && generate && provider) {
-        next = await tutor.request((params) =>
-          courseTutor.generate({
-            ...params,
-            concept: name,
-            fileId: source?.fileId,
-            page: source?.page,
-          }),
-        );
+
+  const openQuiz = useCallback(
+    async (quizId: string) => {
+      const version = ++quizLoadId.current;
+      setError('');
+      setMode('quiz');
+      try {
+        const q = await workspaceApi.quizDetail(course.id, quizId);
+        if (mounted.current && version === quizLoadId.current) {
+          setActiveQuiz(q);
+        }
+      } catch (e) {
+        if (mounted.current && version === quizLoadId.current) {
+          setError(String(e));
+        }
       }
-      if (current() && next) {
-        setShowReader(!!(source || next.sourceScope));
-        accepted(next);
-      }
-    } catch (e) {
-      if (current()) {
-        setFailedLesson(true);
-        setError(String(e));
-      }
-    } finally {
-      if (current()) setBusy(false);
-    }
-  };
-  const lastImport = useRef(revision);
+    },
+    [course.id],
+  );
+
   useEffect(() => {
-    let live = true;
-    if (lastImport.current !== revision && !view) conceptRef.current = '';
-    lastImport.current = revision;
+    if (!launch) return;
+    if (lastLaunchNonce.current === launch.nonce) return;
+    lastLaunchNonce.current = launch.nonce;
+    setMode(launch.mode);
     setError('');
-    refresh()
-      .then(async (p) => {
-        if (!live) return;
-        if (initial.current) {
-          const topic = initial.current;
-          initial.current = null;
-          onConsumed();
-          void choose(topic, false, !!provider);
-          return;
-        }
-        if (!conceptRef.current) {
-          const name = p.nextConcept || course.title;
-          const generation = switchId.current;
-          const saved = await lesson.view(course.id, name);
-          if (live && generation === switchId.current) {
-            conceptRef.current = name;
-            setConcept(name);
-            setView(saved);
-            setStudySource(null);
-            setShowReader(!!saved?.sourceScope);
-          }
-        }
-      })
-      .catch((e) => {
-        if (live) setError(String(e));
-      });
-    return () => {
-      live = false;
-    };
-  }, [refresh, revision, reload, course.title]);
+    if (launch.mode === 'chat') {
+      if (launch.chatId) {
+        void openChat(launch.chatId);
+      } else {
+        setActiveChatId(null);
+        setChatDetail(null);
+        setStreamingText('');
+        setChatError('');
+        setChatDraft('');
+        setStudySource(null);
+        setShowReader(false);
+      }
+    }
+  }, [launch, openChat]);
+
   const changed = () => {
     setMaterialRev((n) => n + 1);
-    if (!view) conceptRef.current = '';
     setReload((n) => n + 1);
+    onWorkspaceChange?.();
   };
-  const blocked = busy || tutor.pending;
-  const readyFiles = files?.filter(canStudyMaterial) ?? [];
-  const single = readyFiles.length === 1 ? readyFiles[0] : undefined;
-  const selectedSource: MaterialStudyTarget | undefined =
-    studySource ?? (single && !view ? { fileId: single.file.id, title: single.file.name } : undefined);
-  const activeCitation = view?.sources.find((ref) => ref.kind === 'file');
-  const savedScope = view?.sourceScope;
-  const savedSource: MaterialStudyTarget | undefined = savedScope && {
-    fileId: savedScope.fileId,
-    page: savedScope.page ?? undefined,
-    title:
-      files?.find((m) => m.file.id === savedScope.fileId)?.file.name ??
-      view?.sources.find((ref) => ref.id === savedScope.fileId)?.title ??
-      concept,
+
+  const afterPlanChange = (next: CoursePlan) => {
+    setPlan(next);
+    setReload((n) => n + 1);
+    onWorkspaceChange?.();
   };
-  const readerFile: MaterialStudyTarget | undefined =
-    studySource ??
-    savedSource ??
-    (activeCitation ? { fileId: activeCitation.id, title: activeCitation.title } : selectedSource);
-  const sourceAvailable =
-    !!readerFile &&
-    (!view ||
-      view.stage === 'teach' ||
-      view.stage === 'complete' ||
-      view.assisted ||
-      view.firstAnswer !== null);
-  const companion = screen === 'learn' && showReader && sourceAvailable;
-  const failedImport =
-    !!importState &&
-    (!!importState.error ||
-      (importState.results.length > 0 && importState.results.every((r) => r.status === 'failed')));
-  const unusable = (!!files?.length || failedImport) && !readyFiles.length;
-  const study = (source: MaterialStudyTarget) => {
-    void choose(materialTopic(source), false, true, source);
-  };
-  const start = () => {
-    const request = failedLesson && lastRequest.current;
-    if (unusable || importBusy) {
-      go('materials');
+
+  const sendClassMessage = async (
+    text: string,
+    opts?: { chatId?: string; newChat?: boolean; concept?: string; source?: MaterialStudyTarget },
+  ) => {
+    const trimmed = text.trim();
+    if (!trimmed || streaming || tutor.pending) return;
+    if (!provider || !model) {
+      settings();
       return;
     }
-    if (request) void choose(request.name, request.due, request.generate, request.source);
-    else {
-      // An outlined concept has its own saved lesson even if every concept comes from one PDF.
-      const source = studySource ?? (!progress?.concepts.length ? selectedSource : undefined);
-      void choose(concept || course.title, false, true, source);
+
+    const targetChatId = opts?.newChat ? undefined : (opts?.chatId ?? activeChatId ?? undefined);
+    setMode('chat');
+    setChatError('');
+    setChatDraft('');
+    setStreaming(true);
+    setStreamingText('');
+
+    if (opts?.source) {
+      setStudySource(opts.source);
+      setShowReader(true);
+    }
+
+    const now = Date.now();
+    const optimisticUser: CourseChatMessage = {
+      id: 'pending-' + crypto.randomUUID(),
+      chatId: targetChatId ?? '',
+      role: 'user',
+      content: trimmed,
+      sources: [],
+      createdAt: now,
+    };
+
+    setChatDetail((prev) => {
+      if (targetChatId && prev && prev.chat.id === targetChatId) {
+        return { ...prev, messages: [...prev.messages, optimisticUser] };
+      }
+      return {
+        chat: {
+          id: targetChatId ?? '',
+          projectId: course.id,
+          title: opts?.concept || trimmed.slice(0, 60),
+          concept: opts?.concept ?? null,
+          createdAt: now,
+          updatedAt: now,
+          preview: trimmed.slice(0, 120),
+          messageCount: 1,
+        },
+        messages: [optimisticUser],
+      };
+    });
+
+    try {
+      const turn = await tutor.request((params) => {
+        streamReqRef.current = params.requestId;
+        return workspaceApi.sendChat({
+          ...params,
+          chatId: targetChatId,
+          message: trimmed,
+          concept: opts?.concept,
+          fileId: opts?.source?.fileId,
+          page: opts?.source?.page,
+        });
+      });
+      if (!mounted.current) return;
+      const nextChatId = turn.chat.id;
+      setActiveChatId(nextChatId);
+      const freshDetail = await workspaceApi.chatDetail(course.id, nextChatId);
+      if (!mounted.current) return;
+      setChatDetail(freshDetail);
+      void refresh();
+      onChatsChange?.(course.id);
+      onWorkspaceChange?.();
+    } catch (e) {
+      if (mounted.current) {
+        setChatError(String(e));
+        onChatsChange?.(course.id);
+        if (targetChatId) {
+          void workspaceApi
+            .chatDetail(course.id, targetChatId)
+            .then((d) => {
+              if (mounted.current) setChatDetail(d);
+            })
+            .catch(() => {});
+        }
+      }
+    } finally {
+      streamReqRef.current = '';
+      if (mounted.current) {
+        setStreaming(false);
+        setStreamingText('');
+      }
     }
   };
+
+  const startTopicChat = (concept: string) => {
+    setStudySource(null);
+    setShowReader(false);
+    void sendClassMessage(`Help me understand ${concept}.`, { newChat: true, concept });
+  };
+
+  const startSourceChat = (source: MaterialStudyTarget) => {
+    const topic = materialTopic(source);
+    void sendClassMessage(`Walk me through ${topic}.`, { newChat: true, concept: topic, source });
+  };
+
+  const startQuiz = async (chatId?: string, concept?: string) => {
+    if (tutor.pending || streaming) return;
+    if (!provider || !model) {
+      settings();
+      return;
+    }
+    setError('');
+    try {
+      const created = await tutor.request((params) =>
+        workspaceApi.generateQuiz({
+          ...params,
+          chatId,
+          concept,
+        }),
+      );
+      if (!mounted.current) return;
+      setActiveQuiz(created);
+      setMode('quiz');
+      void refresh();
+      onWorkspaceChange?.();
+    } catch (e) {
+      if (mounted.current) setError(String(e));
+    }
+  };
+
+  const stopStream = () => {
+    streamReqRef.current = '';
+    setStreaming(false);
+    tutor.cancel();
+  };
+
+  const readyFiles = files?.filter(canStudyMaterial) ?? [];
+  const lectureTutor = { request: tutor.request, pending: tutor.pending, configured };
+  const blocked = tutor.pending || streaming;
+  const topAgenda = agenda?.items[0] ?? null;
+  const topAgendaLabel = topAgenda
+    ? (plan?.nodes.find((n) => n.id === topAgenda.skillId || n.concept === topAgenda.concept)?.label ??
+      progress?.concepts.find((c) => c.name === topAgenda.concept)?.label ??
+      topAgenda.concept)
+    : null;
+
+  const badge = examBadge(course.examDate);
+  const fileCount = files?.length ?? 0;
+  const topicCount = plan?.nodes.length ?? 0;
+  const hubSummaryParts: string[] = [];
+  if (badge) hubSummaryParts.push(badge);
+  hubSummaryParts.push(`${fileCount} ${fileCount === 1 ? 'file' : 'files'}`);
+  hubSummaryParts.push(`${topicCount} ${topicCount === 1 ? 'topic' : 'topics'}`);
+
+  const trailLabel =
+    mode === 'chat'
+      ? chatDetail?.chat.title || 'New chat'
+      : mode === 'quiz'
+        ? activeQuiz?.title || 'Practice test'
+        : mode === 'roadmap'
+          ? 'Roadmap'
+          : mode === 'files'
+            ? 'Files'
+            : null;
+
+  const companionVisible = mode === 'chat' && showReader && !!studySource;
+  const companionMounted = showReader && !!studySource;
+
   return (
     <CourseReadingRoom
+      consult={() => Promise.resolve()}
+      needsConsult={false}
       request={tutor.request}
-      configured={!!provider && !!model}
+      configured={configured}
       pending={tutor.pending}
       settings={settings}
     >
       <header className="course-bar" data-tauri-drag-region>
-        <span>{course.title}</span>
-        <div className="course-bar-tools">
-          <button
-            className="button"
-            aria-pressed={screen === 'materials'}
-            onClick={() => go(screen === 'materials' ? 'learn' : 'materials')}
-          >
-            <Icon name="folder" />
-            Materials
+        <div className="course-bar-left">
+          <button type="button" className="course-bar-crumb" onClick={() => setMode('hub')}>
+            {course.title}
           </button>
-          <button className="icon-button" aria-label="Course details" onClick={details}>
+          {trailLabel && <span className="course-bar-trail">/ {trailLabel}</span>}
+        </div>
+        <div className="course-bar-tools">
+          <button type="button" className="button" onClick={details}>
+            <Icon name="clock" />
+            {course.examDate
+              ? 'Exam ' +
+                new Date(course.examDate + 'T12:00:00').toLocaleDateString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                })
+              : 'Set exam date'}
+          </button>
+          <button
+            type="button"
+            className="button"
+            aria-pressed={mode === 'roadmap'}
+            onClick={() => setMode(mode === 'roadmap' ? 'hub' : 'roadmap')}
+          >
+            <Icon name="path" /> Roadmap
+          </button>
+          <button
+            type="button"
+            className="button"
+            aria-pressed={mode === 'files'}
+            onClick={() => setMode(mode === 'files' ? 'hub' : 'files')}
+          >
+            <Icon name="folder" /> Files
+            {fileCount > 0 && <span className="nav-badge">{fileCount}</span>}
+          </button>
+          <button type="button" className="icon-button" aria-label="Class settings" onClick={details}>
             <Icon name="tune" />
           </button>
         </div>
       </header>
-      <div className={'course-scroll' + (companion ? ' course-with-reader' : '')}>
-        {companion && readerFile && (
-          <aside className="course-companion" aria-label="Lesson source">
-            <CourseDocument
-              key={readerFile.fileId + ':' + (readerFile.page ?? activeCitation?.locator ?? '')}
-              mode="companion"
-              discuss={readyFiles.some((m) => m.file.id === readerFile.fileId)}
-              projectId={course.id}
-              fileId={readerFile.fileId}
-              title={readerFile.title}
-              initialPage={readerFile.page}
-              source={activeCitation?.id === readerFile.fileId ? activeCitation : undefined}
-              close={() => setShowReader(false)}
-            />
+
+      <div
+        className={
+          'course-scroll' +
+          (mode === 'chat' ? ' course-scroll-chat' : '') +
+          (companionVisible ? ' course-with-reader' : '')
+        }
+      >
+        {companionMounted && studySource && (
+          <aside className="course-companion" aria-label="Lesson source" hidden={!companionVisible}>
+            {isTimedTranscript(studySource.title) ? (
+              <CourseLectureTranscript
+                projectId={course.id}
+                fileId={studySource.fileId}
+                name={studySource.title}
+                mode="companion"
+                active={companionVisible && visible}
+                tutor={lectureTutor}
+                onChange={changed}
+                close={() => setShowReader(false)}
+              />
+            ) : (
+              <CourseDocument
+                key={studySource.fileId + ':' + (studySource.page ?? '')}
+                mode="companion"
+                discuss={readyFiles.some((m) => m.file.id === studySource.fileId)}
+                projectId={course.id}
+                fileId={studySource.fileId}
+                title={studySource.title}
+                initialPage={studySource.page}
+                close={() => setShowReader(false)}
+              />
+            )}
           </aside>
         )}
+
         <main
-          className="course-page"
-          aria-label={
-            screen === 'learn'
-              ? 'Learn'
-              : screen === 'progress'
-                ? 'Course progress'
-                : screen === 'review'
-                  ? 'Course review'
-                  : 'Course materials'
-          }
+          className={'course-page' + (mode === 'chat' ? ' course-chat-page' : '')}
+          aria-label={course.title}
         >
-          <div className="course-materials-view" hidden={screen !== 'materials'}>
+          <div className="course-materials-view" hidden={mode !== 'files'}>
             <CourseMaterials
+              active={mode === 'files' && visible}
+              lectureTutor={lectureTutor}
               projectId={course.id}
               onChange={changed}
               importState={importState}
-              openFileId={screen === 'materials' ? importState?.openFileId : undefined}
+              openFileId={mode === 'files' ? importState?.openFileId : undefined}
               consumeOpenFile={consumeOpenFile}
               importBusy={importBusy || blocked}
               addFiles={addFiles}
               files={files}
-              study={study}
+              study={startSourceChat}
             />
           </div>
-          {screen === 'materials' ? null : screen === 'progress' || screen === 'review' ? (
-            progress && (
-              <CoursePath
-                key={screen}
-                onProgressChange={setProgress}
-                courseId={course.id}
-                progress={progress}
-                review={screen === 'review'}
-                onStudy={(name, due) => void choose(name, due, true)}
-                onLearn={() => go('learn')}
+
+          {mode === 'files' ? null : mode === 'chat' ? (
+            <CourseChat
+              projectId={course.id}
+              courseTitle={course.title}
+              detail={chatDetail}
+              draftPrompt={chatDraft}
+              onDraftChange={setChatDraft}
+              streamingText={streamingText}
+              streaming={streaming}
+              configured={configured}
+              provider={provider}
+              modelId={model}
+              onSend={(text) => void sendClassMessage(text)}
+              onStop={stopStream}
+              onQuizMe={() =>
+                void startQuiz(activeChatId ?? undefined, chatDetail?.chat.concept ?? undefined)
+              }
+              onNewChat={() => {
+                if (streaming) return;
+                setActiveChatId(null);
+                setChatDetail(null);
+                setStreamingText('');
+                setChatError('');
+                setChatDraft('');
+                setStudySource(null);
+                setShowReader(false);
+              }}
+              settings={settings}
+              error={chatError || error || undefined}
+            />
+          ) : mode === 'quiz' ? (
+            activeQuiz ? (
+              <CoursePracticeTest
+                course={course}
+                quiz={activeQuiz}
+                tutor={tutor.request}
+                configured={configured}
+                pending={blocked}
+                onUpdate={(updated) => {
+                  setActiveQuiz(updated);
+                  void refresh();
+                  onWorkspaceChange?.();
+                }}
+                onBack={() => setMode('hub')}
+                onAskQuestion={(index, prompt, answer, feedback) => {
+                  const parts = [
+                    `Help me understand question #${index} from "${activeQuiz.title}":`,
+                    prompt,
+                    answer ? `My answer: ${answer}` : '',
+                    feedback ? `Feedback: ${feedback}` : '',
+                  ].filter(Boolean);
+                  void sendClassMessage(parts.join('\n\n'), {
+                    chatId: activeQuiz.chatId ?? activeChatId ?? undefined,
+                    concept: activeQuiz.concept ?? undefined,
+                  });
+                }}
+                onNewTest={() =>
+                  void startQuiz(activeChatId ?? undefined, activeQuiz.concept ?? undefined)
+                }
+                settings={settings}
               />
+            ) : (
+              <p className="course-note" role="status">
+                Loading practice test…
+              </p>
+            )
+          ) : mode === 'roadmap' ? (
+            plan ? (
+              <CourseStudyPlan
+                course={course}
+                plan={plan}
+                agenda={agenda}
+                progress={progress}
+                onProgressChange={(p) => {
+                  setProgress(p);
+                  void refresh().catch((e) => setError(String(e)));
+                  onWorkspaceChange?.();
+                }}
+                tutor={tutor.request}
+                hasSyllabus={!!files?.some((m) => m.role === 'syllabus' && canStudyMaterial(m))}
+                pending={blocked}
+                configured={configured}
+                change={afterPlanChange}
+                study={(concept) => startTopicChat(concept)}
+                quiz={(concept) => void startQuiz(undefined, concept)}
+                materials={() => setMode('files')}
+                details={details}
+                settings={settings}
+              />
+            ) : (
+              !error && <p role="status">Building your roadmap…</p>
             )
           ) : (
-            <>
-              <div className="course-lesson-tools">
-                {sourceAvailable && !showReader && (
-                  <button className="button" onClick={() => setShowReader(true)}>
-                    <Icon name="book" />
-                    Show source
-                  </button>
-                )}
-                <button className="button" aria-expanded={outline} onClick={() => setOutline((v) => !v)}>
-                  <Icon name="list" />
-                  Lesson outline
-                </button>
+            <section className="class-hub" aria-label={course.title + ' hub'}>
+              <div className="class-hub-header">
+                <h1>{course.title}</h1>
+                <p className="class-hub-meta">
+                  {fileCount === 0 && topicCount === 0
+                    ? 'Add files or ask Melly anything to get started.'
+                    : hubSummaryParts.join(' · ')}
+                </p>
               </div>
-              {outline && (
-                <div className="course-outline">
-                  <CourseOutlineEditor
-                    key={revision + ':' + materialRev}
-                    projectId={course.id}
-                    onChange={changed}
-                    onStudy={(name) => void choose(name, false, true)}
-                    onSuggest={
-                      provider ? () => tutor.request((params) => courseTutor.outline(params)) : undefined
+
+              <form
+                className="composer class-hub-composer"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!configured) {
+                    settings();
+                    return;
+                  }
+                  const text = hubPrompt.trim();
+                  if (!text || blocked) return;
+                  setHubPrompt('');
+                  void sendClassMessage(text, { newChat: true });
+                }}
+              >
+                <label htmlFor="class-hub-prompt" className="course-sr">
+                  Ask anything in {course.title}
+                </label>
+                <textarea
+                  id="class-hub-prompt"
+                  rows={2}
+                  maxLength={4000}
+                  placeholder={`Ask anything in ${course.title}…`}
+                  value={hubPrompt}
+                  onChange={(e) => setHubPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      if (!configured) {
+                        settings();
+                        return;
+                      }
+                      const text = hubPrompt.trim();
+                      if (text && !blocked) {
+                        setHubPrompt('');
+                        void sendClassMessage(text, { newChat: true });
+                      }
                     }
-                  />
-                </div>
-              )}
-              {view ? (
-                <CourseSession
-                  key={view.id}
-                  projectId={course.id}
-                  view={view}
-                  tutor={tutor.request}
-                  modelBusy={tutor.pending}
-                  update={accepted}
-                  review={() => void choose(view.concept, true)}
-                  finish={() => go('progress')}
+                  }}
                 />
-              ) : (
-                <section className="course-start">
-                  <div className="course-section-label">{busy ? 'Preparing lesson…' : 'Next lesson'}</div>
-                  <h1>{concept || course.title}</h1>
-                  <p>
-                    {unusable
-                      ? 'Add a readable course source to start a lesson.'
-                      : selectedSource
-                        ? selectedSource.title + (selectedSource.page ? ' · Page ' + selectedSource.page : '')
-                        : course.goal && course.goal !== concept
-                          ? course.goal
-                          : 'Start with a short question to see which parts you already understand.'}
-                  </p>
-                  {provider ? (
-                    <button
-                      className="button primary"
-                      disabled={blocked || importBusy || !progress || !files || unusable}
-                      onClick={start}
-                    >
-                      {blocked ? 'Preparing lesson…' : failedLesson ? 'Retry lesson' : 'Start lesson'}
-                      <Icon name="right" />
-                    </button>
-                  ) : (
-                    <button className="button primary" onClick={settings}>
-                      Choose a tutor
-                    </button>
-                  )}
-                  <button className="button" onClick={() => go('materials')}>
-                    {failedImport
-                      ? 'Review import and retry'
-                      : files?.length
-                        ? 'View materials'
-                        : 'Add course materials'}
+                <div className="composer-controls">
+                  <button
+                    type="button"
+                    className="round-control learning-sources-trigger"
+                    disabled={importBusy || blocked}
+                    onClick={addFiles}
+                  >
+                    <Icon name="plus" /> Add files…
                   </button>
+                  <button
+                    type="button"
+                    className="course-tutor-pill"
+                    onClick={settings}
+                    title={
+                      provider
+                        ? providerName(provider) + (model ? ' · ' + model : '')
+                        : 'Choose a study tutor in Settings'
+                    }
+                    aria-label="Choose study tutor"
+                  >
+                    {provider && <ProviderIcon id={provider.id} theme={theme} small />}
+                    <span>{provider ? providerName(provider) : 'Choose tutor'}</span>
+                    <Icon name="down" />
+                  </button>
+                  <button
+                    type="submit"
+                    className="round-control send"
+                    disabled={!configured || !hubPrompt.trim() || blocked}
+                    title="Ask Melly"
+                    aria-label="Send message"
+                  >
+                    <Icon name="up" />
+                  </button>
+                </div>
+              </form>
+
+              {topAgenda && topAgendaLabel && (
+                <section className="class-up-next" aria-label="Up next">
+                  <div className="class-up-next-copy">
+                    <span className="course-section-label">Up next</span>
+                    <strong>{topAgendaLabel}</strong>
+                    <small>{topAgenda.reason}</small>
+                  </div>
+                  <div className="class-up-next-actions">
+                    <button
+                      type="button"
+                      className="button primary"
+                      disabled={blocked}
+                      onClick={() => startTopicChat(topAgenda.concept)}
+                    >
+                      Study in chat
+                    </button>
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={blocked}
+                      onClick={() => void startQuiz(undefined, topAgenda.concept)}
+                    >
+                      Take a quiz
+                    </button>
+                  </div>
                 </section>
               )}
-            </>
+
+              <div className="class-thread-sections">
+                <section className="class-thread-section" aria-label="Chats">
+                  <div className="class-thread-header">
+                    <h2>Chats</h2>
+                    <button
+                      type="button"
+                      className="button quiet"
+                      onClick={() => {
+                        setActiveChatId(null);
+                        setChatDetail(null);
+                        setChatError('');
+                        setStreamingText('');
+                        setChatDraft('');
+                        setStudySource(null);
+                        setShowReader(false);
+                        setMode('chat');
+                      }}
+                    >
+                      <Icon name="plus" /> New chat
+                    </button>
+                  </div>
+                  {chats.length > 0 ? (
+                    <ul className="class-thread-list">
+                      {chats.map((c) => (
+                        <li key={c.id}>
+                          <button
+                            type="button"
+                            className="class-thread-row"
+                            onClick={() => void openChat(c.id)}
+                          >
+                            <Icon name="message" />
+                            <span className="class-thread-title">{c.title}</span>
+                            {c.concept && <span className="class-thread-tag">{c.concept}</span>}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="course-note">No chats yet — ask a question above to start one.</p>
+                  )}
+                </section>
+
+                <section className="class-thread-section" aria-label="Practice tests">
+                  <div className="class-thread-header">
+                    <h2>Practice tests</h2>
+                    <button
+                      type="button"
+                      className="button quiet"
+                      disabled={blocked}
+                      onClick={() => void startQuiz(undefined, topAgenda?.concept)}
+                    >
+                      <Icon name="plus" /> New practice test
+                    </button>
+                  </div>
+                  {quizzes.length > 0 ? (
+                    <ul className="class-thread-list">
+                      {quizzes.map((q) => (
+                        <li key={q.id}>
+                          <button
+                            type="button"
+                            className="class-thread-row"
+                            onClick={() => void openQuiz(q.id)}
+                          >
+                            <Icon name="check" />
+                            <span className="class-thread-title">{q.title}</span>
+                            <span className="class-thread-tag">
+                              {q.correctCount !== null
+                                ? `${q.correctCount}/${q.questionCount}`
+                                : `${q.questionCount} ${q.questionCount === 1 ? 'question' : 'questions'}`}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="course-note">No practice tests yet.</p>
+                  )}
+                </section>
+              </div>
+            </section>
           )}
-          {tutor.pending && (
+
+          {tutor.pending && mode !== 'chat' && (
             <div className="course-pending" role="status">
-              Waiting for {provider?.name}{' '}
-              <button className="button" onClick={tutor.cancel}>
-                Cancel request
+              Waiting for {provider?.name}…{' '}
+              <button type="button" className="button" onClick={tutor.cancel}>
+                Cancel
               </button>
             </div>
           )}
           {filesError && (
             <p className="course-error" role="alert">
               {filesError}{' '}
-              <button className="button" onClick={() => setMaterialRev((n) => n + 1)}>
-                Reload materials
+              <button type="button" className="button" onClick={() => setMaterialRev((n) => n + 1)}>
+                Reload files
               </button>
             </p>
           )}
-          {error && (
+          {error && mode !== 'chat' && (
             <p className="course-error" role="alert">
               {error}{' '}
-              {!failedLesson && (
-                <button
-                  className="button"
-                  onClick={() => {
-                    setError('');
-                    setReload((n) => n + 1);
-                  }}
-                >
-                  Reload course
-                </button>
-              )}
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  setError('');
+                  setReload((n) => n + 1);
+                }}
+              >
+                Reload class
+              </button>
             </p>
           )}
         </main>

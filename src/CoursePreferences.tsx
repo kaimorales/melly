@@ -27,22 +27,22 @@ export function CourseSettings({
   return (
     <div className="course-settings">
       <section className="course-settings-route">
-        <h2>Lesson tutor</h2>
+        <h2>Study tutor</h2>
         <p>
-          Local models keep lesson material on this Mac. Melly asks before sending excerpts or answers to a
-          remote tutor.
+          Choose which AI helps you study. Local models stay on your Mac; cloud tutors ask before sharing
+          excerpts from a class.
         </p>
         <form
           onSubmit={(e) => {
             e.preventDefault();
             if (selected && model.trim())
               void save({ ...data.settings, defaultProvider: selected.id, defaultModel: model.trim() })
-                .then(() => report('Lesson tutor saved.'))
+                .then(() => report('Study tutor saved.'))
                 .catch((e) => report(String(e)));
           }}
         >
           <label>
-            Connection
+            Provider
             <select
               value={selected?.id || ''}
               onChange={(e) => {
@@ -51,7 +51,7 @@ export function CourseSettings({
                 setModel(p?.connection.modelId || '');
               }}
             >
-              <option value="">Choose a connection</option>
+              <option value="">Choose a provider</option>
               {available.map((p) => (
                 <option key={p.id} value={p.id}>
                   {providerName(p)}
@@ -66,7 +66,7 @@ export function CourseSettings({
               value={model}
               onChange={(e) => setModel(e.target.value)}
               disabled={!selected}
-              placeholder="Model ID"
+              placeholder="Model name"
             />
           </label>
           <datalist id="course-model-list">
@@ -75,7 +75,7 @@ export function CourseSettings({
             ))}
           </datalist>
           <button className="button" disabled={!selected || !model.trim()}>
-            Use for lessons
+            Save tutor
           </button>
         </form>
       </section>
