@@ -24,6 +24,7 @@ interface Props {
   readingStatus?: string;
   indexingDetails?: string;
   study?: (target: MaterialStudyTarget) => void;
+  onPageChange?: (page: number) => void;
 }
 
 export function CourseDocument({
@@ -39,6 +40,7 @@ export function CourseDocument({
   studyBusy,
   readingStatus,
   indexingDetails,
+  onPageChange,
 }: Props) {
   const [page, setPage] = useState<FileReaderPage | null>(null);
   const [number, setNumber] = useState(initialPage);
@@ -108,6 +110,9 @@ export function CourseDocument({
       active = false;
     };
   }, [projectId, fileId, number, locator, quote, retry, positionLoaded]);
+  useEffect(() => {
+    if (page?.page) onPageChange?.(page.page);
+  }, [page?.page, onPageChange]);
   const openOriginal = () => {
     setActionError('');
     void materialsApi.original(projectId, fileId).catch((e) => setActionError(String(e)));

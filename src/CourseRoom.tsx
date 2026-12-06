@@ -8,7 +8,7 @@ import {
   type CourseMaterial,
   type MaterialStudyTarget,
 } from './course-materials-api';
-import { CourseChat } from './CourseChat';
+import { CourseChat, type AttachedChatImage } from './CourseChat';
 import { CourseDocument } from './CourseDocument';
 import { CourseLectureTranscript } from './CourseLecture';
 import { isTimedTranscript, timeLocator } from './course-lecture-api';
@@ -37,6 +37,7 @@ export type ClassMode = 'hub' | 'chat' | 'quiz' | 'roadmap' | 'files';
 export interface ClassLaunch {
   mode: ClassMode;
   chatId?: string;
+  warmup?: boolean;
   nonce: number;
 }
 
@@ -122,6 +123,9 @@ export function CourseRoom({
   const [activeQuiz, setActiveQuiz] = useState<CourseQuizView | null>(null);
   const [studySource, setStudySource] = useState<MaterialStudyTarget | null>(null);
   const [showReader, setShowReader] = useState(false);
+  const [companionPage, setCompanionPage] = useState<number | undefined>(undefined);
+  const [includePageVision, setIncludePageVision] = useState(true);
+  const [attachedImage, setAttachedImage] = useState<AttachedChatImage | null>(null);
 
   const [materialRev, setMaterialRev] = useState(0);
   const [reload, setReload] = useState(0);
@@ -203,6 +207,14 @@ export function CourseRoom({
     });
   }, [refresh, revision, reload, course.examDate, course.minutes, course.goal]);
 
+  useEffect(() => {
+    setCompanionPage(studySource?.page);
+  }, [studySource?.fileId, studySource?.page]);
+
+  useEffect(() => {
+    setIncludePageVision(true);
+  }, [studySource?.fileId, companionPage]);
+
   const openChat = useCallback(
     async (chatId: string) => {
       const version = ++chatLoadId.current;
@@ -212,6 +224,7 @@ export function CourseRoom({
       setStreamingText('');
       setStudySource(null);
       setShowReader(false);
+      setAttachedImage(null);
       try {
         const detail = await workspaceApi.chatDetail(course.id, chatId);
         if (mounted.current && version === chatLoadId.current) {
@@ -245,13 +258,22 @@ export function CourseRoom({
     [course.id],
   );
 
+  const configuredRef = useRef(configured);
+  configuredRef.current = configured;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const startQuizRef = useRef<(chatId?: string, concept?: string, count?: number, missedFromQuizId?: string) => Promise<void>>(
+    async () => {},
+  );
+
   useEffect(() => {
     if (!launch) return;
     if (lastLaunchNonce.current === launch.nonce) return;
     lastLaunchNonce.current = launch.nonce;
-    setMode(launch.mode);
+    setMode(launch.warmup ? 'hub' : launch.mode);
     setError('');
     if (launch.mode === 'chat') {
+      setAttachedImage(null);
       if (launch.chatId) {
         void openChat(launch.chatId);
       } else {
@@ -262,6 +284,13 @@ export function CourseRoom({
         setChatDraft('');
         setStudySource(null);
         setShowReader(false);
+      }
+    } else if (launch.warmup) {
+      setActiveQuiz(null);
+      if (!configuredRef.current) {
+        settingsRef.current();
+      } else {
+        void startQuizRef.current(undefined, undefined, 5);
       }
     }
   }, [launch, openChat]);
@@ -280,7 +309,13 @@ export function CourseRoom({
 
   const sendClassMessage = async (
     text: string,
-    opts?: { chatId?: string; newChat?: boolean; concept?: string; source?: MaterialStudyTarget },
+    opts?: {
+      chatId?: string;
+      newChat?: boolean;
+      concept?: string;
+      source?: MaterialStudyTarget;
+      skipImage?: boolean;
+    },
   ) => {
     const trimmed = text.trim();
     if (!trimmed || streaming || tutor.pending) return;
@@ -289,10 +324,21 @@ export function CourseRoom({
       return;
     }
 
+    const imageToSend = opts?.skipImage ? undefined : attachedImage;
+    const pdfReaderOpen = showReader && !!studySource && /\.pdf$/i.test(studySource.title);
+    const pageToSend =
+      opts?.source?.page ?? (pdfReaderOpen ? (companionPage ?? studySource?.page ?? 1) : undefined);
+    const fileToSend = opts?.source?.fileId ?? (pdfReaderOpen ? studySource?.fileId : undefined);
+    const includePageImg =
+      !!fileToSend &&
+      !!pageToSend &&
+      (opts?.source ? /\.pdf$/i.test(opts.source.title) : includePageVision);
+
     const targetChatId = opts?.newChat ? undefined : (opts?.chatId ?? activeChatId ?? undefined);
     setMode('chat');
     setChatError('');
     setChatDraft('');
+    if (!opts?.skipImage) setAttachedImage(null);
     setStreaming(true);
     setStreamingText('');
 
@@ -338,8 +384,10 @@ export function CourseRoom({
           chatId: targetChatId,
           message: trimmed,
           concept: opts?.concept,
-          fileId: opts?.source?.fileId,
-          page: opts?.source?.page,
+          fileId: fileToSend,
+          page: pageToSend,
+          image: imageToSend ? { mime: imageToSend.mime, base64: imageToSend.base64 } : undefined,
+          includePageImage: includePageImg,
         });
       });
       if (!mounted.current) return;
@@ -376,15 +424,29 @@ export function CourseRoom({
   const startTopicChat = (concept: string) => {
     setStudySource(null);
     setShowReader(false);
-    void sendClassMessage(`Help me understand ${concept}.`, { newChat: true, concept });
+    void sendClassMessage(`Help me understand ${concept}.`, {
+      newChat: true,
+      concept,
+      skipImage: true,
+    });
   };
 
   const startSourceChat = (source: MaterialStudyTarget) => {
     const topic = materialTopic(source);
-    void sendClassMessage(`Walk me through ${topic}.`, { newChat: true, concept: topic, source });
+    void sendClassMessage(`Walk me through ${topic}.`, {
+      newChat: true,
+      concept: topic,
+      source,
+      skipImage: true,
+    });
   };
 
-  const startQuiz = async (chatId?: string, concept?: string) => {
+  const startQuiz = async (
+    chatId?: string,
+    concept?: string,
+    count?: number,
+    missedFromQuizId?: string,
+  ) => {
     if (tutor.pending || streaming) return;
     if (!provider || !model) {
       settings();
@@ -397,6 +459,8 @@ export function CourseRoom({
           ...params,
           chatId,
           concept,
+          count,
+          missedFromQuizId,
         }),
       );
       if (!mounted.current) return;
@@ -408,6 +472,7 @@ export function CourseRoom({
       if (mounted.current) setError(String(e));
     }
   };
+  startQuizRef.current = startQuiz;
 
   const stopStream = () => {
     streamReqRef.current = '';
@@ -446,6 +511,26 @@ export function CourseRoom({
 
   const companionVisible = mode === 'chat' && showReader && !!studySource;
   const companionMounted = showReader && !!studySource;
+  const pdfCompanionOpen = showReader && !!studySource && /\.pdf$/i.test(studySource.title);
+  const activeCompanionPage = companionPage ?? studySource?.page ?? 1;
+  const activePageLabel =
+    pdfCompanionOpen && includePageVision && studySource
+      ? `${studySource.title} · Page ${activeCompanionPage}`
+      : null;
+
+  const toggleCompanionFile = () => {
+    if (showReader && studySource) {
+      setShowReader(false);
+      return;
+    }
+    if (!studySource && readyFiles.length > 0) {
+      const preferred = readyFiles.find((m) => /\.pdf$/i.test(m.file.name)) ?? readyFiles[0];
+      setStudySource({ fileId: preferred.file.id, title: preferred.file.name });
+    }
+    if (studySource || readyFiles.length > 0) {
+      setShowReader(true);
+    }
+  };
 
   return (
     <CourseReadingRoom
@@ -506,6 +591,29 @@ export function CourseRoom({
       >
         {companionMounted && studySource && (
           <aside className="course-companion" aria-label="Lesson source" hidden={!companionVisible}>
+            {readyFiles.length > 1 && (
+              <select
+                className="course-companion-picker"
+                aria-label="Switch source file"
+                value={studySource.fileId}
+                onChange={(e) => {
+                  const chosen = readyFiles.find((m) => m.file.id === e.target.value);
+                  if (chosen) {
+                    setStudySource({ fileId: chosen.file.id, title: chosen.file.name });
+                    setShowReader(true);
+                  }
+                }}
+              >
+                {!readyFiles.some((m) => m.file.id === studySource.fileId) && (
+                  <option value={studySource.fileId}>{studySource.title}</option>
+                )}
+                {readyFiles.map((m) => (
+                  <option key={m.file.id} value={m.file.id}>
+                    {m.file.name}
+                  </option>
+                ))}
+              </select>
+            )}
             {isTimedTranscript(studySource.title) ? (
               <CourseLectureTranscript
                 projectId={course.id}
@@ -526,6 +634,7 @@ export function CourseRoom({
                 fileId={studySource.fileId}
                 title={studySource.title}
                 initialPage={studySource.page}
+                onPageChange={setCompanionPage}
                 close={() => setShowReader(false)}
               />
             )}
@@ -578,9 +687,17 @@ export function CourseRoom({
                 setChatDraft('');
                 setStudySource(null);
                 setShowReader(false);
+                setAttachedImage(null);
               }}
               settings={settings}
               error={chatError || error || undefined}
+              hasFiles={readyFiles.length > 0}
+              fileOpen={companionVisible}
+              onToggleFile={toggleCompanionFile}
+              activePageLabel={activePageLabel}
+              onClearActivePage={() => setIncludePageVision(false)}
+              attachedImage={attachedImage}
+              onAttachImage={setAttachedImage}
             />
           ) : mode === 'quiz' ? (
             activeQuiz ? (
@@ -606,10 +723,22 @@ export function CourseRoom({
                   void sendClassMessage(parts.join('\n\n'), {
                     chatId: activeQuiz.chatId ?? activeChatId ?? undefined,
                     concept: activeQuiz.concept ?? undefined,
+                    skipImage: true,
                   });
                 }}
                 onNewTest={() =>
                   void startQuiz(activeChatId ?? undefined, activeQuiz.concept ?? undefined)
+                }
+                onRetestMissed={() =>
+                  void startQuiz(
+                    activeQuiz.chatId ?? undefined,
+                    activeQuiz.concept ?? undefined,
+                    undefined,
+                    activeQuiz.id,
+                  )
+                }
+                onNewExam={(n) =>
+                  void startQuiz(activeChatId ?? undefined, activeQuiz.concept ?? undefined, n)
                 }
                 settings={settings}
               />
@@ -666,7 +795,7 @@ export function CourseRoom({
                   const text = hubPrompt.trim();
                   if (!text || blocked) return;
                   setHubPrompt('');
-                  void sendClassMessage(text, { newChat: true });
+                  void sendClassMessage(text, { newChat: true, skipImage: true });
                 }}
               >
                 <label htmlFor="class-hub-prompt" className="course-sr">
@@ -689,7 +818,7 @@ export function CourseRoom({
                       const text = hubPrompt.trim();
                       if (text && !blocked) {
                         setHubPrompt('');
-                        void sendClassMessage(text, { newChat: true });
+                        void sendClassMessage(text, { newChat: true, skipImage: true });
                       }
                     }
                   }}
@@ -803,14 +932,24 @@ export function CourseRoom({
                 <section className="class-thread-section" aria-label="Practice tests">
                   <div className="class-thread-header">
                     <h2>Practice tests</h2>
-                    <button
-                      type="button"
-                      className="button quiet"
-                      disabled={blocked}
-                      onClick={() => void startQuiz(undefined, topAgenda?.concept)}
-                    >
-                      <Icon name="plus" /> New practice test
-                    </button>
+                    <div className="class-thread-header-actions">
+                      <button
+                        type="button"
+                        className="button quiet"
+                        disabled={blocked}
+                        onClick={() => void startQuiz(undefined, topAgenda?.concept, 5)}
+                      >
+                        <Icon name="plus" /> New quiz (5)
+                      </button>
+                      <button
+                        type="button"
+                        className="button quiet"
+                        disabled={blocked}
+                        onClick={() => void startQuiz(undefined, undefined, 10)}
+                      >
+                        Practice exam (10)
+                      </button>
+                    </div>
                   </div>
                   {quizzes.length > 0 ? (
                     <ul className="class-thread-list">
