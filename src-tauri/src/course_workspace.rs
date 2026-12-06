@@ -5,6 +5,7 @@ use melly_core::{
         CourseQuizView, QuizAnswerInput,
     },
     engine::course_tutor::TutorRoute,
+    models::WireImage,
 };
 use tauri::{Emitter, State};
 
@@ -73,9 +74,32 @@ pub async fn course_send_chat(
     concept: Option<String>,
     file_id: Option<String>,
     page: Option<u32>,
+    image: Option<WireImage>,
+    include_page_image: Option<bool>,
     route: TutorRoute,
 ) -> Reply<CourseChatTurn> {
     native_route(&route)?;
+    let mut images = Vec::new();
+    if include_page_image.unwrap_or(false)
+        && let (Some(fid), Some(pg)) = (file_id.as_deref(), page)
+        && pg > 0
+    {
+        let store = s.engine.store.clone();
+        let course = course_id.clone();
+        let fid = fid.to_owned();
+        if let Some(rendered) = tokio::task::spawn_blocking(move || {
+            crate::reader::render_course_page_image(&store, &course, &fid, pg)
+        })
+        .await
+        .map_err(|_| "Could not render the page".to_string())?
+        .map_err(error)?
+        {
+            images.push(rendered);
+        }
+    }
+    if let Some(img) = image {
+        images.push(img);
+    }
     let request_id = route.request_id.clone();
     s.engine
         .tutor_course_chat(
@@ -85,6 +109,7 @@ pub async fn course_send_chat(
             concept.as_deref(),
             file_id.as_deref(),
             page,
+            images,
             &route,
             move |cid, delta| {
                 let _ = app.emit(
@@ -150,11 +175,20 @@ pub async fn course_generate_quiz(
     course_id: String,
     chat_id: Option<String>,
     concept: Option<String>,
+    count: Option<u8>,
+    missed_from_quiz_id: Option<String>,
     route: TutorRoute,
 ) -> Reply<CourseQuizView> {
     native_route(&route)?;
     s.engine
-        .tutor_generate_quiz(&course_id, chat_id.as_deref(), concept.as_deref(), &route)
+        .tutor_generate_quiz(
+            &course_id,
+            chat_id.as_deref(),
+            concept.as_deref(),
+            count,
+            missed_from_quiz_id.as_deref(),
+            &route,
+        )
         .await
         .map_err(error)
 }

@@ -59,6 +59,11 @@ export interface CourseChatTurn {
   assistantMessage: CourseChatMessage;
 }
 
+export interface ChatImageInput {
+  mime: string;
+  base64: string;
+}
+
 export interface ChatStreamEvent {
   requestId: string;
   chatId: string;
@@ -69,6 +74,8 @@ export interface QuizQuestionView {
   id: string;
   prompt: string;
   kind: string;
+  choices?: string[];
+  correctChoice?: number | null;
   hint: string | null;
   answer: string;
   usedHint: boolean;
@@ -134,6 +141,8 @@ export const workspaceApi = {
     concept,
     fileId,
     page,
+    image,
+    includePageImage,
     ...route
   }: TutorRouteParams & {
     chatId?: string;
@@ -141,6 +150,8 @@ export const workspaceApi = {
     concept?: string;
     fileId?: string;
     page?: number;
+    image?: ChatImageInput;
+    includePageImage?: boolean;
   }) =>
     backend.invoke<CourseChatTurn>('course_send_chat', {
       courseId,
@@ -149,6 +160,8 @@ export const workspaceApi = {
       concept,
       fileId,
       page,
+      image,
+      includePageImage,
       route,
     }),
   quizzes: (courseId: string) => backend.invoke<CourseQuizSummary[]>('course_quizzes', { courseId }),
@@ -162,12 +175,21 @@ export const workspaceApi = {
     courseId,
     chatId,
     concept,
+    count,
+    missedFromQuizId,
     ...route
-  }: TutorRouteParams & { chatId?: string; concept?: string }) =>
+  }: TutorRouteParams & {
+    chatId?: string;
+    concept?: string;
+    count?: number;
+    missedFromQuizId?: string;
+  }) =>
     backend.invoke<CourseQuizView>('course_generate_quiz', {
       courseId,
       chatId,
       concept,
+      count,
+      missedFromQuizId,
       route,
     }),
   gradeQuiz: ({

@@ -17,6 +17,7 @@ import type {
   CourseQuizSummary,
   CourseQuizView,
   QuizAnswerInput,
+  QuizQuestionView,
 } from './course-workspace-api';
 const courses: Course[] = [];
 interface Fixture {
@@ -377,7 +378,115 @@ export function hasPreviewCourse(id: string) {
 
 const workspaceChats = new Map<string, CourseChatDetail[]>();
 const workspaceQuizzes = new Map<string, CourseQuizView[]>();
+const previewQuizSolutions = new Map<string, string>();
 const workspaceActivity = new Map<string, number>();
+
+interface PreviewQuizTemplate {
+  prompt: string;
+  kind: 'mc' | 'short-answer' | 'calculation';
+  choices?: string[];
+  correctChoice?: number;
+  solution: string;
+}
+
+function buildPreviewQuestionPool(topicLabel: string): PreviewQuizTemplate[] {
+  return [
+    {
+      kind: 'mc',
+      prompt: `Which statement best captures the core relationship in **${topicLabel}**?`,
+      choices: [
+        'Changing one key variable produces a predictable, proportional or inverse response in the outcome.',
+        'The outcome stays fixed regardless of how the governing quantities change.',
+        'Only initial labels matter; units and assumptions never affect the result.',
+        'Opposite contributions always double the net effect.',
+      ],
+      correctChoice: 0,
+      solution:
+        'Option A is correct: the governing relationship connects the key variables predictably when units and assumptions are tracked carefully.',
+    },
+    {
+      kind: 'short-answer',
+      prompt: `Explain the main idea behind **${topicLabel}** in your own words and note when it applies.`,
+      solution:
+        'State the core principle clearly, name the conditions under which it holds, and connect each term to what happens physically or conceptually.',
+    },
+    {
+      kind: 'mc',
+      prompt: `A $2\\,\\text{kg}$ cart has a net force of $6\\,\\text{N}$ acting on it. What is its acceleration?`,
+      choices: ['$1.5\\,\\text{m/s}^2$', '$3\\,\\text{m/s}^2$', '$8\\,\\text{m/s}^2$', '$12\\,\\text{m/s}^2$'],
+      correctChoice: 1,
+      solution: 'Option B is correct: using $a = F / m = 6 / 2 = 3\\,\\text{m/s}^2$.',
+    },
+    {
+      kind: 'calculation',
+      prompt: `A $2\\,\\text{kg}$ cart has a net force of $6\\,\\text{N}$ acting on it. What is its acceleration in $\\text{m/s}^2$, and how would doubling the mass change it?`,
+      solution:
+        'Using $a = F / m$, the acceleration is $6 / 2 = 3\\,\\text{m/s}^2$. Doubling the mass to $4\\,\\text{kg}$ halves the acceleration to $1.5\\,\\text{m/s}^2$.',
+    },
+    {
+      kind: 'mc',
+      prompt: `When checking an answer in **${topicLabel}**, which sanity check is most reliable?`,
+      choices: [
+        'Drop units during intermediate steps to keep arithmetic shorter.',
+        'Assume the largest number in the prompt is always the final answer.',
+        'Check units, sign, and how the answer behaves when a variable becomes very large or zero.',
+        'Round every intermediate number to one significant figure before substituting.',
+      ],
+      correctChoice: 2,
+      solution:
+        'Option C is correct: checking units, sign, and limiting behavior quickly catches setup and algebra errors.',
+    },
+    {
+      kind: 'mc',
+      prompt: `If the net force on an object doubles while its mass stays constant, what happens to its acceleration?`,
+      choices: [
+        'It halves.',
+        'It stays the same.',
+        'It doubles.',
+        'It drops to zero.',
+      ],
+      correctChoice: 2,
+      solution: 'Option C is correct: since $a = F / m$, acceleration is directly proportional to net force.',
+    },
+    {
+      kind: 'short-answer',
+      prompt: `Describe one common mistake students make with **${topicLabel}** and how to check for it.`,
+      solution:
+        'A common mistake is confusing a single quantity with the net or combined effect, or forgetting units. Check whether the sign and magnitude make sense at extreme values.',
+    },
+    {
+      kind: 'mc',
+      prompt: `Two equal and opposite forces act along the same line on a stationary block. What is the resulting acceleration?`,
+      choices: [
+        '$0\\,\\text{m/s}^2$, because the net force is zero.',
+        'Twice the acceleration of a single force.',
+        'Equal to the mass divided by either force.',
+        'Undefined unless the block is already moving.',
+      ],
+      correctChoice: 0,
+      solution: 'Option A is correct: equal and opposite forces cancel, giving zero net force and zero acceleration.',
+    },
+    {
+      kind: 'calculation',
+      prompt: `A $5\\,\\text{kg}$ sled accelerates at $2\\,\\text{m/s}^2$. What net force acts on it, and what acceleration would the same force produce on a $10\\,\\text{kg}$ sled?`,
+      solution:
+        'The net force is $F = m a = 5 \\times 2 = 10\\,\\text{N}$. On a $10\\,\\text{kg}$ sled, $a = 10 / 10 = 1\\,\\text{m/s}^2$.',
+    },
+    {
+      kind: 'mc',
+      prompt: `Which habit best prepares you to apply **${topicLabel}** on unfamiliar exam problems?`,
+      choices: [
+        'Memorizing one worked number without noting the assumptions.',
+        'Identifying what is given, what is unknown, and which principle links them before calculating.',
+        'Skipping diagrams whenever numbers are provided.',
+        'Treating every problem as independent of prior definitions.',
+      ],
+      correctChoice: 1,
+      solution:
+        'Option B is correct: mapping givens, unknowns, and governing principles transfers reliably to new contexts.',
+    },
+  ];
+}
 
 function localDateKey(ms: number, timezoneOffset?: number): string {
   const adjusted =
@@ -521,8 +630,11 @@ export function courseWorkspacePreview(
   }
 
   if (command === 'course_send_chat') {
-    const message = String(args.message ?? '').trim();
-    if (!message) throw new Error('Write a message first.');
+    const rawMessage = String(args.message ?? '').trim();
+    const hasImage = Boolean(args.image || args.includePageImage);
+    if (!rawMessage && !hasImage) throw new Error('Write a message first.');
+    const message =
+      rawMessage || (args.includePageImage ? 'Help me with this page.' : 'Help me with this image.');
     let list = workspaceChats.get(courseId);
     if (!list) {
       list = [];
@@ -563,6 +675,7 @@ export function courseWorkspacePreview(
     };
     const replyText =
       `In this synthetic preview for **${topicLabel}**, break the problem into what is given, which relationship connects the quantities, and what units or assumptions apply.` +
+      (hasImage ? ' Your attached image context was included with this turn.' : '') +
       (sources[0] ? ` Refer to your source excerpt from ${sources[0].title} for context.` : '') +
       `\n\nConnect a tutor in Settings inside the Mac app for live responses.`;
     const route = args.route as { requestId?: string } | undefined;
@@ -651,51 +764,81 @@ export function courseWorkspacePreview(
     const course = courses.find((c) => c.id === courseId);
     const concept = typeof args.concept === 'string' && args.concept.trim() ? args.concept.trim() : null;
     const topicLabel = concept || course?.title || 'Core concepts';
+    const rawCount =
+      typeof args.count === 'number' && Number.isFinite(args.count) ? Math.round(args.count) : 5;
+    const count = Math.max(3, Math.min(10, rawCount));
+    const missedFromQuizId =
+      typeof args.missedFromQuizId === 'string' && args.missedFromQuizId.trim()
+        ? args.missedFromQuizId.trim()
+        : null;
+    const priorQuiz = missedFromQuizId ? list.find((item) => item.id === missedFromQuizId) : undefined;
+    const missedQuestions = priorQuiz
+      ? priorQuiz.questions.filter((q) => q.verdict !== 'correct')
+      : [];
+    const pool = buildPreviewQuestionPool(topicLabel);
+    const generatedQuestions: QuizQuestionView[] = [];
+
+    for (const missed of missedQuestions) {
+      if (generatedQuestions.length >= count) break;
+      const id = crypto.randomUUID();
+      const isMc = missed.kind === 'mc' && Array.isArray(missed.choices) && missed.choices.length > 0;
+      const correctChoice = isMc
+        ? typeof missed.correctChoice === 'number'
+          ? missed.correctChoice
+          : 0
+        : null;
+      previewQuizSolutions.set(
+        id,
+        previewQuizSolutions.get(missed.id) ??
+          (isMc && correctChoice !== null
+            ? `Option ${String.fromCharCode(65 + correctChoice)} is correct. Review the key relationship and why the other choices fail.`
+            : 'Restate the governing principle clearly and verify every assumption and unit.'),
+      );
+      generatedQuestions.push({
+        id,
+        prompt: `Retest: ${missed.prompt}`,
+        kind: isMc ? 'mc' : missed.kind || 'short-answer',
+        ...(isMc ? { choices: copy(missed.choices), correctChoice } : { correctChoice: null }),
+        hint: null,
+        answer: '',
+        usedHint: false,
+        verdict: null,
+        feedback: null,
+        solution: null,
+      });
+    }
+
+    for (let i = 0; generatedQuestions.length < count && i < pool.length; i++) {
+      const tpl = pool[i];
+      const id = crypto.randomUUID();
+      previewQuizSolutions.set(id, tpl.solution);
+      generatedQuestions.push({
+        id,
+        prompt: tpl.prompt,
+        kind: tpl.kind,
+        ...(tpl.kind === 'mc' && tpl.choices
+          ? { choices: copy(tpl.choices), correctChoice: tpl.correctChoice ?? 0 }
+          : { correctChoice: null }),
+        hint: null,
+        answer: '',
+        usedHint: false,
+        verdict: null,
+        feedback: null,
+        solution: null,
+      });
+    }
+
     const sources = previewWorkspaceSources(courseId);
     const quiz: CourseQuizView = {
       id: crypto.randomUUID(),
       projectId: courseId,
       chatId: typeof args.chatId === 'string' ? args.chatId : null,
       concept,
-      title: `${topicLabel} practice test`,
+      title: missedFromQuizId ? `${topicLabel} missed-item retest` : `${topicLabel} practice test`,
       createdAt: now,
       gradedAt: null,
       sources,
-      questions: [
-        {
-          id: crypto.randomUUID(),
-          prompt: `Explain the main idea behind **${topicLabel}** in your own words and note when it applies.`,
-          kind: 'short-answer',
-          hint: null,
-          answer: '',
-          usedHint: false,
-          verdict: null,
-          feedback: null,
-          solution: null,
-        },
-        {
-          id: crypto.randomUUID(),
-          prompt: `A 2 kg cart has a net force of 6 N acting on it. What is its acceleration in $\\text{m/s}^2$, and how would doubling the mass change it?`,
-          kind: 'calculation',
-          hint: null,
-          answer: '',
-          usedHint: false,
-          verdict: null,
-          feedback: null,
-          solution: null,
-        },
-        {
-          id: crypto.randomUUID(),
-          prompt: `Describe one common mistake students make with **${topicLabel}** and how to check for it.`,
-          kind: 'short-answer',
-          hint: null,
-          answer: '',
-          usedHint: false,
-          verdict: null,
-          feedback: null,
-          solution: null,
-        },
-      ],
+      questions: generatedQuestions,
     };
     list.unshift(quiz);
     recordWorkspaceActivity();
@@ -707,20 +850,45 @@ export function courseWorkspacePreview(
     if (!quiz) throw new Error('Practice test not found.');
     const answers = Array.isArray(args.answers) ? (args.answers as QuizAnswerInput[]) : [];
     const byId = new Map(answers.map((entry) => [entry.questionId, String(entry.answer ?? '')]));
-    const solutions = [
+    const fallbackSolutions = [
       'State the core principle clearly, name the conditions under which it holds, and connect each term to what happens physically or conceptually.',
       'Using $a = F / m$, the acceleration is $6 / 2 = 3\\,\\text{m/s}^2$. Doubling the mass to $4\\,\\text{kg}$ halves the acceleration to $1.5\\,\\text{m/s}^2$.',
       'A common mistake is confusing a single quantity with the net or combined effect, or forgetting units. Check whether the sign and magnitude make sense at extreme values.',
     ];
     quiz.questions.forEach((question, index) => {
-      const text = (byId.get(question.id) ?? question.answer).trim();
+      const rawAnswer = (byId.get(question.id) ?? question.answer).trim();
       question.answer = byId.get(question.id) ?? question.answer;
-      question.solution = solutions[index] ?? solutions[0];
-      if (!text) {
+      const isMc =
+        question.kind === 'mc' && Array.isArray(question.choices) && question.choices.length > 0;
+      if (isMc) {
+        const expected = typeof question.correctChoice === 'number' ? question.correctChoice : 0;
+        question.correctChoice = expected;
+        const chosen = /^[0-3]$/.test(rawAnswer) ? Number(rawAnswer) : NaN;
+        const letter = String.fromCharCode(65 + expected);
+        question.solution =
+          previewQuizSolutions.get(question.id) ??
+          `Option ${letter} (${question.choices![expected] ?? ''}) is correct.`;
+        if (Number.isNaN(chosen) || chosen < 0 || chosen >= question.choices!.length) {
+          question.verdict = 'incorrect';
+          question.feedback = `No option was selected. Option ${letter} is correct.`;
+        } else if (chosen === expected) {
+          question.verdict = 'correct';
+          question.feedback = `Correct — option ${letter} matches the governing relationship.`;
+        } else {
+          question.verdict = 'incorrect';
+          question.feedback = `Not quite. Option ${letter} is correct — review the worked answer below.`;
+        }
+        return;
+      }
+
+      question.correctChoice = question.correctChoice ?? null;
+      question.solution =
+        previewQuizSolutions.get(question.id) ?? fallbackSolutions[index % fallbackSolutions.length];
+      if (!rawAnswer) {
         question.verdict = 'incorrect';
         question.feedback =
           'No answer was written. Read the worked answer and try summarizing the key step in your own words.';
-      } else if (text.length < 18) {
+      } else if (rawAnswer.length < 18) {
         question.verdict = 'partial';
         question.feedback =
           'Good start. In the Mac app your tutor grades full reasoning — try adding a brief explanation of why this holds.';
