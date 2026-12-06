@@ -55,7 +55,7 @@
   };
   const section = (text) => waitText(text, '.course-session');
   try {
-    await element('input#course-topic');
+    await element('#course-topic');
     if (window.__MELLY_SMOKE_PHASE__ === 'first') {
       for (const command of ['bootstrap', 'start_chat', 'knowledge_update']) {
         let blocked = false;
@@ -113,12 +113,16 @@
         !files.some((f) => f.role === 'answer_key')
       )
         throw Error('Missing native imports or answer-key classification');
-      const outline = await invoke('course_outline', { projectId: course.id });
-      if (!outline.some((o) => o.name === 'Explain net force' && o.sourceId))
+      const plan = await invoke('course_study_plan', { projectId: course.id });
+      if (!plan.nodes.some((n) => n.label === 'Explain net force' && n.sources.length))
         throw Error('No sourced syllabus objective');
       await click('Learn', document.querySelector('nav'));
-      await click('Lesson outline');
-      await click('Explain net force', await element('.course-outline'));
+      await click('Study plan');
+      const skill = await until('sourced skill', () =>
+        [...document.querySelectorAll('.plan-node')].find((item) => item.textContent.includes('Explain net force')),
+      );
+      skill.click();
+      await click('Study skill', await element('.plan-inspect'));
       await section('Starting question');
       // Explicitly freeze a learner response before requesting assistance.
       type(await element('#course-answer'), 'It speeds up.');
@@ -174,7 +178,7 @@
         savedStage: 'teach',
       });
     } else {
-      await click('Resume course');
+      await click('Continue learning');
       await section('Synthetic worked example');
       await click('Try it myself');
       await section('Practice');

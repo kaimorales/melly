@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('course sources can be corrected, cited, prioritized and removed from a proposed outline', async ({
+test('course sources can be corrected, cited, prioritized and renamed in a study plan', async ({
   page,
 }) => {
   await page.goto('/');
@@ -20,24 +20,27 @@ test('course sources can be corrected, cited, prioritized and removed from a pro
   await expect(page.getByText('Excluded from lesson prompts and practice.')).toBeVisible();
   await syllabus.selectOption('syllabus');
   await page.getByRole('button', { name: 'Materials', exact: true }).click();
-  await page.getByRole('button', { name: 'Lesson outline' }).click();
-  const outline = page.getByRole('region', { name: 'Lesson outline', exact: true });
-  await expect(outline.getByText('The first assessment covers net force and acceleration.')).toBeVisible();
-  await outline.getByRole('button', { name: 'Course syllabus.md', exact: true }).click();
+  await page.getByRole('button', { name: 'Study plan', exact: true }).click();
+  const plan = page.getByRole('region', { name: 'Study plan', exact: true });
+  await plan.getByText('What the syllabus says', { exact: true }).click();
+  await expect(plan.getByText('The first assessment covers net force and acceleration.')).toBeVisible();
+  await plan.getByRole('button', { name: 'Course syllabus.md', exact: true }).click();
   const reader = page.getByRole('dialog', { name: 'Course syllabus.md' });
   await expect(reader.locator('blockquote')).toHaveText(
     'The first assessment covers net force and acceleration.',
   );
   await reader.getByRole('button', { name: 'Close dialog' }).click();
 
-  await outline.getByRole('button', { name: 'Edit outline' }).click();
-  await outline.getByRole('button', { name: 'Move Predict changes in velocity up' }).click();
-  await expect(outline.getByRole('textbox', { name: 'Topic 1', exact: true })).toHaveValue(
-    'Predict changes in velocity',
-  );
-  await outline.getByRole('textbox', { name: 'Topic 2', exact: true }).fill('Explain a new scenario');
-  await outline.getByRole('button', { name: 'Save outline', exact: true }).click();
-  await expect(outline.getByRole('button', { name: 'Explain a new scenario', exact: true })).toBeVisible();
-  const item = outline.getByRole('listitem').filter({ hasText: 'Explain a new scenario' });
-  await expect(item.getByRole('button', { name: 'View source' })).toHaveCount(0);
+  const tree = plan.getByRole('navigation', { name: 'Skills in learning order' });
+  await tree.getByRole('button', { name: /Predict changes in velocity/ }).click();
+  const inspector = plan.getByRole('region', { name: 'Selected skill' });
+  await inspector.getByRole('button', { name: 'Edit skill' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit skill' });
+  await edit.getByLabel('Place before').selectOption({ label: 'Explain net force' });
+  await edit.getByLabel('Skill name').fill('Explain a new scenario');
+  await edit.getByRole('button', { name: 'Save skill' }).click();
+  await expect(tree.getByRole('button').first()).toContainText('Explain a new scenario');
+  await expect(inspector.getByRole('button', { name: /Course syllabus.md/ })).toBeVisible();
+  await plan.getByRole('button', { name: 'Undo last plan change' }).click();
+  await expect(tree.getByRole('button').first()).toContainText('Explain net force');
 });

@@ -1,14 +1,16 @@
 # Melly
 
-Melly is a Mac app for learning a course or investigating a question. Start with what you want to understand, bring your own sources, and practice until you can apply the idea without help. Learn, Progress and Review share the same saved lesson and evidence.
+Melly is a Mac app for learning a course or investigating a question. Start with **Home** for your study activity and classes, open any class for streaming **Chats**, **Practice tests**, **Roadmap**, and **Files**.
 
 ## Try a course
 
-1. From Learn, drop a PDF, choose **Open files…**, or type a question. A single PDF opens in its reader and can start its own course. Use **Create a course** to name a class, set an exam date or adopt an existing project.
-2. In the reader, choose **Study this PDF** for a lesson on the paper or **Study this page** for a closer look. Turn pages, ask about a passage, or save a note. In an existing course, **Materials → Add files…** adds to the same class. Each readable file also has a **Study** button in the list.
-3. For a course-wide path, open **Learn → Lesson outline**. Inspect the sources, move a topic up, or edit the proposal. **Suggest outline** asks the selected tutor for another proposal. Select a topic or click **Start lesson**.
-4. Give your own answer to the starting question. A lesson can move through a worked example, a practice question and an independent application. Ask a follow-up, request a hint or reveal the worked answer when needed. The original response is saved separately from help and revisions.
-5. In **Progress**, choose **Evidence** beside a concept to inspect the actual answers. In **Review**, reopen due questions. When you return to the app, **Resume course** picks up saved work.
+1. From **Home**, review your 16-week study activity graph and class progress, click **New class**, or drop a PDF, slides, or lecture notes into the window. Each class appears in the collapsible **Classes** sidebar with its nested **Chats** and bottom-pinned **Settings**.
+2. Open a class to land on its **Hub**, where you can ask anything in the central composer, jump into the **Up next** topic (**Study in chat** or **Take a quiz**), or reopen past **Chats** and **Practice tests**.
+3. In **Chat**, Melly streams replies live with validated file citations (`CourseCitation`), **Quiz me** to generate a practice test from the conversation or concept, and **New chat**.
+4. In **Practice tests**, answer multi-item test sheets grounded in your class files, check feedback, ask a follow-up question in chat, or export a clean worksheet with **Save as PDF**.
+5. In **Files**, choose **Study this page** or **Study this file** in the reader to open a source-scoped class chat, save notes, or import readings, slides, transcripts (WebVTT, SRT, or plain text up to 2 MiB), and local audio/video lecture recordings (up to 1 GiB) with saved playback position and timestamped notes. Attached transcripts stay distinct from learner notes; automatic transcription and recording new lectures are not included in this course workspace.
+6. Open **Roadmap** for your course-wide skill tree, progress, and due reviews. Melly generates an inspectable, editable skill tree from your files (parts, chapters, and major sections for textbooks; syllabus headings, objectives, slides, and notes for classes), keeping editable display labels separate from stable concept and evidence keys. You can add, rename, move, group, remove, and set prerequisites; inspect syllabus assessment scope and prerequisites with **What the syllabus says**; ask Melly about the plan and preview proposed edits before clicking **Apply changes**; undo plan changes; and start a topic chat or quiz directly from any node.
+7. When an exam date and daily study budget are set, **Roadmap** also builds a deterministic daily agenda (**Learn**, **Resume**, **Review**, and **Rehearse** before an exam) using local calendar days without modifying the separate FSRS spaced-repetition schedule. Independent application (`Demonstrated`) establishes readiness to continue to dependent skills, while green `Retained` status requires delayed independent evidence; due reviews stay visible even on previously retained skills.
 
 The small Intro Physics source collection under [tests/fixtures/intro-physics](tests/fixtures/intro-physics) can be used to try this flow. The included answer key tests source isolation.
 
@@ -41,4 +43,4 @@ Install Chromium once with `npx playwright install chromium`. The browser suite 
 - [Repository audit and course contracts](docs/course-architecture.md), [underlying architecture](docs/architecture.md) and [IPC reference](docs/contracts.md)
 - [Verification record](docs/verification.md), [provider protocols](docs/providers.md), [authentication](docs/auth.md) and [installation and updates](docs/updates.md)
 
-The earlier wiki, chat, graph and coding workspaces are preserved at `checkpoint/pre-course-refoundation-1ed446e`. Upgrading leaves downloaded archives and historical profile data on disk. Settings retains backup and restore.
+The earlier wiki, chat, graph and coding workspaces are preserved at `checkpoint/pre-course-refoundation-1ed446e`. Upgrading leaves downloaded archives and historical profile data on disk. Settings retains portable JSON backup and restore with a 160 MiB aggregate decoded content limit (256 MiB encoded); exporting a course with a large lecture recording reports an actionable size error rather than silently discarding the recording.

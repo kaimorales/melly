@@ -46,15 +46,16 @@ test('a topic launches a lesson, preserves the first answer and schedules review
   await page.getByRole('button', { name: 'Review', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Start review' })).toBeVisible();
 });
-test('a response written after revealing the answer stays assisted across revisions', async ({ page }) => {
+test('a response written after a worked example stays assisted across revisions', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('textbox', { name: 'What do you want to understand?' }).fill('Acceleration');
   await page.getByRole('button', { name: 'Start learning' }).click();
-  await page.getByRole('button', { name: 'Show worked answer' }).click();
-  await page.getByText('Explain it in your own words', { exact: true }).click();
-  await page.getByLabel('Your explanation after help').fill('A net force changes the velocity.');
-  await page.getByRole('button', { name: 'Check my explanation' }).click();
+  await expect(page.getByRole('button', { name: 'Show worked answer' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Teach me this step' }).click();
+  await page.getByLabel('Your response', { exact: true }).fill('A net force changes the velocity.');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
   await expect(page.getByRole('heading', { name: 'Your first response' })).toBeVisible();
+  await page.getByText('Revise your explanation', { exact: true }).click();
   await page.getByLabel('Revised response').fill('The acceleration points along the net force.');
   await page.getByRole('button', { name: 'Save revision' }).click();
   await expect(page.getByText('The acceleration points along the net force.', { exact: false })).toBeVisible();
