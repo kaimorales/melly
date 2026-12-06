@@ -360,6 +360,39 @@ fn blocks(p: &FilePassage) -> Vec<ReaderBlock> {
     result
 }
 
+pub(crate) fn render_course_page_image(
+    store: &Arc<Mutex<Store>>,
+    project_id: &str,
+    file_id: &str,
+    page: u32,
+) -> Result<Option<melly_core::models::WireImage>> {
+    store
+        .lock()
+        .unwrap()
+        .course_file_access(project_id, file_id)?;
+    let doc = load(store, project_id, file_id)?;
+    if doc.format != "pdf" {
+        return Ok(None);
+    }
+    if let Ok(text) = pdf::page_text(&doc.bytes, page) {
+        ensure!(
+            !melly_core::course_materials::contains_key(&text),
+            "This page contains answer material and is excluded from tutor discussions."
+        );
+    }
+    let (_, rendered) = pdf::render(&doc.bytes, page)?;
+    let Some(raw) = rendered.data_url.strip_prefix("data:image/jpeg;base64,") else {
+        return Ok(None);
+    };
+    if raw.is_empty() || raw.len() > 1_800_000 {
+        return Ok(None);
+    }
+    Ok(Some(melly_core::models::WireImage {
+        mime: "image/jpeg".into(),
+        base64: raw.to_owned(),
+    }))
+}
+
 pub(crate) fn note_page_title(
     store: &Arc<Mutex<Store>>,
     project: &str,

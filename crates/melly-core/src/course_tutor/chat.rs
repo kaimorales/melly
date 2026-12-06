@@ -170,6 +170,7 @@ impl Engine {
         concept: Option<&str>,
         file_id: Option<&str>,
         page: Option<u32>,
+        images: Vec<crate::models::WireImage>,
         route: &TutorRoute,
         on_delta: impl Fn(&str, &str) + Send + Sync + 'static,
     ) -> Result<CourseChatTurn> {
@@ -179,70 +180,87 @@ impl Engine {
             "Write a message of up to 4,000 bytes."
         );
         ensure!(page != Some(0), "Choose a valid page.");
+        ensure!(images.len() <= 2, "Attach up to 2 images per message.");
+        for img in &images {
+            ensure!(
+                matches!(img.mime.as_str(), "image/jpeg" | "image/png" | "image/webp"),
+                "Unsupported image format."
+            );
+            ensure!(
+                !img.base64.trim().is_empty() && img.base64.len() <= 1_800_000,
+                "Image exceeds the size limit."
+            );
+        }
 
         let op = self.course_operation(course, route)?;
         let file_id = file_id.map(str::trim).filter(|f| !f.is_empty());
 
-        let (chat, user_message, prior_messages, system_prompt, refs) = op.with_store(|store| {
-            let clean_concept = concept.map(str::trim).filter(|c| !c.is_empty());
-            let (chat, prior_messages, effective_concept) = if let Some(id) = chat_id {
-                let detail = store.course_chat_detail(course, id)?;
-                let effective = clean_concept
-                    .map(str::to_owned)
-                    .or_else(|| detail.chat.concept.clone());
-                (detail.chat, detail.messages, effective)
-            } else {
-                let plan = store.course_study_plan(course)?;
-                let title = if let Some(c) = clean_concept {
-                    let raw_title = plan
-                        .nodes
-                        .iter()
-                        .find(|n| n.concept.eq_ignore_ascii_case(c))
-                        .map(|n| n.label.as_str())
-                        .unwrap_or(c);
-                    sanitize_chat_title(raw_title, 120)
+        let (chat, user_message, prior_messages, mut system_prompt, refs) =
+            op.with_store(|store| {
+                let clean_concept = concept.map(str::trim).filter(|c| !c.is_empty());
+                let (chat, prior_messages, effective_concept) = if let Some(id) = chat_id {
+                    let detail = store.course_chat_detail(course, id)?;
+                    let effective = clean_concept
+                        .map(str::to_owned)
+                        .or_else(|| detail.chat.concept.clone());
+                    (detail.chat, detail.messages, effective)
                 } else {
-                    let first_line = trimmed.lines().next().unwrap_or(trimmed);
-                    sanitize_chat_title(first_line, 60)
+                    let plan = store.course_study_plan(course)?;
+                    let title = if let Some(c) = clean_concept {
+                        let raw_title = plan
+                            .nodes
+                            .iter()
+                            .find(|n| n.concept.eq_ignore_ascii_case(c))
+                            .map(|n| n.label.as_str())
+                            .unwrap_or(c);
+                        sanitize_chat_title(raw_title, 120)
+                    } else {
+                        let first_line = trimmed.lines().next().unwrap_or(trimmed);
+                        sanitize_chat_title(first_line, 60)
+                    };
+                    let created = store.course_create_chat(course, &title, clean_concept)?;
+                    let effective = created.concept.clone();
+                    (created, Vec::new(), effective)
                 };
-                let created = store.course_create_chat(course, &title, clean_concept)?;
-                let effective = created.concept.clone();
-                (created, Vec::new(), effective)
-            };
 
-            let user_msg =
-                store.course_append_chat_message(course, &chat.id, "user", trimmed, &[])?;
-            let metadata = store.course(course)?;
-            let agenda = store.course_exam_agenda(course, None, None)?;
-            let progress = store.course_progress(course)?;
+                let user_msg =
+                    store.course_append_chat_message(course, &chat.id, "user", trimmed, &[])?;
+                let metadata = store.course(course)?;
+                let agenda = store.course_exam_agenda(course, None, None)?;
+                let progress = store.course_progress(course)?;
 
-            let mut refs = if let Some(fid) = file_id {
-                store
-                    .course_file_references(course, fid, page, trimmed)
-                    .unwrap_or_default()
-            } else {
-                let query = match effective_concept.as_deref() {
-                    Some(c) => format!("{} {trimmed}", topic_label(c, &progress)),
-                    None => trimmed.to_owned(),
+                let mut refs = if let Some(fid) = file_id {
+                    store
+                        .course_file_references(course, fid, page, trimmed)
+                        .unwrap_or_default()
+                } else {
+                    let query = match effective_concept.as_deref() {
+                        Some(c) => format!("{} {trimmed}", topic_label(c, &progress)),
+                        None => trimmed.to_owned(),
+                    };
+                    let query = clipped(&query, 4096);
+                    let mut found = store.course_references(course, query).unwrap_or_default();
+                    if found.is_empty() && !query.is_empty() {
+                        found = store.course_references(course, "").unwrap_or_default();
+                    }
+                    found
                 };
-                let query = clipped(&query, 4096);
-                let mut found = store.course_references(course, query).unwrap_or_default();
-                if found.is_empty() && !query.is_empty() {
-                    found = store.course_references(course, "").unwrap_or_default();
-                }
-                found
-            };
-            refs.truncate(4);
+                refs.truncate(4);
 
-            let system_prompt = build_chat_system_prompt(
-                &metadata,
-                &agenda,
-                &progress,
-                effective_concept.as_deref(),
-                &refs,
+                let system_prompt = build_chat_system_prompt(
+                    &metadata,
+                    &agenda,
+                    &progress,
+                    effective_concept.as_deref(),
+                    &refs,
+                );
+                Ok((chat, user_msg, prior_messages, system_prompt, refs))
+            })?;
+        if !images.is_empty() {
+            system_prompt.push_str(
+                "\n- The student included an image (a slide, PDF page, diagram, or screenshot). Examine the visual elements, labels, graphs, or equations directly and explain them clearly.",
             );
-            Ok((chat, user_msg, prior_messages, system_prompt, refs))
-        })?;
+        }
 
         let history_start = prior_messages.len().saturating_sub(10);
         let mut wire_messages: Vec<WireMessage> = prior_messages[history_start..]
@@ -250,7 +268,7 @@ impl Engine {
             .filter(|m| matches!(m.role.as_str(), "user" | "assistant"))
             .map(|m| WireMessage::text(&m.role, &m.content))
             .collect();
-        wire_messages.push(WireMessage::text("user", trimmed));
+        wire_messages.push(WireMessage::with_images("user", trimmed, images));
 
         let cid = chat.id.clone();
         let reply = op
