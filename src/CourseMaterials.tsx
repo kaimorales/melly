@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './icons';
 import { CourseDocument } from './CourseDocument';
+import { CourseLecture, CourseLectureTranscript, type LectureTutor } from './CourseLecture';
+import { isLectureRecording, isTimedTranscript, timeLocator } from './course-lecture-api';
+import { useCourseNeedsConsult, useCourseSourceConsult } from './CourseReaderDiscussion';
 import { Dialog } from './dialogs';
-import type { StudySource } from './study-types';
+import { describeLocation, type StudySource } from './study-types';
 import {
   materialRoles,
   canStudyMaterial,
@@ -27,25 +30,39 @@ export function CourseCitation({
   source?: StudySource;
   label?: string;
 }) {
+  const consult = useCourseSourceConsult();
   const [open, setOpen] = useState<StudySource | null>(null),
     [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
   return (
     <>
       <button
         type="button"
         className="button course-citation"
+        disabled={loading}
         onClick={() => {
           setError('');
-          void materialsApi
-            .open(projectId, sourceId, source)
+          setLoading(true);
+          void consult()
+            .then(() => materialsApi.open(projectId, sourceId, source))
             .then(setOpen)
-            .catch((e) => setError(String(e)));
+            .catch((e) => setError(String(e)))
+            .finally(() => setLoading(false));
         }}
       >
-        {label || source?.title || 'View source'}
+        {label || (source && timeLocator(source.locator) ? source.title + ' · ' + describeLocation(source) : source?.title) || 'View source'}
       </button>
       {error && <span role="alert">{error}</span>}
-      {open && (
+      {open && timeLocator(open.locator) ? (
+        <CourseLectureTranscript
+          projectId={projectId}
+          fileId={open.id}
+          name={open.title}
+          source={open}
+          mode="citation"
+          close={() => setOpen(null)}
+        />
+      ) : open && (
         <CourseDocument
           projectId={projectId}
           fileId={open.id}
@@ -69,6 +86,8 @@ export function CourseMaterials({
   addFiles,
   files,
   study,
+  active,
+  lectureTutor,
 }: {
   projectId: string;
   onChange: () => void;
@@ -79,13 +98,55 @@ export function CourseMaterials({
   addFiles: () => void;
   files: CourseMaterial[] | null;
   study: (source: MaterialStudyTarget) => void;
+  active: boolean;
+  lectureTutor?: LectureTutor;
 }) {
+  const consult = useCourseSourceConsult();
+  const needsConsult = useCourseNeedsConsult();
   const [editing, setEditing] = useState(false),
     [error, setError] = useState('');
   const result = importState?.results ?? [];
   const working = editing || importBusy;
   const [open, setOpen] = useState<CourseMaterial | null>(null),
     [remove, setRemove] = useState<CourseMaterial | null>(null);
+  const [approved, setApproved] = useState<{ id: string; consult: typeof consult } | null>(null);
+  const [consultError, setConsultError] = useState('');
+  const [consultRetry, setConsultRetry] = useState(0);
+  const openId = open?.file.id;
+  const canShowReader =
+    !needsConsult || (!!openId && approved !== null && approved.id === openId && approved.consult === consult);
+  useEffect(() => {
+    if (!files || !open) return;
+    const current = files.find((item) => item.file.id === open.file.id);
+    if (!current) {
+      setOpen(null);
+      setApproved(null);
+    } else if (
+      current.role !== open.role ||
+      current.warning !== open.warning ||
+      current.indexedPassages !== open.indexedPassages ||
+      current.answerContent !== open.answerContent ||
+      current.file.name !== open.file.name
+    ) {
+      setOpen(current);
+    }
+  }, [files, open]);
+  useEffect(() => {
+    let current = true;
+    setConsultError('');
+    if (!active || !openId || !needsConsult) return;
+    if (approved?.id === openId && approved.consult === consult) return;
+    void consult()
+      .then(() => {
+        if (current) setApproved({ id: openId, consult });
+      })
+      .catch((reason) => {
+        if (current) setConsultError(String(reason));
+      });
+    return () => {
+      current = false;
+    };
+  }, [active, openId, needsConsult, consult, consultRetry]);
   useEffect(() => {
     if (!openFileId) return;
     const file = files?.find((item) => item.file.id === openFileId);
@@ -110,41 +171,96 @@ export function CourseMaterials({
     }
   }
   if (open) {
+    const close = () => {
+      setOpen(null);
+      setApproved(null);
+    };
     const allowed = !open.answerContent && open.role !== 'answer_key' && open.role !== 'disputed';
     const readingStatus = !allowed
-      ? 'This source is excluded from tutor requests. You can read it and add notes.'
+      ? 'Hidden from tutor — you can still read it and add notes.'
       : open.indexedPassages === 0
-        ? 'Melly could not index readable text for a lesson. Add a searchable PDF or a text copy in Materials.'
+        ? 'Melly couldn’t read text from this file. Try adding a searchable PDF or text copy.'
         : undefined;
     return (
-      <CourseDocument
-        mode="reader"
-        projectId={projectId}
-        fileId={open.file.id}
-        title={open.file.name}
-        close={() => setOpen(null)}
-        discuss={allowed}
-        readingStatus={readingStatus}
-        studyBusy={working}
-        indexingDetails={open.warning}
-        study={canStudyMaterial(open) ? study : undefined}
-      />
+      <>
+        {!canShowReader && (
+          <section className="course-materials">
+            <button type="button" className="button" onClick={close}>
+              Back to files
+            </button>
+            {consultError ? (
+              <div role="alert">
+                <p>{consultError}</p>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => setConsultRetry((value) => value + 1)}
+                >
+                  Retry opening file
+                </button>
+              </div>
+            ) : (
+              <p role="status">Opening file…</p>
+            )}
+          </section>
+        )}
+        <div hidden={!canShowReader}>
+          {isLectureRecording(open.file.name) ? (
+            <CourseLecture
+              key={open.file.id}
+              projectId={projectId}
+              fileId={open.file.id}
+              name={open.file.name}
+              active={active && canShowReader}
+              close={close}
+              onChange={onChange}
+              tutor={lectureTutor}
+            />
+          ) : isTimedTranscript(open.file.name) ? (
+            <CourseLectureTranscript
+              key={open.file.id}
+              projectId={projectId}
+              fileId={open.file.id}
+              name={open.file.name}
+              mode="reader"
+              active={active && canShowReader}
+              close={close}
+              onChange={onChange}
+              tutor={lectureTutor}
+            />
+          ) : (
+            <CourseDocument
+              key={open.file.id}
+              mode="reader"
+              projectId={projectId}
+              fileId={open.file.id}
+              title={open.file.name}
+              close={close}
+              discuss={allowed}
+              readingStatus={readingStatus}
+              studyBusy={working}
+              indexingDetails={open.warning}
+              study={canStudyMaterial(open) ? study : undefined}
+            />
+          )}
+        </div>
+      </>
     );
   }
   return (
-    <section className="course-materials" aria-label="Course materials">
+    <section className="course-materials" aria-label="Class files">
       <div className="course-material-heading">
-        <h1>Course materials</h1>
+        <h1>Files</h1>
         <button type="button" className="button" disabled={working} onClick={addFiles}>
           <Icon name="plus" />
           Add files…
         </button>
       </div>
-      {!files && !importState?.busy && <p role="status">Loading materials…</p>}
+      {!files && !importState?.busy && <p role="status">Loading files…</p>}
       {files?.length === 0 && !importState?.busy && (
-        <p>Drop a syllabus, slides, notes, readings or a practice set here.</p>
+        <p>Drop your slides, PDFs, notes, or a lecture recording here.</p>
       )}
-      {importState?.busy && <p role="status">{importState.progress || 'Preparing materials…'}</p>}
+      {importState?.busy && <p role="status">{importState.progress || 'Preparing files…'}</p>}
       {!!result.length && (
         <div role="status" className="course-import-result">
           {result.some((x) => x.status === 'added') && (
@@ -177,18 +293,24 @@ export function CourseMaterials({
       )}
       <ul className="course-material-list">
         {files?.map((m) => {
+          const lecture = isLectureRecording(m.file.name);
+          const timed = isTimedTranscript(m.file.name);
           const excluded = m.answerContent || m.role === 'answer_key' || m.role === 'disputed';
           const suffix = m.file.name.split('.').pop()?.toUpperCase();
-          const status = excluded
-            ? 'Excluded from lesson prompts and practice.'
-            : m.indexedPassages > 0
-              ? 'Ready to study'
-              : 'No indexed text. Add a text copy to study this file.';
+          const status = lecture
+            ? 'Lecture recording'
+            : timed && !excluded
+              ? 'Transcript'
+              : excluded
+                ? 'Hidden from tutor'
+                : m.indexedPassages > 0
+                  ? 'Ready'
+                  : 'Text couldn’t be read — try a searchable PDF or notes';
           return (
             <li key={m.file.id}>
               <div className="course-source-row">
                 <div className="course-file-title">
-                  <Icon name="book" />
+                  <Icon name={lecture ? 'mic' : 'book'} />
                   <div>
                     <strong>{m.file.name}</strong>
                     <small>
@@ -201,50 +323,54 @@ export function CourseMaterials({
                   type="button"
                   className="button"
                   onClick={() => setOpen(m)}
-                  aria-label={'Read ' + m.file.name}
+                  aria-label={(lecture ? 'Open lecture ' : 'Read ') + m.file.name}
                 >
-                  Read
+                  {lecture ? 'Open lecture' : 'Read'}
                 </button>
-                {canStudyMaterial(m) && (
-                  <button
-                    type="button"
-                    className="button primary"
-                    disabled={working}
-                    aria-label={'Study ' + m.file.name}
-                    onClick={() => study({ fileId: m.file.id, title: m.file.name })}
-                  >
-                    Study
-                    <Icon name="right" />
-                  </button>
-                )}
-              </div>
-              <div className="course-file-controls">
-                <label>
-                  <span>Type</span>
-                  <select
-                    aria-label={'Type of ' + m.file.name}
-                    value={m.role}
-                    disabled={working}
-                    onChange={(e) =>
-                      void run(() => materialsApi.role(projectId, m.file.id, e.target.value as MaterialRole))
-                    }
-                  >
-                    {Object.entries(materialRoles).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className="button"
-                  aria-label={'Remove ' + m.file.name}
-                  disabled={working}
-                  onClick={() => setRemove(m)}
-                >
-                  Remove
-                </button>
+                <details className="course-file-menu">
+                  <summary className="icon-button" aria-label={'Options for ' + m.file.name}>
+                    <Icon name="more" />
+                  </summary>
+                  <div className="course-file-options">
+                    {canStudyMaterial(m) && (
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={working}
+                        aria-label={'Study ' + m.file.name}
+                        onClick={() => study({ fileId: m.file.id, title: m.file.name })}
+                      >
+                        Study this file
+                      </button>
+                    )}
+                    <label>
+                      <span>File type</span>
+                      <select
+                        aria-label={'Type of ' + m.file.name}
+                        value={m.role}
+                        disabled={working}
+                        onChange={(e) =>
+                          void run(() => materialsApi.role(projectId, m.file.id, e.target.value as MaterialRole))
+                        }
+                      >
+                        {Object.entries(materialRoles).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      className="button"
+                      aria-label={'Remove ' + m.file.name}
+                      disabled={working}
+                      onClick={() => setRemove(m)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </details>
               </div>
               {m.warning && <small className="course-file-warning">{m.warning}</small>}
             </li>
@@ -252,9 +378,11 @@ export function CourseMaterials({
         })}
       </ul>
       {remove && (
-        <Dialog title="Remove course material?" onClose={() => setRemove(null)}>
+        <Dialog title="Remove file?" onClose={() => setRemove(null)}>
           <p>
-            The course copy of {remove.file.name} moves to Trash. Your previous attempts stay in Progress.
+            The course copy of {remove.file.name} moves to Trash.
+            {isLectureRecording(remove.file.name) ? ' This removes its timestamped notes and saved position.' : ''}
+            {' Your past answers stay saved in your study plan.'}
           </p>
           <div className="course-material-actions">
             <button className="button" onClick={() => setRemove(null)}>
@@ -267,7 +395,7 @@ export function CourseMaterials({
                 void run(() => materialsApi.remove(projectId, remove.file.id));
               }}
             >
-              Remove material
+              Remove file
             </button>
           </div>
         </Dialog>

@@ -135,7 +135,7 @@ export function CoursePageNotes({ projectId, fileId, title, page, selection }: P
                 },
               });
               setDraft(null);
-              setSaved('Note saved on this Mac.');
+              setSaved('Note saved.');
               setRevision((n) => n + 1);
             });
           }}

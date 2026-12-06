@@ -2,6 +2,7 @@ import { createContext, useContext, useId, useState, type ReactNode } from 'reac
 import { courseTutor, type ReadingQuestion, type TutorFollowup } from './course-tutor-api';
 import { describeLocation, type StudySource } from './study-types';
 import { Icon } from './icons';
+import { TeachingText } from './TeachingText';
 import type { TutorRequest } from './useCourseTutor';
 
 interface Turn extends TutorFollowup {
@@ -18,23 +19,38 @@ interface ReadingRoom {
   threads: Record<string, Thread>;
   configured: boolean;
   pending: boolean;
+  needsConsult: boolean;
+  consult: () => Promise<void>;
   settings: () => void;
   setDraft: (key: string, text: string) => void;
   ask: (key: string, input: Omit<ReadingQuestion, 'previous'>) => void;
 }
 const ReadingContext = createContext<ReadingRoom | null>(null);
 
+const noConsultation = () => Promise.resolve();
+export function useCourseSourceConsult() {
+  return useContext(ReadingContext)?.consult ?? noConsultation;
+}
+
+export function useCourseNeedsConsult() {
+  return useContext(ReadingContext)?.needsConsult ?? false;
+}
+
 export function CourseReadingRoom({
   children,
   request,
   configured,
   pending,
+  needsConsult = false,
+  consult,
   settings,
 }: {
   children: ReactNode;
   request: TutorRequest;
   configured: boolean;
   pending: boolean;
+  needsConsult?: boolean;
+  consult: () => Promise<void>;
   settings: () => void;
 }) {
   // Reading exchanges live with the open course. They do not create attempts or change grades.
@@ -69,7 +85,9 @@ export function CourseReadingRoom({
         threads,
         configured,
         pending,
+        needsConsult,
         settings,
+        consult,
         ask,
         setDraft: (key, text) => update(key, (t) => ({ ...t, draft: text, error: '' })),
       }}
@@ -110,7 +128,7 @@ export function CourseReaderDiscussion({
       {thread.turns.map((turn, i) => (
         <article key={i} className="course-reading-turn">
           <p className="course-reading-question">{turn.question}</p>
-          <p>{turn.text}</p>
+          <TeachingText text={turn.text} />
           <div className="course-material-actions">
             {turn.sources.map((s, i) => (
               <button className="button course-citation" type="button" key={i} onClick={() => openSource(s)}>
@@ -152,7 +170,7 @@ export function CourseReaderDiscussion({
           autoFocus
           maxLength={1500}
           disabled={thread.sending}
-          placeholder="What would you like to understand?"
+          placeholder="Ask anything about this…"
           value={thread.draft}
           onChange={(e) => room.setDraft(key, e.target.value)}
         />

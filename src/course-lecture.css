@@ -1,0 +1,153 @@
+.course-lecture {
+  min-width: 0;
+  color: var(--ink);
+}
+.lecture-header,
+.lecture-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lecture-header {
+  margin-bottom: 12px;
+}
+.lecture-header h2,
+.lecture-notes h3,
+.lecture-recall h3,
+.lecture-transcript h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.course-lecture video {
+  display: block;
+  background: #171717;
+  border-radius: 8px;
+  max-height: min(48vh, 380px);
+  width: 100%;
+}
+.lecture-audio {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 10px;
+}
+.lecture-audio > .icon {
+  flex: none;
+}
+.lecture-audio audio {
+  min-width: 0;
+  width: 100%;
+}
+.course-lecture > .lecture-actions,
+.lecture-recall > .lecture-actions,
+.lecture-notes form .lecture-actions {
+  margin-top: 10px;
+}
+.lecture-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lecture-detail,
+.lecture-status {
+  display: block;
+  color: var(--secondary);
+  line-height: 1.5;
+  margin-top: 8px;
+}
+.lecture-status:empty {
+  margin-top: 0;
+}
+.lecture-study-tools {
+  margin-top: 18px;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  align-items: start;
+}
+.lecture-study-tools > section {
+  border-top: 1px solid var(--rule);
+  min-width: 0;
+  padding-top: 11px;
+}
+.lecture-study-tools p {
+  line-height: 1.5;
+  margin: 6px 0;
+}
+.lecture-study-tools label {
+  display: block;
+  margin: 10px 0 5px;
+}
+.lecture-study-tools textarea {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  font: inherit;
+  resize: vertical;
+}
+.lecture-notes ul,
+.lecture-transcript ol {
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+.lecture-notes li,
+.lecture-transcript li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+.lecture-notes li p {
+  flex: 1;
+  margin: 3px 0;
+}
+.lecture-notes li p,
+.lecture-recall-check p,
+.lecture-transcript-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lecture-recall-check {
+  margin-top: 10px;
+}
+.lecture-recall-check blockquote {
+  margin: 8px 0;
+  padding: 3px 8px;
+  border-left: 2px solid var(--rule);
+}
+.lecture-recall-check blockquote small {
+  margin-right: 8px;
+}
+.lecture-transcript {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  margin: 12px 0;
+  padding: 12px;
+}
+.lecture-transcript ol,
+.lecture-transcript-text {
+  max-height: 18rem;
+  overflow: auto;
+}
+.lecture-transcript li {
+  align-items: baseline;
+}
+.lecture-transcript time {
+  min-width: 2.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.course-lecture-dialog {
+  width: min(850px, 92vw);
+  max-height: 88vh;
+  overflow: auto;
+}

@@ -7,7 +7,7 @@ import { ReaderPagination } from './SourceReaderNavigation';
 import { CourseReaderDiscussion } from './CourseReaderDiscussion';
 import { CoursePageNotes } from './CoursePageNotes';
 import { materialsApi, type MaterialStudyTarget } from './course-materials-api';
-import { selectedPassage, type FileReaderPage, type ReaderBlock } from './reader-types';
+import { selectedPassage, type FileReaderPage, type ReaderBlock, type ReaderPosition } from './reader-types';
 import type { StudySource } from './study-types';
 import './reader.css';
 
@@ -42,6 +42,9 @@ export function CourseDocument({
 }: Props) {
   const [page, setPage] = useState<FileReaderPage | null>(null);
   const [number, setNumber] = useState(initialPage);
+  const [positionLoaded, setPositionLoaded] = useState(
+    mode !== 'reader' || initialPage !== undefined || !!source,
+  );
   const [textMode, setTextMode] = useState(false);
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState('');
@@ -52,7 +55,37 @@ export function CourseDocument({
   const body = useRef<HTMLDivElement>(null);
   const locator = source?.locator;
   const quote = source?.quote;
+  const shouldLoadPosition = mode === 'reader' && initialPage === undefined && !source;
   useEffect(() => {
+    if (!shouldLoadPosition) {
+      setPositionLoaded(true);
+      return;
+    }
+    let active = true;
+    setPositionLoaded(false);
+    setNumber(undefined);
+    void backend
+      .invoke<ReaderPosition | null>('reader_progress', {
+        projectId,
+        kind: 'file',
+        sourceId: fileId,
+      })
+      .then((saved) => {
+        if (!active) return;
+        setNumber(saved && saved.page > 0 ? saved.page : 1);
+        setPositionLoaded(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setNumber(1);
+        setPositionLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, fileId, shouldLoadPosition]);
+  useEffect(() => {
+    if (!positionLoaded) return;
     let active = true;
     setError('');
     setActionError('');
@@ -74,7 +107,7 @@ export function CourseDocument({
     return () => {
       active = false;
     };
-  }, [projectId, fileId, number, locator, quote, retry]);
+  }, [projectId, fileId, number, locator, quote, retry, positionLoaded]);
   const openOriginal = () => {
     setActionError('');
     void materialsApi.original(projectId, fileId).catch((e) => setActionError(String(e)));
@@ -83,6 +116,17 @@ export function CourseDocument({
     setSelection(null);
     setNumber(next);
     body.current?.scrollTo(0, 0);
+    if (mode === 'reader') {
+      void backend
+        .invoke('set_reader_progress', {
+          projectId,
+          kind: 'file',
+          sourceId: fileId,
+          page: next,
+          locator: 'page:' + next,
+        })
+        .catch(() => {});
+    }
   };
   const pick = ({ locator, text }: Pick<ReaderBlock, 'locator' | 'text'>) => {
     const selected = text.trim();
@@ -112,20 +156,7 @@ export function CourseDocument({
   };
   const contents = (
     <>
-      <div className="course-source-bar">
-        {page?.format === 'pdf' && page.image && (
-          <div className="reader-mode" aria-label="PDF display">
-            <button type="button" aria-pressed={!textMode} onClick={() => setTextMode(false)}>
-              Page
-            </button>
-            <button type="button" aria-pressed={textMode} onClick={() => setTextMode(true)}>
-              Text
-            </button>
-          </div>
-        )}
-        <button type="button" className="button" onClick={openOriginal}>
-          Open original
-        </button>
+      <div className="course-reader-toolbar">
         {page &&
           (mode === 'citation' ? (
             <div className="course-source-pages">
@@ -152,6 +183,72 @@ export function CourseDocument({
           ) : (
             <ReaderPagination data={page} go={turnPage} />
           ))}
+        {askable && (
+          <button type="button" className="button" aria-expanded={chatOpen} onClick={() => setChatOpen(!chatOpen)}>
+            <Icon name="message" />
+            Ask Melly
+          </button>
+        )}
+        {page && (
+          <CoursePageNotes
+            key={fileId + ':' + page.page}
+            projectId={projectId}
+            fileId={fileId}
+            title={title}
+            page={page}
+            selection={selection}
+          />
+        )}
+        {study && (
+          <button
+            type="button"
+            className="button primary"
+            disabled={studyBusy}
+            onClick={() =>
+              study(page && paged && readable ? { fileId, title, page: page.page } : { fileId, title })
+            }
+          >
+            <Icon name="book" />
+            {page && paged && readable ? 'Study this ' + unit.toLowerCase() : 'Study this file'}
+          </button>
+        )}
+        <details className="course-reader-more">
+          <summary className="button">
+            <Icon name="more" />
+            More
+          </summary>
+          <div className="course-reader-more-menu">
+            {page?.format === 'pdf' && page.image && (
+              <div className="reader-mode" aria-label="PDF display">
+                <button type="button" aria-pressed={!textMode} onClick={() => setTextMode(false)}>
+                  Page
+                </button>
+                <button type="button" aria-pressed={textMode} onClick={() => setTextMode(true)}>
+                  Text
+                </button>
+              </div>
+            )}
+            <button type="button" className="button" onClick={openOriginal}>
+              Open in Preview
+            </button>
+            {study && page && paged && readable && (
+              <button
+                type="button"
+                className="button"
+                disabled={studyBusy}
+                onClick={() => study({ fileId, title })}
+              >
+                Study whole file
+              </button>
+            )}
+            {indexingDetails && (
+              <details className="course-indexing-details">
+                <summary>Import details</summary>
+                <p>{indexingDetails}</p>
+              </details>
+            )}
+          </div>
+        </details>
       </div>
       {error && (
         <div role="alert" className="course-reader-error">
@@ -166,53 +263,9 @@ export function CourseDocument({
       {source && !number && <blockquote className="course-source-quote">{source.quote}</blockquote>}
       {page?.anchorMissing && <p role="status">The saved passage could not be located in this version.</p>}
       {readingStatus && <p role="status">{readingStatus}</p>}
-      {indexingDetails && (
-        <details className="course-indexing-details">
-          <summary>Import details</summary>
-          <p>{indexingDetails}</p>
-        </details>
-      )}
-      <div className="course-reader-actions">
-        {study && (
-          <button
-            type="button"
-            className="button primary"
-            disabled={studyBusy}
-            onClick={() => study({ fileId, title })}
-          >
-            <Icon name="book" />
-            {page?.format === 'pdf' || /\.pdf$/i.test(title) ? 'Study this PDF' : 'Study this file'}
-          </button>
-        )}
-        {study && page && paged && readable && (
-          <button
-            className="button"
-            disabled={studyBusy}
-            onClick={() => study({ fileId, title, page: page.page })}
-          >
-            Study this {unit.toLowerCase()}
-          </button>
-        )}
-        {askable && (
-          <button className="button" aria-expanded={chatOpen} onClick={() => setChatOpen(!chatOpen)}>
-            <Icon name="message" />
-            {paged ? 'Ask about this ' + unit.toLowerCase() : 'Ask about this file'}
-          </button>
-        )}
-        {page && (
-          <CoursePageNotes
-            key={fileId + ':' + page.page}
-            projectId={projectId}
-            fileId={fileId}
-            title={title}
-            page={page}
-            selection={selection}
-          />
-        )}
-      </div>
       {study && page && paged && !readable && (
         <p role="status">
-          This {unit.toLowerCase()} has no indexed text. Study the file to use its other pages.
+          This page doesn’t have readable text yet. You can still read it or study other pages.
         </p>
       )}
       {page && (
@@ -266,7 +319,7 @@ export function CourseDocument({
           <>
             <button className="button course-reader-back" type="button" onClick={close}>
               <Icon name="chevron" />
-              Materials
+              Files
             </button>
             <h1>{title}</h1>
           </>
