@@ -165,7 +165,7 @@ export default function CourseApp() {
         : null;
 
   const openClass = useCallback(
-    async (c: Course, mode: ClassMode = 'hub', chatId?: string) => {
+    async (c: Course, mode: ClassMode = 'hub', chatId?: string, warmup = false) => {
       await courseApi.open(c.id);
       importVisit.current++;
       consumeOpenFile();
@@ -173,7 +173,7 @@ export default function CourseApp() {
       setCurrent(c.id);
       setActiveView('class');
       setExpandedClasses((prev) => ({ ...prev, [c.id]: true }));
-      setLaunch({ mode, chatId, nonce: ++launchSeq.current });
+      setLaunch({ mode, chatId, warmup, nonce: ++launchSeq.current });
       setActiveChatId(mode === 'chat' ? (chatId ?? null) : null);
       setPreferences(false);
       setNotice('');
@@ -609,6 +609,9 @@ export default function CourseApp() {
               onAddClass={openForm}
               onOpenClass={(c, target) =>
                 void openClass(c, target ?? 'hub').catch((e) => setNotice(String(e)))
+              }
+              onStartWarmup={(c) =>
+                void openClass(c, 'quiz', undefined, true).catch((e) => setNotice(String(e)))
               }
               onAddFiles={() => void chooseFiles()}
             />

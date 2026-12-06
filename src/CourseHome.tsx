@@ -1,5 +1,5 @@
 import type { Course } from './course-api';
-import type { ActivityDay, CourseOverview } from './course-workspace-api';
+import type { ActivityDay, ClassSummary, CourseOverview } from './course-workspace-api';
 import { Icon } from './icons';
 
 function examBadge(days: number | null): string | null {
@@ -52,6 +52,52 @@ function monthLabels(activity: ActivityDay[]): Array<{ col: number; label: strin
   return labels;
 }
 
+function pickWarmupClass(classes: ClassSummary[]): ClassSummary | null {
+  const eligible = classes.filter(
+    (c) =>
+      (c.daysUntilExam !== null && c.daysUntilExam >= 0) ||
+      c.dueCount > 0 ||
+      c.totalTopics > 0 ||
+      c.fileCount > 0,
+  );
+  if (eligible.length === 0) return null;
+  const sorted = [...eligible].sort((a, b) => {
+    const aExam = a.daysUntilExam !== null && a.daysUntilExam >= 0;
+    const bExam = b.daysUntilExam !== null && b.daysUntilExam >= 0;
+    if (aExam !== bExam) return aExam ? -1 : 1;
+    if (aExam && bExam && a.daysUntilExam !== b.daysUntilExam) {
+      return a.daysUntilExam! - b.daysUntilExam!;
+    }
+    const aDue = a.dueCount > 0;
+    const bDue = b.dueCount > 0;
+    if (aDue !== bDue) return aDue ? -1 : 1;
+    if (a.dueCount !== b.dueCount) return b.dueCount - a.dueCount;
+    const aContent = a.totalTopics > 0 || a.fileCount > 0;
+    const bContent = b.totalTopics > 0 || b.fileCount > 0;
+    if (aContent !== bContent) return aContent ? -1 : 1;
+    return b.totalTopics + b.fileCount - (a.totalTopics + a.fileCount);
+  });
+  return sorted[0];
+}
+
+function formatWarmupMeta(c: ClassSummary): string {
+  const parts: string[] = [];
+  const exam = examBadge(c.daysUntilExam);
+  if (c.daysUntilExam !== null && c.daysUntilExam >= 0 && exam) {
+    parts.push(exam);
+  }
+  if (c.dueCount > 0) {
+    parts.push(`${c.dueCount} due`);
+  }
+  if (parts.length === 0 && c.nextTopicLabel) {
+    parts.push(`Up next: ${c.nextTopicLabel}`);
+  }
+  if (parts.length === 0) {
+    parts.push('5-question daily warmup');
+  }
+  return parts.join(' · ');
+}
+
 export function CourseHome({
   overview,
   loading,
@@ -59,6 +105,7 @@ export function CourseHome({
   configured,
   onAddClass,
   onOpenClass,
+  onStartWarmup,
   onAddFiles,
 }: {
   overview: CourseOverview | null;
@@ -67,6 +114,7 @@ export function CourseHome({
   configured: boolean;
   onAddClass: () => void;
   onOpenClass: (course: Course, target?: 'hub' | 'roadmap' | 'files') => void;
+  onStartWarmup: (course: Course) => void;
   onAddFiles: () => void;
 }) {
   const activity = overview?.activity.slice(-112) ?? [];
@@ -74,6 +122,8 @@ export function CourseHome({
   const streakDays = overview?.streakDays ?? 0;
   const months = monthLabels(activity);
   const classes = overview?.classes ?? [];
+  const warmupClass = pickWarmupClass(classes);
+  const warmupMeta = warmupClass ? formatWarmupMeta(warmupClass) : '';
 
   return (
     <div className="course-scroll">
@@ -127,6 +177,25 @@ export function CourseHome({
                     );
                   })}
                 </div>
+              </section>
+            )}
+
+            {warmupClass && (
+              <section className="home-warmup" aria-label="Daily warmup">
+                <div className="home-warmup-copy">
+                  <span className="course-section-label">Daily warmup</span>
+                  <strong>
+                    {warmupClass.course.title} · {warmupMeta}
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() => onStartWarmup(warmupClass.course)}
+                >
+                  Start warmup
+                </button>
               </section>
             )}
 
