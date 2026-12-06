@@ -94,6 +94,7 @@ fn ollama_cloud_fixture_streams_and_continues_a_folder_tool_call() {
         tool_call_id: None,
         tool_calls: calls,
         claude_continuation: None,
+        images: vec![],
     });
     request.messages.push(crate::models::WireMessage {
         role: "tool".into(),
@@ -101,6 +102,7 @@ fn ollama_cloud_fixture_streams_and_continues_a_folder_tool_call() {
         tool_call_id: Some("call_demo".into()),
         tool_calls: vec![],
         claude_continuation: None,
+        images: vec![],
     });
     let (url, body, _) = super::super::protocol::request(&request).unwrap();
     assert_eq!(url.as_str(), "https://ollama.com/v1/chat/completions");
@@ -218,6 +220,7 @@ fn anthropic_mixed_search_preserves_server_arguments_for_continuation() {
                         tool_call_id: None,
                         tool_calls: calls,
                         claude_continuation: None,
+                        images: vec![],
                     },
                     crate::models::WireMessage {
                         role: "tool".into(),
@@ -225,6 +228,7 @@ fn anthropic_mixed_search_preserves_server_arguments_for_continuation() {
                         tool_call_id: Some("toolu_demo".into()),
                         tool_calls: vec![],
                         claude_continuation: None,
+                        images: vec![],
                     },
                 ],
                 tools: vec![json!({"name":"search_folder","parameters":{"type":"object"}})],

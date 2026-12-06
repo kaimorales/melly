@@ -1301,6 +1301,7 @@ impl Engine {
                     tool_call_id: None,
                     tool_calls: vec![],
                     claude_continuation: Some(continuation),
+                    images: vec![],
                 });
                 continue;
             }
@@ -1369,6 +1370,7 @@ impl Engine {
                 tool_call_id: None,
                 tool_calls: calls.clone(),
                 claude_continuation: None,
+                images: vec![],
             });
             for call in calls {
                 if turn.cancel.is_cancelled() {
@@ -1405,6 +1407,7 @@ impl Engine {
                         tool_call_id: Some(call.id),
                         tool_calls: vec![],
                         claude_continuation: None,
+                        images: vec![],
                     });
                     continue;
                 }
@@ -1425,6 +1428,7 @@ impl Engine {
                     tool_call_id: Some(call.id),
                     tool_calls: vec![],
                     claude_continuation: None,
+                    images: vec![],
                 });
             }
         }

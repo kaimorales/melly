@@ -104,7 +104,7 @@ pub(crate) fn request(input: &ProviderRequest) -> Result<(url::Url, Value, Proto
         url.query_pairs_mut().append_pair("alt", "sse");
     }
     ensure!(
-        serde_json::to_vec(&body)?.len() <= 2 * 1024 * 1024,
+        serde_json::to_vec(&body)?.len() <= 4 * 1024 * 1024,
         "Request exceeds size limit"
     );
     Ok((url, body, protocol))
@@ -129,7 +129,19 @@ fn metadata<'a>(message: &'a WireMessage, protocol: &str, field: &str) -> Option
 }
 
 fn compatible_message(message: &WireMessage) -> Value {
-    let mut wire = json!({"role":message.role,"content":message.content});
+    let content = if message.role == "user" && !message.images.is_empty() {
+        let mut parts = Vec::with_capacity(1 + message.images.len());
+        if !message.content.is_empty() {
+            parts.push(json!({"type":"text","text":message.content}));
+        }
+        for img in &message.images {
+            parts.push(json!({"type":"image_url","image_url":{"url":format!("data:{};base64,{}", img.mime, img.base64)}}));
+        }
+        json!(parts)
+    } else {
+        json!(message.content)
+    };
+    let mut wire = json!({"role":message.role,"content":content});
     if let Some(id) = &message.tool_call_id {
         wire["tool_call_id"] = json!(id);
     }
@@ -155,7 +167,16 @@ fn response_history(messages: &[WireMessage]) -> Vec<Value> {
         {
             history.extend(output.iter().cloned());
         } else {
-            if !message.content.is_empty() {
+            if !message.images.is_empty() {
+                let mut parts = Vec::with_capacity(1 + message.images.len());
+                if !message.content.is_empty() {
+                    parts.push(json!({"type":"input_text","text":message.content}));
+                }
+                for img in &message.images {
+                    parts.push(json!({"type":"input_image","image_url":format!("data:{};base64,{}", img.mime, img.base64)}));
+                }
+                history.push(json!({"role":message.role,"content":parts}));
+            } else if !message.content.is_empty() {
                 history.push(json!({"role":message.role,"content":message.content}));
             }
             for call in &message.tool_calls {
@@ -188,6 +209,9 @@ fn message_history(messages: &[WireMessage]) -> Vec<Value> {
             let mut blocks = vec![];
             if !message.content.is_empty() {
                 blocks.push(json!({"type":"text","text":message.content}));
+            }
+            for img in &message.images {
+                blocks.push(json!({"type":"image","source":{"type":"base64","media_type":img.mime,"data":img.base64}}));
             }
             blocks.extend(
                 message.tool_calls.iter().map(
@@ -228,7 +252,16 @@ fn interaction_history(messages: &[WireMessage]) -> Result<Vec<Value>> {
         {
             history.extend(steps.iter().cloned());
         } else {
-            if !message.content.is_empty() {
+            if !message.images.is_empty() {
+                let mut items = Vec::with_capacity(1 + message.images.len());
+                if !message.content.is_empty() {
+                    items.push(json!({"type":"text","text":message.content}));
+                }
+                for img in &message.images {
+                    items.push(json!({"type":"image","mime_type":img.mime,"data":img.base64}));
+                }
+                history.push(json!({"type":if message.role == "assistant" {"model_output"} else {"user_input"},"content":items}));
+            } else if !message.content.is_empty() {
                 history.push(json!({"type":if message.role == "assistant" {"model_output"} else {"user_input"},"content":[{"type":"text","text":message.content}]}));
             }
             for call in &message.tool_calls {
@@ -389,7 +422,7 @@ mod tests {
     #[test]
     fn openrouter_replays_reasoning_details_with_tool_calls() {
         let mut input = input("openrouter");
-        input.messages.push(WireMessage {role:"assistant".into(),content:String::new(),tool_call_id:None,tool_calls:vec![ToolCall {id:"call".into(),name:"search_folder".into(),arguments:json!({"query":"demo"}),provider_data:Some(json!({"protocol":"chat-completions","reasoning_details":[{"type":"reasoning.encrypted","data":"synthetic"}]}))}],claude_continuation:None});
+        input.messages.push(WireMessage {role:"assistant".into(),content:String::new(),tool_call_id:None,tool_calls:vec![ToolCall {id:"call".into(),name:"search_folder".into(),arguments:json!({"query":"demo"}),provider_data:Some(json!({"protocol":"chat-completions","reasoning_details":[{"type":"reasoning.encrypted","data":"synthetic"}]}))}],claude_continuation:None,images:vec![]});
         let (_, body, _) = request(&input).unwrap();
         assert_eq!(
             body["messages"][2]["reasoning_details"][0]["data"],
@@ -450,6 +483,7 @@ mod tests {
             claude_continuation: Some(ClaudeContinuation {
                 blocks: blocks.clone(),
             }),
+            images: vec![],
         });
         let (_, body, _) = request(&input).unwrap();
         assert_eq!(body["messages"][1]["content"], json!(blocks));
@@ -499,13 +533,14 @@ mod tests {
     #[test]
     fn gemini_tool_result_replays_thought_steps_without_server_state() {
         let mut input = input("gemini");
-        input.messages.push(WireMessage {role:"assistant".into(),content:String::new(),tool_call_id:None,tool_calls:vec![ToolCall {id:"native-call".into(),name:"search_folder".into(),arguments:json!({"query":"interview"}),provider_data:Some(json!({"protocol":"interactions","steps":[{"type":"thought","signature":"synthetic-signature"},{"type":"function_call","id":"native-call","name":"search_folder","arguments":{"query":"interview"}}]}))}],claude_continuation:None});
+        input.messages.push(WireMessage {role:"assistant".into(),content:String::new(),tool_call_id:None,tool_calls:vec![ToolCall {id:"native-call".into(),name:"search_folder".into(),arguments:json!({"query":"interview"}),provider_data:Some(json!({"protocol":"interactions","steps":[{"type":"thought","signature":"synthetic-signature"},{"type":"function_call","id":"native-call","name":"search_folder","arguments":{"query":"interview"}}]}))}],claude_continuation:None,images:vec![]});
         input.messages.push(WireMessage {
             role: "tool".into(),
             content: "{\"sources\":[]}".into(),
             tool_call_id: Some("native-call".into()),
             tool_calls: vec![],
             claude_continuation: None,
+            images: vec![],
         });
         let (_, body, _) = request(&input).unwrap();
         assert_eq!(body["input"][1]["signature"], "synthetic-signature");

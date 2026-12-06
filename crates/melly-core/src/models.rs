@@ -119,6 +119,12 @@ pub struct ToolCall {
     pub provider_data: Option<Value>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WireImage {
+    pub mime: String,
+    pub base64: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WireMessage {
     pub role: String,
@@ -130,6 +136,8 @@ pub struct WireMessage {
     // Protocol-only state for the current turn; never stored or sent to the UI.
     #[serde(skip)]
     pub claude_continuation: Option<ClaudeContinuation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<WireImage>,
 }
 impl WireMessage {
     pub fn text(role: &str, content: impl Into<String>) -> Self {
@@ -139,6 +147,17 @@ impl WireMessage {
             tool_call_id: None,
             tool_calls: vec![],
             claude_continuation: None,
+            images: vec![],
+        }
+    }
+    pub fn with_images(role: &str, content: impl Into<String>, images: Vec<WireImage>) -> Self {
+        Self {
+            role: role.into(),
+            content: content.into(),
+            tool_call_id: None,
+            tool_calls: vec![],
+            claude_continuation: None,
+            images,
         }
     }
 }

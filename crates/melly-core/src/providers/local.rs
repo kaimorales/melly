@@ -154,12 +154,16 @@ fn history(request: &ProviderRequest, context: usize) -> Result<Vec<Value>> {
         context.saturating_sub(response_budget(context) + 256 + request.system_prompt.len());
     let mut retained = Vec::new();
     for message in request.messages.iter().rev() {
-        let size = message.content.len() + 32;
+        let size = message.content.len() + 32 + message.images.len() * 128;
         if size > budget {
             break;
         }
         budget -= size;
-        retained.push(json!({"role":message.role,"content":message.content}));
+        let mut entry = json!({"role":message.role,"content":message.content});
+        if !message.images.is_empty() {
+            entry["images"] = json!(message.images.iter().map(|i| &i.base64).collect::<Vec<_>>());
+        }
+        retained.push(entry);
     }
     ensure!(
         !retained.is_empty(),
