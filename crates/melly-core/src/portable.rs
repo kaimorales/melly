@@ -29,6 +29,8 @@ pub struct Backup {
     reading_chats: Vec<ReadingChat>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     course_outlines: HashMap<String, Vec<crate::course_materials::OutlineItem>>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    course_study_plans: HashMap<String, crate::course_plan::Workspace>,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,6 +48,8 @@ struct File {
     chunks: Vec<Chunk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     material: Option<crate::course_materials::MaterialDetails>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lecture: Option<crate::course_lectures::BackupLecture>,
 }
 #[derive(Serialize, Deserialize)]
 struct Chunk {
@@ -191,6 +195,18 @@ impl Backup {
                 }
             }
         }
+        let course_ids: HashSet<_> = self
+            .course_profiles
+            .iter()
+            .map(|course| course.id.as_str())
+            .collect();
+        for (project, plan) in &self.course_study_plans {
+            ensure!(
+                course_ids.contains(project.as_str()),
+                "Unknown study-plan course"
+            );
+            plan.backup_validate(project, &file_owners)?;
+        }
         for file in &self.files {
             if let Some(meta) = &file.material {
                 ensure!(meta.warning.len() <= 8192, "Material warning exceeds limit");
@@ -198,6 +214,7 @@ impl Backup {
         }
         let mut total = crate::study::portable::validate(&self.study, &folders, &file_owners)?;
         total += serde_json::to_vec(&self.course_outlines)?.len();
+        total += serde_json::to_vec(&self.course_study_plans)?.len();
         total += self
             .files
             .iter()
@@ -282,6 +299,13 @@ impl Backup {
                 + serde_json::to_vec(&message.sources)?.len();
         }
         let mut chunk_ids = HashSet::new();
+        let transcripts: HashMap<_, _> = self
+            .files
+            .iter()
+            .filter(|file| crate::course_lectures::is_transcript(&file.name))
+            .map(|file| (file.id.as_str(), file.folder.as_str()))
+            .collect();
+        let mut attached = HashSet::new();
         for file in &self.files {
             ensure!(
                 folders.contains(&file.folder) && file.chunks.len() <= 2000,
@@ -300,6 +324,23 @@ impl Backup {
                 "Invalid file size"
             );
             total += bytes.len();
+            if let Some(lecture) = &file.lecture {
+                ensure!(
+                    crate::course_lectures::media_type(&file.name).is_some(),
+                    "Invalid lecture recording in backup"
+                );
+                lecture.validate()?;
+                for transcript in lecture.transcripts() {
+                    ensure!(
+                        transcripts
+                            .get(transcript)
+                            .is_some_and(|owner| *owner == file.folder)
+                            && attached.insert(transcript),
+                        "Invalid lecture transcript in backup"
+                    );
+                }
+                total += serde_json::to_vec(lecture)?.len();
+            }
             for chunk in &file.chunks {
                 crate::projects::valid_id(&chunk.id)?;
                 ensure!(
@@ -432,13 +473,24 @@ impl Store {
             .sum::<usize>();
         let mut files = Vec::new();
         let mut course_outlines = HashMap::new();
+        let mut course_study_plans = HashMap::new();
         for folder in &folders {
             if let Some(items) = self.saved_course_outline(&folder.id)? {
                 course_outlines.insert(folder.id.clone(), items);
             }
+            if let Some(plan) = self.plan_workspace(&folder.id)? {
+                course_study_plans.insert(folder.id.clone(), plan);
+            }
             for file in self.project_files(&folder.id)? {
                 if file.linked_path.is_some() {
                     continue;
+                }
+                let is_lecture = crate::course_lectures::media_type(&file.name).is_some();
+                if is_lecture && size + file.bytes as usize > MAX_BYTES {
+                    anyhow::bail!(
+                        "This backup exceeds 160 MiB with lecture recording {}. The recording is still in your course.",
+                        file.name
+                    );
                 }
                 ensure!(
                     size + file.bytes as usize <= MAX_BYTES,
@@ -462,8 +514,18 @@ impl Store {
                     )
                     .optional()?;
                 let material = metadata.map(|d| serde_json::from_str(&d)).transpose()?;
+                let lecture = if is_lecture {
+                    self.backup_lecture(&file.id)?
+                } else {
+                    None
+                };
+                if let Some(lecture) = &lecture {
+                    size += serde_json::to_vec(lecture)?.len();
+                    ensure!(size <= MAX_BYTES, "Export a smaller project");
+                }
                 files.push(File {
                     material,
+                    lecture,
                     id: file.id,
                     folder: folder.id.clone(),
                     name: file.name,
@@ -499,6 +561,17 @@ impl Store {
                 data: STANDARD.encode(bytes),
             });
         }
+        size += serde_json::to_vec(&course_outlines)?.len();
+        size += serde_json::to_vec(&course_study_plans)?.len();
+        size += files
+            .iter()
+            .filter_map(|f| f.material.as_ref())
+            .map(|d| d.warning.len() + 64)
+            .sum::<usize>();
+        ensure!(
+            size <= MAX_BYTES,
+            "Export a smaller project: backup exceeds 160 MiB"
+        );
         let study = self.backup_study(folder, MAX_BYTES.saturating_sub(size))?;
         let knowledge = self.backup_knowledge(
             folder,
@@ -536,8 +609,12 @@ impl Store {
                 }
             }
         }
+        for plan in course_study_plans.values_mut() {
+            plan.remove_missing_files(&included_files);
+        }
         let backup = Backup {
             course_outlines,
+            course_study_plans,
             version: 1,
             course_profiles: self.export_course_profiles(folder)?,
             folders,
@@ -552,7 +629,7 @@ impl Store {
         backup.validate()?;
         Ok(backup)
     }
-    pub fn restore_backup(&self, backup: Backup) -> Result<BackupSummary> {
+    pub fn restore_backup(&self, mut backup: Backup) -> Result<BackupSummary> {
         backup.validate()?;
         let summary = backup.summary();
         let tx = self.conn.unchecked_transaction()?;
@@ -689,6 +766,11 @@ impl Store {
                     )?;
                 }
             }
+            for file in &backup.files {
+                if let Some(lecture) = &file.lecture {
+                    lecture.restore(&tx, &map[&file.id], &map)?;
+                }
+            }
             for (project, items) in &backup.course_outlines {
                 let mut restored = items.clone();
                 for item in &mut restored {
@@ -704,6 +786,9 @@ impl Store {
                     "INSERT INTO course_outlines(project,items) VALUES(?1,?2)",
                     params![map[project], serde_json::to_string(&restored)?],
                 )?;
+            }
+            for (project, plan) in &mut backup.course_study_plans {
+                plan.restore(&tx, &map[project], &map)?;
             }
             let file_owners = backup
                 .files
