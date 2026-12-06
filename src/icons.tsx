@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 
-const paths: Record<string, string> = {
+const icons = {
   list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   path: 'M4 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0Zm12-10a2 2 0 1 0 4 0 2 2 0 1 0-4 0ZM8 17h4a3 3 0 0 0 0-6h-1a2 2 0 0 1 0-4h5',
   sidebar: 'M9 4v16 M6 8v.01 M6 11v.01 M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
@@ -28,10 +28,36 @@ const paths: Record<string, string> = {
   lock: 'M7 10V7a5 5 0 0 1 10 0v3M6 10h12a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z',
   tune: 'M3 7h18M3 17h18M7 4v6M16 14v6',
   spark: 'M12 3v18M3 12h18M5.6 5.6l12.8 12.8M5.6 18.4 18.4 5.6',
+  home: 'M3 9.5 10 3.5l7 6M5 7.8v8.7a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V7.8M8.5 17.5V12.5h3v5',
+  printer: 'M6 7V3.5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 .5.5V7M5 14H3.5A1.5 1.5 0 0 1 2 12.5v-4A1.5 1.5 0 0 1 3.5 7h13A1.5 1.5 0 0 1 18 8.5v4a1.5 1.5 0 0 1-1.5 1.5H15M6 12h8v5H6v-5ZM14.5 9.5h.01',
+} as const;
+
+export type IconName = keyof typeof icons;
+
+const viewBoxes: Partial<Record<IconName, string>> = {
+  home: '0 0 20 20',
+  printer: '0 0 20 20',
 };
 
-export function Icon({ name, className = '', style }: { name: string; className?: string; style?: CSSProperties }) {
-  return <svg className={`icon ${className}`} viewBox="0 0 24 24" aria-hidden="true" style={style}><path d={paths[name] || paths.spark} /></svg>;
+export function Icon({
+  name,
+  className = '',
+  style,
+}: {
+  name: IconName | (string & {});
+  className?: string;
+  style?: CSSProperties;
+}) {
+  return (
+    <svg
+      className={`icon ${className}`}
+      viewBox={viewBoxes[name as IconName] || '0 0 24 24'}
+      aria-hidden="true"
+      style={style}
+    >
+      <path d={icons[name as IconName] || icons.spark} />
+    </svg>
+  );
 }
 
 export function ProviderIcon({ id, theme, small = false }: { id: string; theme: string; small?: boolean }) {

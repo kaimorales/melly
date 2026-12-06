@@ -167,6 +167,7 @@ $$`;
 }
 
 const chatContextLimits = new Map<string, number | 'auto'>();
+const courseFixtureReaderProgress = new Map<string, { page: number; locator: string }>();
 
 export const mockBackend: Backend = {
   async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -184,8 +185,32 @@ export const mockBackend: Backend = {
       const source = prior?.source || {kind:'file' as const,id:sourceFile.file.id,title:sourceFile.file.name,locator:input.locator,quote:input.quote};
       return studyPreview<T>('study_save_note',{...args,input:{id:input.id,expectedVersion:input.version,body:input.body,question:prior?.question || '',source}},[source]);
     }
+    if (
+      [
+        'course_overview',
+        'course_chats',
+        'course_chat_detail',
+        'course_rename_chat',
+        'course_delete_chat',
+        'course_send_chat',
+        'course_quizzes',
+        'course_quiz_detail',
+        'course_quiz_save_draft',
+        'course_quiz_hint',
+        'course_generate_quiz',
+        'course_grade_quiz',
+      ].includes(command)
+    ) {
+      return (await import('./course-preview')).courseWorkspacePreview(command, args, emit) as T;
+    }
     if (['courses','save_course','open_course'].includes(command) || command.startsWith('course_')) return (await import('./course-preview')).coursePreview(command,args) as T;
     if (command==='reader_file_page' && String(args.fileId).startsWith('course-fixture-')) return (await import('./course-materials-preview')).courseMaterialReaderPreview(args) as T;
+    if ((command === 'reader_progress' || command === 'set_reader_progress') && String(args.sourceId ?? '').startsWith('course-fixture-')) {
+      const key = JSON.stringify([args.projectId, args.kind, args.sourceId]);
+      if (command === 'reader_progress') return (courseFixtureReaderProgress.get(key) ?? null) as T;
+      courseFixtureReaderProgress.set(key, { page: Number(args.page) || 1, locator: String(args.locator || '') });
+      return null as T;
+    }
     if (command==='knowledge_detail' || command==='knowledge_evidence') {
       const api=await import('./course-preview');
       if(api.hasPreviewCourse(String(args.projectId))) return api.coursePreview(command,args) as T;

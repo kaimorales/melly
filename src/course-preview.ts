@@ -4,7 +4,20 @@ import type { LessonView } from './course-lesson-api';
 import type { StudySource } from './study-types';
 import type { Evidence } from './knowledge-api';
 import { courseMaterialsPreview } from './course-materials-preview';
-import type { OutlineItem } from './course-materials-api';
+import type { CourseMaterial, OutlineItem } from './course-materials-api';
+import { previewPlan } from './course-plan-preview';
+import type { CourseProgress } from './course-lesson-api';
+import type {
+  ActivityDay,
+  ClassSummary,
+  CourseChatDetail,
+  CourseChatMessage,
+  CourseChatTurn,
+  CourseOverview,
+  CourseQuizSummary,
+  CourseQuizView,
+  QuizAnswerInput,
+} from './course-workspace-api';
 const courses: Course[] = [];
 interface Fixture {
   v: LessonView;
@@ -49,6 +62,24 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
     lessons.set(id, group);
   }
   const outline = () => courseMaterialsPreview('course_outline', { projectId: id }) as OutlineItem[];
+  if (
+    [
+      'course_study_plan',
+      'course_exam_agenda',
+      'course_plan_tutor',
+      'course_apply_plan',
+      'course_undo_plan',
+    ].includes(command)
+  ) {
+    const course = courses.find((c) => c.id === id);
+    if (!course) throw new Error('Choose a course.');
+    return previewPlan(
+      command,
+      a,
+      course,
+      () => coursePreview('course_progress', { projectId: id }) as CourseProgress,
+    );
+  }
   if (command === 'courses') return copy(courses);
   if (command === 'save_course') {
     const c = a.item as Course;
@@ -77,19 +108,23 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
     const names = [...new Set([...outline().map((i) => i.name), ...group.keys()])];
     const concepts = names.map((name) => {
       const l = group.get(name);
+      const demonstrated =
+        l?.v.stage === 'complete' &&
+        l.evidence.some(
+          (e) =>
+            e.variant.startsWith('course:transfer:') &&
+            e.outcome === 'correct' &&
+            !e.usedHint &&
+            !e.challenge,
+        );
       return {
         name,
+        demonstrated: !!demonstrated,
+        mastered: false,
         state:
           l?.v.dueAt && l.v.dueAt <= Date.now()
             ? 'review-due'
-            : l?.v.stage === 'complete' &&
-                l.evidence.some(
-                  (e) =>
-                    e.variant.startsWith('course:transfer:') &&
-                    e.outcome === 'correct' &&
-                    !e.usedHint &&
-                    !e.challenge,
-                )
+            : demonstrated
               ? 'demonstrated'
               : l
                 ? 'learning'
@@ -241,7 +276,8 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
       : null;
   if (
     q &&
-    (action === 'answer' || ((action === 'hint' || action === 'reveal') && a.answer)) &&
+    (action === 'answer' ||
+      ((action === 'hint' || action === 'reveal' || action === 'example') && a.answer)) &&
     v.firstAnswer === null
   ) {
     v.firstAnswer = String(a.answer);
@@ -273,10 +309,18 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
     });
     v.sources = l.sources;
   }
+  if (action === 'consult' && q && v.firstAnswer === null) v.assisted = true;
+  if (action === 'reveal' && v.firstAnswer === null)
+    throw new Error('Try the question before opening its worked answer.');
   if (action === 'hint' || action === 'reveal') {
     v.assisted = true;
     if (action === 'hint') v.hint = 'Identify the net force and how it relates to acceleration.';
     else if (q) v.solution = solutions[q];
+  }
+  if (action === 'example') {
+    v.assisted = true;
+    v.exampleHelp =
+      'For another example, a 2 kg cart pushed with 10 N accelerates at 5 m/s². Divide the net force by the mass.';
   }
   if (action === 'revise') {
     const attempt = l.evidence.find((item) => item.id === v.exerciseId);
@@ -284,7 +328,11 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
     attempt.revision = String(a.answer);
     v.revision = attempt.revision;
   }
-  if (action === 'continue' || action === 'review' || command === 'course_new_review') {
+  if (action === 'skip') {
+    if (v.stage !== 'diagnostic') throw new Error('Only the starting question can be skipped.');
+    if (v.firstAnswer !== null) throw new Error('You already answered this question.');
+  }
+  if (action === 'continue' || action === 'skip' || action === 'review' || command === 'course_new_review') {
     const next =
       action === 'review' || command === 'course_new_review'
         ? 'review'
@@ -303,6 +351,7 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
       feedback: null,
       verdict: null,
       hint: null,
+      exampleHelp: null,
       solution: null,
       revision: null,
       needsGrade: false,
@@ -317,10 +366,373 @@ export function coursePreview(command: string, a: Record<string, unknown>): unkn
           ? 'A 2 kg cart pulled by a net force of 4 N accelerates at 2 m/s², because a = F / m.'
           : null,
     });
-    if (next === 'complete') v.dueAt = Date.now() + 86400000;
+    if (command === 'course_new_review') v.examPractice = !!a.examPractice;
+    if (next === 'complete' && !v.examPractice) v.dueAt = Date.now() + 86400000;
   }
   return copy(v);
 }
 export function hasPreviewCourse(id: string) {
   return courses.some((c) => c.id === id);
+}
+
+const workspaceChats = new Map<string, CourseChatDetail[]>();
+const workspaceQuizzes = new Map<string, CourseQuizView[]>();
+const workspaceActivity = new Map<string, number>();
+
+function localDateKey(ms: number, timezoneOffset?: number): string {
+  const adjusted =
+    typeof timezoneOffset === 'number' && Number.isFinite(timezoneOffset)
+      ? new Date(ms - timezoneOffset * 60000)
+      : new Date(ms);
+  const year =
+    typeof timezoneOffset === 'number' && Number.isFinite(timezoneOffset)
+      ? adjusted.getUTCFullYear()
+      : adjusted.getFullYear();
+  const month =
+    typeof timezoneOffset === 'number' && Number.isFinite(timezoneOffset)
+      ? adjusted.getUTCMonth() + 1
+      : adjusted.getMonth() + 1;
+  const day =
+    typeof timezoneOffset === 'number' && Number.isFinite(timezoneOffset)
+      ? adjusted.getUTCDate()
+      : adjusted.getDate();
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function recordWorkspaceActivity() {
+  const key = localDateKey(Date.now());
+  workspaceActivity.set(key, (workspaceActivity.get(key) ?? 0) + 1);
+}
+
+function previewDaysUntilExam(examDate: string | null, timezoneOffset?: number): number | null {
+  if (!examDate) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(examDate.trim());
+  if (!match) return null;
+  const todayParts = localDateKey(Date.now(), timezoneOffset).split('-').map(Number);
+  const todayUtc = Date.UTC(todayParts[0], todayParts[1] - 1, todayParts[2]);
+  const targetUtc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Math.round((targetUtc - todayUtc) / 86400000);
+}
+
+function previewWorkspaceSources(courseId: string, fileId?: string): StudySource[] {
+  const outline = courseMaterialsPreview('course_outline', { projectId: courseId }) as OutlineItem[];
+  const ref = fileId ? `file:${fileId}` : outline.find((item) => item.sourceId)?.sourceId;
+  if (!ref) return [];
+  try {
+    return [
+      courseMaterialsPreview('course_open_source', {
+        projectId: courseId,
+        sourceId: ref,
+      }) as StudySource,
+    ];
+  } catch {
+    return [];
+  }
+}
+
+export function courseWorkspacePreview(
+  command: string,
+  args: Record<string, unknown>,
+  emit?: (event: string, payload: unknown) => void,
+): unknown {
+  const courseId = String(args.courseId ?? args.projectId ?? '');
+  const now = Date.now();
+
+  if (command === 'course_overview') {
+    const timezoneOffset =
+      typeof args.timezoneOffset === 'number' ? args.timezoneOffset : new Date().getTimezoneOffset();
+    const counts = new Map(workspaceActivity);
+    for (const group of lessons.values()) {
+      for (const fixture of group.values()) {
+        for (const item of fixture.evidence) {
+          const key = localDateKey(item.at, timezoneOffset);
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+      }
+    }
+    const activity: ActivityDay[] = [];
+    for (let offset = 83; offset >= 0; offset--) {
+      const date = localDateKey(now - offset * 86400000, timezoneOffset);
+      activity.push({ date, count: counts.get(date) ?? 0 });
+    }
+    const activeDays = activity.filter((day) => day.count > 0).length;
+    let streakDays = 0;
+    for (let i = activity.length - 1; i >= 0; i--) {
+      if (activity[i].count > 0) streakDays++;
+      else if (i < activity.length - 1) break;
+    }
+    const classes: ClassSummary[] = courses.map((course) => {
+      const progress = coursePreview('course_progress', { projectId: course.id }) as CourseProgress;
+      const materials = courseMaterialsPreview('course_materials', {
+        projectId: course.id,
+      }) as CourseMaterial[];
+      const chats = workspaceChats.get(course.id) ?? [];
+      const quizzes = workspaceQuizzes.get(course.id) ?? [];
+      const nextConcept = progress.nextConcept;
+      const nextTopicLabel =
+        progress.concepts.find((c) => c.name === nextConcept)?.label ?? nextConcept ?? null;
+      return {
+        course: copy(course),
+        totalTopics: progress.concepts.length,
+        masteredTopics: progress.concepts.filter((c) => c.mastered || c.state === 'retained').length,
+        practicedTopics: progress.concepts.filter((c) => c.demonstrated || c.attempts > 0).length,
+        dueCount: progress.dueCount,
+        daysUntilExam: previewDaysUntilExam(course.examDate, timezoneOffset),
+        nextTopicConcept: nextConcept,
+        nextTopicLabel,
+        fileCount: materials.length,
+        chatCount: chats.length,
+        quizCount: quizzes.length,
+      };
+    });
+    return copy<CourseOverview>({ activity, activeDays, streakDays, classes });
+  }
+
+  if (command === 'course_chats') {
+    const list = (workspaceChats.get(courseId) ?? [])
+      .map((entry) => entry.chat)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    return copy(list);
+  }
+
+  if (command === 'course_chat_detail') {
+    const detail = (workspaceChats.get(courseId) ?? []).find((entry) => entry.chat.id === args.chatId);
+    if (!detail) throw new Error('Chat not found.');
+    return copy(detail);
+  }
+
+  if (command === 'course_rename_chat') {
+    const title = String(args.title ?? '').trim();
+    if (!title) throw new Error('Enter a chat title.');
+    const detail = (workspaceChats.get(courseId) ?? []).find((entry) => entry.chat.id === args.chatId);
+    if (!detail) throw new Error('Chat not found.');
+    detail.chat.title = title;
+    detail.chat.updatedAt = now;
+    return copy(detail.chat);
+  }
+
+  if (command === 'course_delete_chat') {
+    const list = workspaceChats.get(courseId);
+    if (list) {
+      const idx = list.findIndex((entry) => entry.chat.id === args.chatId);
+      if (idx >= 0) list.splice(idx, 1);
+    }
+    return;
+  }
+
+  if (command === 'course_send_chat') {
+    const message = String(args.message ?? '').trim();
+    if (!message) throw new Error('Write a message first.');
+    let list = workspaceChats.get(courseId);
+    if (!list) {
+      list = [];
+      workspaceChats.set(courseId, list);
+    }
+    const concept = typeof args.concept === 'string' && args.concept.trim() ? args.concept.trim() : null;
+    let detail = args.chatId ? list.find((entry) => entry.chat.id === args.chatId) : undefined;
+    if (args.chatId && !detail) throw new Error('Chat not found.');
+    if (!detail) {
+      detail = {
+        chat: {
+          id: crypto.randomUUID(),
+          projectId: courseId,
+          title: concept || message.slice(0, 48),
+          concept,
+          createdAt: now,
+          updatedAt: now,
+          preview: '',
+          messageCount: 0,
+        },
+        messages: [],
+      };
+      list.unshift(detail);
+    }
+    const sources = previewWorkspaceSources(
+      courseId,
+      typeof args.fileId === 'string' ? args.fileId : undefined,
+    );
+    const course = courses.find((c) => c.id === courseId);
+    const topicLabel = concept || detail.chat.concept || course?.title || 'this topic';
+    const userMessage: CourseChatMessage = {
+      id: crypto.randomUUID(),
+      chatId: detail.chat.id,
+      role: 'user',
+      content: message,
+      sources: [],
+      createdAt: now,
+    };
+    const replyText =
+      `In this synthetic preview for **${topicLabel}**, break the problem into what is given, which relationship connects the quantities, and what units or assumptions apply.` +
+      (sources[0] ? ` Refer to your source excerpt from ${sources[0].title} for context.` : '') +
+      `\n\nConnect a tutor in Settings inside the Mac app for live responses.`;
+    const route = args.route as { requestId?: string } | undefined;
+    if (emit && route?.requestId) {
+      emit('course-chat-stream', {
+        requestId: route.requestId,
+        chatId: detail.chat.id,
+        delta: replyText,
+      });
+    }
+    const assistantMessage: CourseChatMessage = {
+      id: crypto.randomUUID(),
+      chatId: detail.chat.id,
+      role: 'assistant',
+      content: replyText,
+      sources,
+      createdAt: now + 1,
+    };
+    detail.messages.push(userMessage, assistantMessage);
+    detail.chat.updatedAt = now + 1;
+    detail.chat.preview = replyText.slice(0, 120);
+    detail.chat.messageCount = detail.messages.length;
+    recordWorkspaceActivity();
+    return copy<CourseChatTurn>({
+      chat: detail.chat,
+      userMessage,
+      assistantMessage,
+    });
+  }
+
+  if (command === 'course_quizzes') {
+    const summaries: CourseQuizSummary[] = (workspaceQuizzes.get(courseId) ?? [])
+      .map((quiz) => ({
+        id: quiz.id,
+        projectId: quiz.projectId,
+        chatId: quiz.chatId,
+        concept: quiz.concept,
+        title: quiz.title,
+        questionCount: quiz.questions.length,
+        correctCount: quiz.gradedAt
+          ? quiz.questions.filter((q) => q.verdict === 'correct').length
+          : null,
+        createdAt: quiz.createdAt,
+        gradedAt: quiz.gradedAt,
+      }))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return copy(summaries);
+  }
+
+  if (command === 'course_quiz_detail') {
+    const quiz = (workspaceQuizzes.get(courseId) ?? []).find((item) => item.id === args.quizId);
+    if (!quiz) throw new Error('Practice test not found.');
+    return copy(quiz);
+  }
+
+  if (command === 'course_quiz_save_draft') {
+    const quiz = (workspaceQuizzes.get(courseId) ?? []).find((item) => item.id === args.quizId);
+    if (!quiz || quiz.gradedAt) return;
+    const answers = Array.isArray(args.answers) ? (args.answers as QuizAnswerInput[]) : [];
+    const byId = new Map(answers.map((entry) => [entry.questionId, entry.answer]));
+    for (const q of quiz.questions) {
+      if (byId.has(q.id)) q.answer = String(byId.get(q.id) ?? '');
+    }
+    return;
+  }
+
+  if (command === 'course_quiz_hint') {
+    const quiz = (workspaceQuizzes.get(courseId) ?? []).find((item) => item.id === args.quizId);
+    if (!quiz) throw new Error('Practice test not found.');
+    const question = quiz.questions.find((q) => q.id === args.questionId);
+    if (!question) throw new Error('Question not found.');
+    question.usedHint = true;
+    if (!question.hint) {
+      question.hint =
+        'Start by stating the core principle in one sentence, then show how a change in one variable affects the outcome.';
+    }
+    return copy(quiz);
+  }
+
+  if (command === 'course_generate_quiz') {
+    let list = workspaceQuizzes.get(courseId);
+    if (!list) {
+      list = [];
+      workspaceQuizzes.set(courseId, list);
+    }
+    const course = courses.find((c) => c.id === courseId);
+    const concept = typeof args.concept === 'string' && args.concept.trim() ? args.concept.trim() : null;
+    const topicLabel = concept || course?.title || 'Core concepts';
+    const sources = previewWorkspaceSources(courseId);
+    const quiz: CourseQuizView = {
+      id: crypto.randomUUID(),
+      projectId: courseId,
+      chatId: typeof args.chatId === 'string' ? args.chatId : null,
+      concept,
+      title: `${topicLabel} practice test`,
+      createdAt: now,
+      gradedAt: null,
+      sources,
+      questions: [
+        {
+          id: crypto.randomUUID(),
+          prompt: `Explain the main idea behind **${topicLabel}** in your own words and note when it applies.`,
+          kind: 'short-answer',
+          hint: null,
+          answer: '',
+          usedHint: false,
+          verdict: null,
+          feedback: null,
+          solution: null,
+        },
+        {
+          id: crypto.randomUUID(),
+          prompt: `A 2 kg cart has a net force of 6 N acting on it. What is its acceleration in $\\text{m/s}^2$, and how would doubling the mass change it?`,
+          kind: 'calculation',
+          hint: null,
+          answer: '',
+          usedHint: false,
+          verdict: null,
+          feedback: null,
+          solution: null,
+        },
+        {
+          id: crypto.randomUUID(),
+          prompt: `Describe one common mistake students make with **${topicLabel}** and how to check for it.`,
+          kind: 'short-answer',
+          hint: null,
+          answer: '',
+          usedHint: false,
+          verdict: null,
+          feedback: null,
+          solution: null,
+        },
+      ],
+    };
+    list.unshift(quiz);
+    recordWorkspaceActivity();
+    return copy(quiz);
+  }
+
+  if (command === 'course_grade_quiz') {
+    const quiz = (workspaceQuizzes.get(courseId) ?? []).find((item) => item.id === args.quizId);
+    if (!quiz) throw new Error('Practice test not found.');
+    const answers = Array.isArray(args.answers) ? (args.answers as QuizAnswerInput[]) : [];
+    const byId = new Map(answers.map((entry) => [entry.questionId, String(entry.answer ?? '')]));
+    const solutions = [
+      'State the core principle clearly, name the conditions under which it holds, and connect each term to what happens physically or conceptually.',
+      'Using $a = F / m$, the acceleration is $6 / 2 = 3\\,\\text{m/s}^2$. Doubling the mass to $4\\,\\text{kg}$ halves the acceleration to $1.5\\,\\text{m/s}^2$.',
+      'A common mistake is confusing a single quantity with the net or combined effect, or forgetting units. Check whether the sign and magnitude make sense at extreme values.',
+    ];
+    quiz.questions.forEach((question, index) => {
+      const text = (byId.get(question.id) ?? question.answer).trim();
+      question.answer = byId.get(question.id) ?? question.answer;
+      question.solution = solutions[index] ?? solutions[0];
+      if (!text) {
+        question.verdict = 'incorrect';
+        question.feedback =
+          'No answer was written. Read the worked answer and try summarizing the key step in your own words.';
+      } else if (text.length < 18) {
+        question.verdict = 'partial';
+        question.feedback =
+          'Good start. In the Mac app your tutor grades full reasoning — try adding a brief explanation of why this holds.';
+      } else {
+        question.verdict = 'correct';
+        question.feedback = 'Clear, well-structured response in this synthetic preview.';
+      }
+    });
+    quiz.gradedAt = now;
+    recordWorkspaceActivity();
+    return copy(quiz);
+  }
+
+  throw new Error(`Unknown preview workspace command: ${command}`);
 }

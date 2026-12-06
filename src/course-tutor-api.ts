@@ -37,6 +37,7 @@ function call<T>(
     question?: string;
     fileId?: string;
     page?: number;
+    examPractice?: boolean;
   },
 ) {
   const { providerId, modelId, requestId, allowRemote, approvedBaseUrl, ...args } = input;
@@ -57,6 +58,7 @@ export const courseTutor = {
       input: { fileId, page, selection, question, previous },
     }),
   followup: (input: SessionRequest & { question: string }) => call<TutorFollowup>('course_followup', input),
-  review: (input: SessionRequest) => call<LessonView>('course_new_review', input),
+  review: (input: SessionRequest & { examPractice?: boolean }) =>
+    call<LessonView>('course_new_review', input),
   cancel: (requestId: string) => backend.invoke<void>('course_cancel_tutor', { requestId }),
 };

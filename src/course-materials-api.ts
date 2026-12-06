@@ -5,11 +5,11 @@ import type { StudySource } from './study-types';
 export const materialRoles = {
   syllabus: 'Syllabus',
   slides: 'Lecture slides',
-  notes: 'Notes',
-  reading: 'Reading',
-  practice: 'Practice set',
-  answer_key: 'Answer key',
-  disputed: 'Disputed source',
+  notes: 'Class notes',
+  reading: 'Textbook or reading',
+  practice: 'Practice problems',
+  answer_key: 'Answer key (hidden from tutor)',
+  disputed: 'Skip for tutor',
 } as const;
 export type MaterialRole = keyof typeof materialRoles;
 export interface CourseMaterial {

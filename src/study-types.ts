@@ -1,3 +1,5 @@
+import { formatLectureTime, timeLocator } from './course-lecture-api';
+
 export interface StudySource {
   kind: 'wiki' | 'file';
   id: string;
@@ -46,6 +48,8 @@ export function describeLocation(source: StudySource): string {
   if (page) return 'Page ' + page[1];
   const lines = /^lines:(\d+)-(\d+)$/.exec(source.locator);
   if (lines) return lines[1] === lines[2] ? 'Line ' + lines[1] : 'Lines ' + lines[1] + '–' + lines[2];
+  const time = timeLocator(source.locator);
+  if (time) return formatLectureTime(time.startMs);
   return source.locator;
 }
 
@@ -59,3 +63,4 @@ export function scheduleLabel(due: number): string {
 export type AnnotationRegion = { kind:'article' } | {kind:'page';page:number} | {kind:'lines';first:number;last:number};
 export interface NoteMark { noteId:string;label:string;locator:string;quote:string }
 export interface NoteMarks { items:NoteMark[];next:number|null }
+

@@ -2,10 +2,14 @@ import { backend } from './backend';
 import type { StudySource } from './study-types';
 
 export type LessonStage = 'diagnostic' | 'teach' | 'practice' | 'transfer' | 'complete' | 'review';
-export type LessonAction = 'answer' | 'hint' | 'reveal' | 'continue' | 'review' | 'revise';
+export type LessonAction =
+  'consult' | 'answer' | 'hint' | 'example' | 'reveal' | 'continue' | 'skip' | 'review' | 'revise';
 export type LessonVerdict = 'correct' | 'partial' | 'incorrect' | 'uncertain';
 
 export interface LessonView {
+  label?: string;
+  exampleHelp?: string | null;
+  examPractice?: boolean;
   sourceScope?: { fileId: string; page?: number | null };
   followups: Array<{ question: string; text: string; sources: StudySource[] }>;
   id: string;
@@ -32,6 +36,9 @@ export interface LessonView {
 export interface CourseProgress {
   concepts: Array<{
     name: string;
+    label?: string;
+    demonstrated?: boolean;
+    mastered?: boolean;
     state: 'upcoming' | 'learning' | 'demonstrated' | 'retained' | 'review-due';
     dueAt: number | null;
     attempts: number;
