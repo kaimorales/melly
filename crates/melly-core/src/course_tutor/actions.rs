@@ -128,7 +128,7 @@ impl Engine {
         if let Some(existing) = existing {
             return Ok(existing);
         }
-        let (metadata, refs, concept) = op.with_store(|s| {
+        let (metadata, refs, concept, display_label, skill) = op.with_store(|s| {
             let metadata = s.course(course)?;
             if let Some(selection) = &scope {
                 let refs =
@@ -136,7 +136,8 @@ impl Engine {
                 let mut title = concept.to_owned();
                 for n in 2..=1002 {
                     if s.course_existing_lesson(course, &title)?.is_none() {
-                        return Ok((metadata, refs, title));
+                        let display_label = crate::course_plan::historical_label(&title);
+                        return Ok((metadata, refs, title, display_label, None));
                     }
                     let suffix = format!(" ({n})");
                     title = format!(
@@ -147,29 +148,38 @@ impl Engine {
                 }
                 bail!("Choose another title for this lesson.");
             }
-            let outline = s.course_outline(course)?;
-            let selected = outline
+            let plan = s.course_study_plan(course)?;
+            let selected = plan
+                .nodes
                 .iter()
-                .find(|i| i.name.eq_ignore_ascii_case(concept));
-            let refs = if let Some(id) = selected.and_then(|i| i.source_id.as_deref()) {
-                let cited = s.course_reference(course, id)?;
-                let file = cited
-                    .reading
-                    .as_ref()
-                    .context("Missing document location")?
-                    .id
-                    .clone();
-                let mut refs = s.course_file_references(course, &file, None, concept)?;
-                refs.retain(|r| r.id != cited.id);
-                refs.insert(0, cited);
+                .find(|n| n.concept.eq_ignore_ascii_case(concept));
+            let display_label = selected.map_or_else(
+                || crate::course_plan::historical_label(concept),
+                |node| node.label.clone(),
+            );
+            let mut refs = selected
+                .map(|node| s.course_plan_references(course, node))
+                .transpose()?
+                .unwrap_or_default();
+            if let Some(file) = refs
+                .first()
+                .and_then(|source| source.reading.as_ref())
+                .map(|r| r.id.clone())
+            {
+                let query = format!("{display_label} {concept}");
+                for extra in s.course_file_references(course, &file, None, &query)? {
+                    if !refs.iter().any(|source| source.id == extra.id) {
+                        refs.push(extra);
+                    }
+                }
                 refs.truncate(3);
-                refs
             } else {
-                course_sources(s, course, concept)?
-            };
-            Ok((metadata, refs, concept.to_owned()))
+                refs = course_sources(s, course, &display_label)?;
+            }
+            let skill = super::plan::skill_context(s, course, concept)?;
+            Ok((metadata, refs, concept.to_owned(), display_label, skill))
         })?;
-        let input = json!({"task":"lesson","course":course_context(&metadata),"concept":concept,"sourceStudy":scope.is_some(),"excerpts":excerpt_data(&refs)});
+        let input = json!({"task":"lesson","course":course_context(&metadata),"concept":display_label,"skill":skill,"sourceStudy":scope.is_some(),"excerpts":excerpt_data(&refs)});
         let proposal: PlanProposal = op.propose(LESSON, input).await?;
         proposal.validate()?;
         op.with_store(|s| {
@@ -178,7 +188,7 @@ impl Engine {
             s.course_install_plan_for(
                 course,
                 &concept,
-                &proposal.plan,
+                (&proposal.plan, proposal.example_help),
                 &sources,
                 (&op.connection.provider_id, &op.connection.model_id),
                 scope,
@@ -241,28 +251,29 @@ impl Engine {
             "Write a follow-up of up to 1,500 bytes"
         );
         let op = self.course_operation(course, route)?;
-        let (lesson, refs) = op.with_store(|s| {
+        let (lesson, refs, skill) = op.with_store(|s| {
             let lesson = s.course_lesson_by_id(course, session)?;
             ensure!(
-                !lesson.needs_grade
-                    && (matches!(lesson.stage, Stage::Teach | Stage::Complete)
-                        || lesson.assisted
-                        || lesson.verdict.is_some()),
-                "Answer independently or ask for a hint before discussing this exercise"
+                matches!(lesson.stage, Stage::Teach | Stage::Complete)
+                    || lesson.first_answer.is_some() || lesson.solution.is_some(),
+                "Save your first response before discussing this question. You can ask for a hint or a different worked example first."
             );
-            let query = format!("{} {}", lesson.concept, question);
+            let skill = super::plan::skill_context(s, course, &lesson.concept)?;
+            let label = skill.as_ref().and_then(|value| value["title"].as_str()).unwrap_or(&lesson.concept);
+            let query = format!("{label} {question}");
             let refs = if let Some(scope) = s.course_lesson_scope(course, session)? {
                 s.course_file_references(course, &scope.file_id, scope.page, &query)?
             } else {
                 course_sources(s, course, &query)?
             };
-            Ok((lesson, refs))
+            Ok((lesson, refs, skill))
         })?;
         let previous = lesson.followups.iter().rev().find(|turn| turn.sources.iter().all(|saved| refs.iter().any(|r| matches_snapshot(r, saved)))).map(|last|
             json!({"question":clipped(&last.question,220),"text":clipped(&last.text,350)}));
-        let input = json!({"task":"followup","concept":lesson.concept,"stage":lesson.stage,
+        let input = json!({"task":"followup","concept":lesson.concept,"skill":skill,"stage":lesson.stage,
             "lesson":lesson.explanation.as_deref().map(|v|clipped(v,450)), "example":lesson.worked_example.as_deref().map(|v|clipped(v,450)),
             "exercise":lesson.question.as_deref().map(|v|clipped(v,300)), "feedback":lesson.feedback.as_deref().map(|v|clipped(v,250)),
+            "firstAnswer":lesson.first_answer.as_deref().map(|v|clipped(v,520)),
             "previous":previous,"question":question,"excerpts":excerpt_data(&refs)});
         let reply: ExplanationProposal = op.propose(FOLLOWUP, input).await?;
         ensure!(
@@ -292,33 +303,37 @@ impl Engine {
         session: &str,
         route: &TutorRoute,
     ) -> Result<LessonView> {
+        self.tutor_review_session(course, session, false, route)
+            .await
+    }
+
+    pub async fn tutor_review_session(
+        &self,
+        course: &str,
+        session: &str,
+        exam_practice: bool,
+        route: &TutorRoute,
+    ) -> Result<LessonView> {
         let op = self.course_operation(course, route)?;
-        let (lesson, refs, previous) = op.with_store(|s| {
+        let (lesson, refs, previous, skill) = op.with_store(|s| {
+            s.course_check_new_review(course, session, exam_practice)?;
             let lesson = s.course_lesson_by_id(course, session)?;
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)?
-                .as_millis() as i64;
-            ensure!(
-                lesson.stage == Stage::Complete
-                    && lesson.needs_fresh_review
-                    && lesson.due_at.is_some_and(|at| at <= now),
-                "A new review is not due"
-            );
             let refs = saved_sources(s, course, &lesson.sources)?;
             ensure!(
                 lesson.sources.is_empty() || !refs.is_empty(),
                 "The review source has changed. Check the course materials."
             );
             let previous = s.course_previous_questions(course, session)?;
-            Ok((lesson, refs, previous))
+            let skill = super::plan::skill_context(s, course, &lesson.concept)?;
+            Ok((lesson, refs, previous, skill))
         })?;
         let avoid: Vec<_> = previous.iter().map(|s| clipped(s, 170)).collect();
-        let input = json!({"task":"review","concept":lesson.concept,"previousQuestions":avoid,"excerpts":excerpt_data(&refs)});
+        let input = json!({"task":"review","concept":lesson.concept,"skill":skill,"examPractice":exam_practice,"previousQuestions":avoid,"excerpts":excerpt_data(&refs)});
         let proposal: ReviewProposal = op.propose(REVIEW, input).await?;
         validate_exercise(&proposal.exercise)?;
         op.with_store(|s| {
             checked_sources(s, course, &refs, &proposal.source_ids)?;
-            s.course_refresh_review(course, session, &proposal.exercise)
+            s.course_refresh_or_rehearse(course, session, &proposal.exercise, exam_practice)
         })
     }
 }

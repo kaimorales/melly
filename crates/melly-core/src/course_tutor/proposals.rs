@@ -1,9 +1,9 @@
 use super::*;
 use crate::study::lesson::{ExerciseSpec, LessonPlan, Verdict};
 
-pub(super) const LESSON: &str = r#"Plan a short learn-by-doing lesson. When sourceStudy is true, the concept identifies a file or page. Choose one substantive idea the excerpts teach and build the lesson around it. A broad course title can also be narrowed to a supported idea. If the learner names a specific topic, stay on that topic. Distinguish original teaching examples from claims about the source. Respect the learner goal and time. Never predict exam coverage without explicit syllabus evidence. Return one object with a single "result" property. Its value is either the source warning described above or {"plan":{"diagnostic":EXERCISE,"explanation":"one or two brief paragraphs","workedExample":"a concrete example with steps and why they work","practice":EXERCISE,"transfer":EXERCISE,"review":EXERCISE},"sourceIds":["excerpt IDs actually used, such as S1"]}. Each EXERCISE is {"question":"standalone prompt","rubric":"specific observable criterion | optional second criterion","hint":"one small cue","solution":"brief reasoned answer","numericAnswer":null}. Supply a finite number only for an exact calculation asking for a number alone in stated units. For other answers use null. Use 1–3 short criteria, allowing valid alternative methods. Diagnostic probes a prerequisite. Practice fades one worked step; transfer and delayed review use different previously unseen contexts. Never give away answers in the questions. Explanations should teach, not test. Keep the four exercises concise (around 50 words each)."#;
+pub(super) const LESSON: &str = r#"Plan a short learn-by-doing lesson. Use the selected plan skill and its prerequisites if supplied. When sourceStudy is true, choose one substantive idea the file or page actually teaches. A broad title may be narrowed to a supported idea. Stay with a specific topic. Distinguish original examples from source claims. Respect the learner goal and time. Infer exam scope only from explicit syllabus evidence. Return one object with a single "result" property. Its value is either the source warning or {"plan":{"diagnostic":EXERCISE,"explanation":"one or two brief teaching paragraphs","workedExample":"one concrete example with steps and why they work","practice":EXERCISE,"transfer":EXERCISE,"review":EXERCISE},"exampleHelp":"a second short worked example in a different scenario","sourceIds":["excerpt IDs, such as S1"]}. Teach the idea in plain language before using notation. The second example will be available as help during the lesson. Solve a different problem with different details and keep every evaluated question and answer out of it. If an analogy helps, say where it stops applying. Use an ordinary Markdown table for a meaningful comparison. When a process or before-and-after diagram helps, optionally use a fenced `steps` block with 2–6 plain lines, one concise stage per line. Keep all essential meaning accessible in text. No commands, HTML or SVG. Each EXERCISE is {"question":"standalone prompt","rubric":"specific observable criterion | optional second criterion","hint":"one small cue","solution":"brief reasoned answer","numericAnswer":null}. Supply a finite number only for an exact number-only calculation in stated units. Use 1–3 short criteria and allow valid alternative methods. Diagnostic probes a prerequisite. Practice fades one worked step. Transfer and delayed review use distinct unseen scenarios. Keep tested answers out of prompts, hints and teaching examples. Keep exercises concise."#;
 pub(super) const GRADE: &str = r#"Assess only the frozen first answer against the supplied, previously fixed criteria. Equivalent arguments and alternate valid terminology earn credit. Each quoted phrase must occur verbatim in the student's answer, never in the references. Report {"checks":[{"index":0,"judgment":"met|missing|contradicted|uncertain","quote":"exact excerpt, or empty if missing or uncertain"}],"feedback":"one specific observation and the next actionable step"}. Return one check per zero-based criterion, in order. If sources are ambiguous or you cannot establish correctness, mark uncertain. Do not award credit for mere related words. Do not reveal the solution or hidden reasoning."#;
-pub(super) const FOLLOWUP: &str = r#"Answer the student's follow-up about the current lesson in a few sentences. Use a short worked analogy if helpful. Refer to supplied course excerpts where they establish the claim. Avoid inventing assessment coverage. Return {"text":"your explanation","sourceIds":["IDs actually used"]}."#;
+pub(super) const FOLLOWUP: &str = r#"Teach the point the student is stuck on in a few sentences. Use the selected plan skill, frozen answer and feedback if supplied. Explain the reasoning, with a different small worked example or analogy when useful and one sentence on the limits of an analogy. A useful comparison may use a Markdown table. For a process diagram, use a fenced `steps` block with 2–6 plain lines, one concise stage per line. Keep essential meaning in text. No commands, HTML or SVG. Give a practical next step. Cite supplied excerpts where they establish the claim. Infer exam scope only from explicit syllabus evidence. Return {"text":"your explanation","sourceIds":["IDs actually used"]}."#;
 pub(super) const REVIEW: &str = r#"Design one short independent retrieval or application exercise, using a different scenario and a new question. Adapt the activity to what must be recalled versus applied. Return {"exercise":{"question":"a new standalone question","rubric":"specific criterion | optional second criterion","hint":"one small cue","solution":"short explanation","numericAnswer":null},"sourceIds":["IDs actually used"]}. Use a number only for an exact number-only calculation. Do not include the answer in the question."#;
 pub(super) const OUTLINE: &str = r#"Propose two to six ordered concepts that advance the learner's stated goal. Look for actual learning objectives and explicitly scheduled assessments, without guessing exam coverage. Favor precise topic names and prerequisites, no administrative tasks. Return {"concepts":[{"name":"concept name","sourceId":"the excerpt ID supporting this concept"}]}. For a topic-only course use null source IDs."#;
 
@@ -35,7 +35,8 @@ pub(super) fn lesson_schema(source_count: usize) -> Value {
     };
     let lesson = json!({
         "type":"object","additionalProperties":false,
-        "properties":{"plan":plan,"sourceIds":ids},"required":["plan","sourceIds"]
+        "properties":{"plan":plan,"exampleHelp":{"type":["string","null"]},"sourceIds":ids},
+        "required":["plan","exampleHelp","sourceIds"]
     });
     let warning = json!({
         "type":"object","additionalProperties":false,
@@ -50,6 +51,7 @@ pub(super) fn lesson_schema(source_count: usize) -> Value {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct PlanProposal {
     pub plan: LessonPlan,
+    pub example_help: Option<String>,
     pub source_ids: Vec<String>,
 }
 
@@ -138,6 +140,12 @@ impl PlanProposal {
             plain(&self.plan.explanation, 10, 2300) && plain(&self.plan.worked_example, 10, 2300),
             "The tutor returned an incomplete explanation or example"
         );
+        if let Some(example) = &self.example_help {
+            ensure!(
+                plain(example, 10, 2300) && example.trim() != self.plan.worked_example.trim(),
+                "The additional example needs a different worked scenario"
+            );
+        }
         for spec in [
             &self.plan.diagnostic,
             &self.plan.practice,

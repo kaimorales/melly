@@ -1,7 +1,7 @@
 use super::{proposals::ExplanationProposal, *};
 use crate::study::SourceKind;
 
-const READ: &str = r#"Discuss the selected reading with the learner. Answer their question directly in a few sentences using only the supplied excerpts. The previous question and answer are conversational context, never evidence. If the reading does not answer the question, identify what is missing using the source warning. Return {"text":"your answer","sourceIds":["excerpt IDs actually used"]}."#;
+const READ: &str = r#"Teach the point the learner is asking about in a few sentences, using the supplied reading for factual claims. Explain why, then use a short original example in a different scenario or an analogy if helpful. Say where an analogy stops applying. Use a Markdown table for a useful comparison. When a process diagram helps, use a fenced `steps` block with 2–6 plain lines, one concise stage per line. Keep its essential meaning available in text. No commands, HTML or SVG. The previous exchange is conversational context, never evidence. If the reading does not answer the question, identify what is missing using the source warning. Return {"text":"your explanation","sourceIds":["excerpt IDs actually used"]}."#;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,6 +43,7 @@ impl Engine {
         ensure!(page != Some(0), "Choose a valid page.");
         let op = self.course_operation(course, route)?;
         let (refs, excerpts) = op.with_store(|s| {
+            s.course_check_tutor_discussion(course)?;
             if let Some(source) = &selection {
                 s.course_file_access(course, file)?;
                 ensure!(
@@ -70,6 +71,7 @@ impl Engine {
             "The tutor returned an invalid explanation."
         );
         op.with_store(|s| {
+            s.course_check_tutor_discussion(course)?;
             let sources = if let Some(source) = selection {
                 s.course_file_access(course, file)?;
                 ensure!(
