@@ -1,6 +1,8 @@
 use crate::{AppState, Reply, error};
 use melly_core::{
-    engine::course_tutor::{Followup, OutlineCandidate, SourceQuestion, TutorRoute},
+    engine::course_tutor::{
+        Followup, OutlineCandidate, PlanSuggestion, SourceQuestion, TutorRoute,
+    },
     study::{SourceKind, StudySource, lesson::LessonView},
 };
 use tauri::State;
@@ -138,11 +140,31 @@ pub async fn course_new_review(
     s: State<'_, AppState>,
     course_id: String,
     session_id: String,
+    exam_practice: Option<bool>,
     route: TutorRoute,
 ) -> Reply<LessonView> {
     native_route(&route)?;
     s.engine
-        .tutor_new_review(&course_id, &session_id, &route)
+        .tutor_review_session(
+            &course_id,
+            &session_id,
+            exam_practice.unwrap_or(false),
+            &route,
+        )
+        .await
+        .map_err(error)
+}
+
+#[tauri::command]
+pub async fn course_plan_tutor(
+    s: State<'_, AppState>,
+    course_id: String,
+    question: String,
+    route: TutorRoute,
+) -> Reply<PlanSuggestion> {
+    native_route(&route)?;
+    s.engine
+        .tutor_study_plan(&course_id, &question, &route)
         .await
         .map_err(error)
 }

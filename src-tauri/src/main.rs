@@ -5,10 +5,13 @@ mod cli;
 mod coding_tests;
 mod coding_tools;
 mod compaction;
+mod course_lectures;
 mod course_lesson;
 mod course_materials;
 mod course_notes;
+mod course_plan;
 mod course_tutor;
+mod course_workspace;
 mod courses;
 mod drafts;
 mod file_edits;
@@ -622,6 +625,10 @@ fn main() {
     }
     let started = std::time::Instant::now();
     let builder = tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol(
+            course_lectures::SCHEME,
+            course_lectures::serve_media,
+        )
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
@@ -786,12 +793,24 @@ fn main() {
                 project_files::show_project_directory,
                 project_files::open_project_file,
                 course_lesson::course_progress,
+                course_lesson::course_exam_agenda,
+                course_plan::course_study_plan,
+                course_plan::course_apply_plan,
+                course_plan::course_undo_plan,
                 course_lesson::course_lesson,
                 course_lesson::course_lesson_action,
                 course_notes::course_reader_notes,
                 course_notes::course_reader_note,
                 course_notes::course_save_reader_note,
                 course_materials::course_materials,
+                course_lectures::course_lecture,
+                course_lectures::course_save_lecture_position,
+                course_lectures::course_add_lecture_note,
+                course_lectures::course_remove_lecture_note,
+                course_lectures::course_attach_lecture_transcript,
+                course_lectures::course_lecture_transcript,
+                course_lectures::course_lecture_recall_sources,
+                course_lectures::course_tutor_lecture_recall,
                 course_materials::course_import_materials,
                 course_materials::course_import_pending,
                 course_materials::course_choose_materials,
@@ -810,6 +829,19 @@ fn main() {
                 course_tutor::course_cancel_tutor,
                 course_tutor::course_new_review,
                 course_tutor::course_suggest_outline,
+                course_tutor::course_plan_tutor,
+                course_workspace::course_overview,
+                course_workspace::course_chats,
+                course_workspace::course_chat_detail,
+                course_workspace::course_rename_chat,
+                course_workspace::course_delete_chat,
+                course_workspace::course_send_chat,
+                course_workspace::course_quizzes,
+                course_workspace::course_quiz_detail,
+                course_workspace::course_quiz_save_draft,
+                course_workspace::course_quiz_hint,
+                course_workspace::course_generate_quiz,
+                course_workspace::course_grade_quiz,
                 courses::courses,
                 courses::save_course,
                 courses::open_course,

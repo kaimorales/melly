@@ -1,6 +1,7 @@
 //! The OS picker and a single-use native drop ticket are the only file import authorities.
 use crate::{AppState, Reply, error, project_files};
 use melly_core::{
+    course_lectures::{has_timestamps, index_transcript, media_type},
     course_materials::{Material, MaterialDetails, MaterialRole, OutlineItem, default_warning},
     projects::FilePassage,
     study::{SourceKind, StudySource},
@@ -35,7 +36,7 @@ pub async fn course_choose_materials(
         return Err("Choose between 1 and 32 course files.".into());
     }
     if !names.iter().any(|name| supported(name)) {
-        return Err("Choose a PDF, PowerPoint, text, Markdown or image file.".into());
+        return Err("Choose a document, caption file, image or lecture recording.".into());
     }
     Ok(Some(MaterialSelection { ticket, names }))
 }
@@ -138,6 +139,8 @@ fn supported(name: &str) -> bool {
         extension.as_str(),
         "pdf" | "pptx" | "md" | "markdown" | "txt" | "text" | "tex" | "rst" | "csv"
     ) || crate::ocr::is_image(name)
+        || has_timestamps(name)
+        || media_type(name).is_some()
 }
 
 #[tauri::command]
@@ -163,7 +166,7 @@ pub async fn course_open_original(
             )
         };
         anyhow::ensure!(
-            supported(&file.name),
+            supported(&file.name) && media_type(&file.name).is_none(),
             "This original type cannot be opened from a lesson"
         );
         read.read()?;
@@ -180,6 +183,9 @@ fn extract(
     bytes: &[u8],
     progress: &mut dyn FnMut(usize, usize),
 ) -> Reply<(Vec<FilePassage>, MaterialDetails)> {
+    if has_timestamps(name) {
+        return index_transcript(name, bytes).map_err(error);
+    }
     if !supported(name) {
         return Err(
             "Choose a PDF, PowerPoint (.pptx), text, Markdown or supported image file.".into(),
@@ -248,6 +254,9 @@ fn import_one(
     name: &str,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Reply<(String, bool)> {
+    if media_type(name).is_some() {
+        return crate::course_lectures::import_media(engine, project, path, name).map_err(error);
+    }
     let bytes = project_files::read_course_file(path).map_err(error)?;
     let revision = melly_core::linked::revision(&bytes);
     let existing = {
@@ -258,6 +267,8 @@ fn import_one(
             .into_iter()
             .find(|f| {
                 f.linked_path.is_none()
+                    && has_timestamps(name) == has_timestamps(&f.name)
+                    && media_type(&f.name).is_none()
                     && f.revision == revision
                     && store.verify_project_file(f).is_ok()
             })
@@ -349,6 +360,43 @@ fn import_batch(
         };
         result.push(item);
     }
+    // A same-name sidecar in the course belongs to an unambiguous recording.
+    // Attaching through the player also supports different names and plain text.
+    {
+        let store = engine.store.lock().unwrap();
+        let files = store.project_files(project).map_err(error)?;
+        let stem_matches = |a: &str, b: &str| {
+            let stem = |name: &str| {
+                std::path::Path::new(name)
+                    .file_stem()
+                    .and_then(|v| v.to_str())
+                    .map(str::to_lowercase)
+            };
+            stem(a) == stem(b)
+        };
+        for file in files
+            .iter()
+            .filter(|f| f.linked_path.is_none() && has_timestamps(&f.name))
+        {
+            if store
+                .lecture_for_transcript(project, &file.id)
+                .map_err(error)?
+                .is_some()
+            {
+                continue;
+            }
+            let mut lecture = files.iter().filter(|media| {
+                media.linked_path.is_none()
+                    && media_type(&media.name).is_some()
+                    && stem_matches(&media.name, &file.name)
+            });
+            if let (Some(media), None) = (lecture.next(), lecture.next()) {
+                store
+                    .attach_lecture_transcript(project, &media.id, &file.id)
+                    .map_err(error)?;
+            }
+        }
+    }
     let failed = result.iter().filter(|item| item.status == "failed").count() as i32;
     engine
         .store
@@ -419,6 +467,16 @@ pub async fn course_open_source(
             (None, Some(s)) if s.kind == SourceKind::File => s,
             _ => anyhow::bail!("Choose a course document reference"),
         };
+        if snippet.locator.starts_with("time:") {
+            let db = store.lock().unwrap();
+            let reference = db
+                .course_snapshot_reference(&project_id, &snippet)?
+                .ok_or_else(|| anyhow::anyhow!("The cited transcript excerpt is unavailable"))?;
+            return Ok(StudySource {
+                title: reference.title,
+                ..snippet
+            });
+        }
         let (title, quote) = crate::reader::resolve_passage(
             &store,
             &project_id,

@@ -149,6 +149,18 @@ pub(crate) fn read_course_file(path: &Path) -> anyhow::Result<Vec<u8>> {
 }
 
 fn read_file_with_limit(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
+    let file = open_selected_file(path, limit)?;
+    let mut bytes = Vec::with_capacity(file.metadata()?.len() as usize + 1);
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    anyhow::ensure!(
+        bytes.len() as u64 <= limit,
+        "File exceeds {} MiB",
+        limit / (1024 * 1024)
+    );
+    Ok(bytes)
+}
+
+pub(crate) fn open_selected_file(path: &Path, limit: u64) -> anyhow::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(target_os = "macos")]
@@ -165,14 +177,7 @@ fn read_file_with_limit(path: &Path, limit: u64) -> anyhow::Result<Vec<u8>> {
         "Choose a regular file up to {} MiB",
         limit / (1024 * 1024)
     );
-    let mut bytes = Vec::with_capacity(meta.len() as usize + 1);
-    file.take(limit + 1).read_to_end(&mut bytes)?;
-    anyhow::ensure!(
-        bytes.len() as u64 <= limit,
-        "File exceeds {} MiB",
-        limit / (1024 * 1024)
-    );
-    Ok(bytes)
+    Ok(file)
 }
 
 #[tauri::command]

@@ -1,10 +1,24 @@
 use crate::{AppState, Reply, study::query};
-use melly_core::study::lesson::{CourseProgress, LessonAction, LessonView, SourceScope};
+use melly_core::study::lesson::{
+    CourseProgress, ExamAgenda, LessonAction, LessonView, SourceScope,
+};
 use tauri::State;
 
 #[tauri::command]
 pub async fn course_progress(s: State<'_, AppState>, project_id: String) -> Reply<CourseProgress> {
     query(s, move |db| db.course_progress(&project_id)).await
+}
+#[tauri::command]
+pub async fn course_exam_agenda(
+    s: State<'_, AppState>,
+    course_id: String,
+    today: Option<String>,
+    time_zone_offset: Option<i16>,
+) -> Reply<ExamAgenda> {
+    query(s, move |db| {
+        db.course_exam_agenda(&course_id, today.as_deref(), time_zone_offset)
+    })
+    .await
 }
 #[tauri::command]
 pub async fn course_lesson(
