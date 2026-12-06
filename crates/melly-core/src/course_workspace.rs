@@ -138,6 +138,10 @@ pub struct QuizQuestionData {
     pub hint: String,
     pub solution: String,
     #[serde(default)]
+    pub choices: Vec<String>,
+    #[serde(default)]
+    pub correct_choice: Option<usize>,
+    #[serde(default)]
     pub answer: String,
     #[serde(default)]
     pub used_hint: bool,
@@ -161,6 +165,10 @@ pub struct QuizQuestionView {
     pub id: String,
     pub prompt: String,
     pub kind: String,
+    #[serde(default)]
+    pub choices: Vec<String>,
+    #[serde(default)]
+    pub correct_choice: Option<usize>,
     pub hint: Option<String>,
     pub answer: String,
     pub used_hint: bool,
@@ -344,6 +352,8 @@ fn quiz_view(row: QuizRow) -> CourseQuizView {
             id: q.id,
             prompt: q.prompt,
             kind: q.kind,
+            choices: q.choices,
+            correct_choice: if graded { q.correct_choice } else { None },
             hint: q.used_hint.then_some(q.hint),
             answer: q.answer,
             used_hint: q.used_hint,
@@ -990,13 +1000,29 @@ impl Store {
                     Some("incorrect") => knowledge::Outcome::Incorrect,
                     _ => knowledge::Outcome::Ungraded,
                 };
+                let first_answer = if question.kind == "mc" {
+                    question
+                        .answer
+                        .trim()
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|idx| {
+                            let letter =
+                                char::from(b'A' + u8::try_from(idx).ok().filter(|&i| i < 26)?);
+                            let choice = question.choices.get(idx)?;
+                            Some(format!("{letter}. {choice}"))
+                        })
+                        .unwrap_or_else(|| question.answer.clone())
+                } else {
+                    question.answer.clone()
+                };
                 let assessment = knowledge::Assessment {
                     id: Uuid::new_v4().to_string(),
                     concept: concept.into(),
                     source: None,
                     question: clip_assessment_field(&question.prompt, 2000),
                     criterion: clip_assessment_field(&question.rubric, 4000),
-                    first_answer: clip_assessment_field(&question.answer, 16000),
+                    first_answer: clip_assessment_field(&first_answer, 16000),
                     used_hint: question.used_hint,
                     variant: clip_assessment_field(&format!("quiz:{quiz_id}:{}", question.id), 512),
                     outcome,
