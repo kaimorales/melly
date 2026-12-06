@@ -22,6 +22,8 @@ interface Props {
   onBack: () => void;
   onAskQuestion: (index: number, prompt: string, answer: string, feedback: string | null) => void;
   onNewTest: () => void;
+  onRetestMissed?: () => void;
+  onNewExam?: (count: number) => void;
   settings: () => void;
 }
 
@@ -50,6 +52,18 @@ function toAnswerMap(questions: QuizQuestionView[]): Record<string, string> {
   return map;
 }
 
+function isMultipleChoice(question: QuizQuestionView): boolean {
+  return question.kind === 'mc' && Array.isArray(question.choices) && question.choices.length > 0;
+}
+
+function formatQuestionAnswer(question: QuizQuestionView): string {
+  if (!isMultipleChoice(question)) return question.answer;
+  const idx = /^[0-3]$/.test(question.answer.trim()) ? Number(question.answer.trim()) : NaN;
+  const choice = !Number.isNaN(idx) ? question.choices?.[idx] : undefined;
+  if (choice === undefined) return question.answer;
+  return `${String.fromCharCode(65 + idx)}. ${choice}`;
+}
+
 export function CoursePracticeTest({
   course,
   quiz,
@@ -60,6 +74,8 @@ export function CoursePracticeTest({
   onBack,
   onAskQuestion,
   onNewTest,
+  onRetestMissed,
+  onNewExam,
   settings,
 }: Props) {
   const [answers, setAnswers] = useState<Record<string, string>>(() => toAnswerMap(quiz.questions));
@@ -68,6 +84,7 @@ export function CoursePracticeTest({
   const answersRef = useRef(answers);
   answersRef.current = answers;
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const printCleanupRef = useRef<(() => void) | null>(null);
   const lastSavedJson = useRef('');
   const alive = useRef(true);
 
@@ -79,6 +96,8 @@ export function CoursePracticeTest({
         clearTimeout(draftTimer.current);
         draftTimer.current = null;
       }
+      printCleanupRef.current?.();
+      printCleanupRef.current = null;
     };
   }, []);
 
@@ -175,8 +194,30 @@ export function CoursePracticeTest({
     }
   };
 
+  const printSheet = (mode: 'blank' | 'graded') => {
+    printCleanupRef.current?.();
+    const root = document.documentElement;
+    root.dataset.printMode = mode;
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      delete root.dataset.printMode;
+      window.removeEventListener('afterprint', cleanup);
+      window.clearTimeout(fallbackTimer);
+      if (printCleanupRef.current === cleanup) printCleanupRef.current = null;
+    };
+    const fallbackTimer = window.setTimeout(cleanup, 3000);
+    printCleanupRef.current = cleanup;
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.print();
+  };
+
   const graded = quiz.gradedAt != null;
   const correctCount = quiz.questions.filter((question) => question.verdict === 'correct').length;
+  const missedCount = quiz.gradedAt
+    ? quiz.questions.filter((question) => question.verdict !== 'correct').length
+    : 0;
   const countdown = examCountdown(course.examDate);
   const createdLabel = new Date(quiz.createdAt).toLocaleDateString(undefined, {
     month: 'short',
@@ -192,12 +233,22 @@ export function CoursePracticeTest({
           Back
         </button>
         <div className="practice-toolbar-actions">
-          <button type="button" className="button" onClick={() => window.print()}>
-            <Icon name="printer" /> Save as PDF
+          <button type="button" className="button" onClick={() => printSheet('blank')}>
+            <Icon name="printer" /> Blank PDF
           </button>
+          {graded && (
+            <button type="button" className="button" onClick={() => printSheet('graded')}>
+              <Icon name="printer" /> Answer key PDF
+            </button>
+          )}
           <button type="button" className="button" disabled={locked} onClick={onNewTest}>
-            New test
+            5-question quiz
           </button>
+          {onNewExam && (
+            <button type="button" className="button" disabled={locked} onClick={() => onNewExam(10)}>
+              10-question exam
+            </button>
+          )}
         </div>
       </div>
 
@@ -218,10 +269,25 @@ export function CoursePracticeTest({
           </div>
         </header>
 
+        {missedCount > 0 && onRetestMissed && (
+          <div className="practice-summary-actions no-print">
+            <button
+              type="button"
+              className="button primary"
+              disabled={locked}
+              onClick={onRetestMissed}
+            >
+              Retest what I missed ({missedCount})
+            </button>
+          </div>
+        )}
+
         <ol className="practice-questions">
           {quiz.questions.map((q, i) => {
             const verdict = verdictMeta(q.verdict);
-            const value = answers[q.id] ?? '';
+            const mc = isMultipleChoice(q);
+            const value = graded ? q.answer : (answers[q.id] ?? '');
+            const chosenIdx = /^[0-3]$/.test(value.trim()) ? Number(value.trim()) : null;
             return (
               <li key={q.id} className="practice-question">
                 <div className="practice-question-head">
@@ -237,24 +303,86 @@ export function CoursePracticeTest({
                   <TeachingText text={q.prompt} />
                 </div>
 
+                {mc && q.choices && (
+                  <div
+                    className="practice-mc-list"
+                    role="radiogroup"
+                    aria-label={`Question ${i + 1} options`}
+                  >
+                    {q.choices.map((choice, idx) => {
+                      const letter = String.fromCharCode(65 + idx);
+                      const isSelected = chosenIdx === idx;
+                      const isCorrect = graded && q.correctChoice === idx;
+                      const isIncorrect =
+                        graded &&
+                        isSelected &&
+                        (q.correctChoice != null ? q.correctChoice !== idx : q.verdict === 'incorrect');
+                      const optionClasses = [
+                        'practice-mc-option',
+                        isSelected ? 'is-selected' : '',
+                        isCorrect ? 'is-correct' : '',
+                        isIncorrect ? 'is-incorrect' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ');
+                      return (
+                        <label key={idx} className={optionClasses}>
+                          <input
+                            type="radio"
+                            name={`practice-q-${q.id}`}
+                            value={String(idx)}
+                            checked={isSelected}
+                            disabled={graded}
+                            onChange={() => {
+                              if (graded) return;
+                              const next = { ...answersRef.current, [q.id]: String(idx) };
+                              setAnswers(next);
+                              answersRef.current = next;
+                              scheduleDraftSave(next);
+                            }}
+                          />
+                          <span className="practice-mc-letter" aria-hidden="true">
+                            {letter}
+                          </span>
+                          <span className="practice-mc-text">
+                            <TeachingText text={choice} />
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {!mc && (
+                  <div className="practice-print-lines" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                )}
+
                 {!graded ? (
                   <div className="practice-input-group">
-                    <label className="practice-answer-label" htmlFor={`practice-q-${q.id}`}>
-                      Your answer
-                    </label>
-                    <textarea
-                      id={`practice-q-${q.id}`}
-                      rows={4}
-                      value={value}
-                      placeholder="Write your answer…"
-                      onChange={(event) => {
-                        const next = { ...answersRef.current, [q.id]: event.target.value };
-                        setAnswers(next);
-                        answersRef.current = next;
-                        scheduleDraftSave(next);
-                      }}
-                      onBlur={flushDraft}
-                    />
+                    {!mc && (
+                      <div className="practice-answer-box">
+                        <label className="practice-answer-label" htmlFor={`practice-q-${q.id}`}>
+                          Your answer
+                        </label>
+                        <textarea
+                          id={`practice-q-${q.id}`}
+                          rows={4}
+                          value={value}
+                          placeholder="Write your answer…"
+                          onChange={(event) => {
+                            const next = { ...answersRef.current, [q.id]: event.target.value };
+                            setAnswers(next);
+                            answersRef.current = next;
+                            scheduleDraftSave(next);
+                          }}
+                          onBlur={flushDraft}
+                        />
+                      </div>
+                    )}
                     {q.hint ? (
                       <div className="practice-hint">
                         <small>Hint</small>
@@ -275,10 +403,12 @@ export function CoursePracticeTest({
                   </div>
                 ) : (
                   <div className="practice-review">
-                    <div className="practice-answer">
-                      <small>Your answer</small>
-                      <p>{q.answer || 'No answer written'}</p>
-                    </div>
+                    {!mc && (
+                      <div className="practice-answer practice-answer-box">
+                        <small>Your answer</small>
+                        <p>{q.answer || 'No answer written'}</p>
+                      </div>
+                    )}
                     {q.feedback && (
                       <div className="practice-feedback">
                         <small>Feedback</small>
@@ -293,7 +423,9 @@ export function CoursePracticeTest({
                       <button
                         type="button"
                         className="button"
-                        onClick={() => onAskQuestion(i + 1, q.prompt, q.answer, q.feedback)}
+                        onClick={() =>
+                          onAskQuestion(i + 1, q.prompt, formatQuestionAnswer(q), q.feedback)
+                        }
                       >
                         Ask Melly about #{i + 1}
                       </button>
