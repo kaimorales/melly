@@ -83,6 +83,9 @@ pub(crate) fn validate(
             "Invalid lesson owner or duplicate lesson"
         );
         lesson.content.plan.validate()?;
+        if let Some(example) = &lesson.content.example_help {
+            field(example, 2300, "Additional worked example")?;
+        }
         field(&lesson.content.provider_id, 200, "Provider")?;
         field(&lesson.content.model_id, 240, "Model")?;
         ensure!(
@@ -110,7 +113,11 @@ pub(crate) fn validate(
             lesson
                 .state
                 .last_selected_at
-                .is_none_or(|t| (0..=4_134_000_000_000).contains(&t)),
+                .is_none_or(|t| (0..=4_134_000_000_000).contains(&t))
+                && lesson
+                    .state
+                    .last_exam_practice_at
+                    .is_none_or(|t| (0..=4_134_000_000_000).contains(&t)),
             "Invalid lesson selection date"
         );
         ensure!(
@@ -118,7 +125,9 @@ pub(crate) fn validate(
                 .state
                 .due_at
                 .is_none_or(|t| (0..=4_134_000_000_000).contains(&t))
-                && (lesson.state.stage != Stage::Complete || lesson.state.due_at.is_some()),
+                && (lesson.state.stage != Stage::Complete || lesson.state.due_at.is_some())
+                && (!lesson.state.exam_practice
+                    || (lesson.state.stage == Stage::Review && lesson.state.due_at.is_some())),
             "Invalid lesson review date"
         );
         let mut found_cursor = false;
@@ -138,9 +147,15 @@ pub(crate) fn validate(
                     && v.verdict.is_some() == v.graded_at.is_some(),
                 "Incomplete exercise feedback"
             );
-            for t in [v.hinted_at, v.reveal_at, v.graded_at]
-                .into_iter()
-                .flatten()
+            for t in [
+                v.hinted_at,
+                v.example_at,
+                v.consulted_at,
+                v.reveal_at,
+                v.graded_at,
+            ]
+            .into_iter()
+            .flatten()
             {
                 ensure!(
                     (0..=4_102_444_800_000).contains(&t),

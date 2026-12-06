@@ -10,7 +10,9 @@ pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
 pub const MAX_COURSE_PDF_BYTES: u64 = 128 * 1024 * 1024;
 
 pub fn managed_file_limit(name: &str) -> u64 {
-    if name.to_ascii_lowercase().ends_with(".pdf") {
+    if crate::course_lectures::media_type(name).is_some() {
+        crate::course_lectures::MAX_MEDIA_BYTES
+    } else if name.to_ascii_lowercase().ends_with(".pdf") {
         MAX_COURSE_PDF_BYTES
     } else {
         MAX_FILE_BYTES
@@ -90,6 +92,7 @@ impl Store {
             CREATE TRIGGER IF NOT EXISTS project_chunks_ad AFTER DELETE ON project_chunks BEGIN INSERT INTO project_chunks_fts(project_chunks_fts,rowid,content) VALUES('delete',old.rowid,old.content); END;",
         )?;
         self.conn.execute_batch(crate::course_materials::SCHEMA)?;
+        self.conn.execute_batch(crate::course_lectures::SCHEMA)?;
         Ok(())
     }
     pub fn folder(&self, id: &str) -> Result<Folder> {

@@ -28,7 +28,7 @@ pub fn read_scoped(root: &Path, identity: Option<(u64, u64)>, relative: &Path) -
 }
 
 #[cfg(unix)]
-fn open_scoped(
+pub(crate) fn open_scoped(
     root: &Path,
     identity: Option<(u64, u64)>,
     relative: &Path,
@@ -132,6 +132,11 @@ pub fn root_identity(_: &Path) -> Result<(u64, u64)> {
     anyhow::bail!("Linked folders require a Unix host")
 }
 #[cfg(not(unix))]
-fn open_scoped(_: &Path, _: Option<(u64, u64)>, _: &Path, _: u64) -> Result<(File, u64)> {
+pub(crate) fn open_scoped(
+    _: &Path,
+    _: Option<(u64, u64)>,
+    _: &Path,
+    _: u64,
+) -> Result<(File, u64)> {
     anyhow::bail!("Scoped file reads require a Unix host")
 }

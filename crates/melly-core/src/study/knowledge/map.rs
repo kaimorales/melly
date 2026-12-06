@@ -123,7 +123,10 @@ pub(in crate::study) fn recompute(db: &Connection, p: &str, name: &str) -> Resul
             }
             continue;
         }
-        if matches!(lesson_stage, Some("diagnostic" | "practice")) {
+        if matches!(
+            lesson_stage,
+            Some("diagnostic" | "practice" | "exam-practice")
+        ) {
             independent_success |= new_example;
             if state == "encountered" {
                 state = "learning";

@@ -1,5 +1,6 @@
 //! Local course sources. All model-facing references resolve through a course and an indexed chunk.
 use crate::{
+    course_lectures::{has_timestamps, timestamp_locator},
     learning::{ReadingKind, ReadingLocation},
     models::Source,
     projects::{FilePassage, ProjectFile},
@@ -187,7 +188,8 @@ pub fn validate_outline(items: &[OutlineItem]) -> Result<()> {
     let mut names = HashSet::new();
     for item in items {
         ensure!(
-            !item.name.trim().is_empty()
+            !crate::course_plan::is_artifact(&item.name)
+                && !item.name.trim().is_empty()
                 && item.name == item.name.trim()
                 && item.name.len() <= 120
                 && !item.name.chars().any(char::is_control),
@@ -276,12 +278,36 @@ impl Store {
         self.set_material_details(id, &m.details)
     }
     fn allowed_course_files(&self, project: &str) -> Result<HashSet<String>> {
-        Ok(self
+        let mut allowed: HashSet<_> = self
             .course_materials(project)?
             .into_iter()
             .filter(|m| m.details.allowed())
             .map(|m| m.file.id)
-            .collect())
+            .collect();
+        let mut links = self.conn.prepare(
+            "SELECT transcript,lecture FROM course_lecture_transcripts
+             JOIN project_files f ON f.id=transcript WHERE f.folder_id=?1",
+        )?;
+        for link in links.query_map([project], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })? {
+            let (transcript, lecture) = link?;
+            if !allowed.contains(&lecture) {
+                allowed.remove(&transcript);
+            }
+        }
+        Ok(allowed)
+    }
+    pub(crate) fn course_lecture_transcript_access(
+        &self,
+        project: &str,
+        lecture: &str,
+    ) -> Result<()> {
+        ensure!(
+            self.allowed_course_files(project)?.contains(lecture),
+            "This recording is excluded from course tutor requests"
+        );
+        Ok(())
     }
     fn resolve_course_chunk(
         &self,
@@ -299,10 +325,14 @@ impl Store {
             file.folder_id == project && file.linked_path.is_none(),
             "Source belongs to another course"
         );
-        let locator = chunk.page.map_or_else(
-            || format!("lines:{}-{}", chunk.first_line, chunk.last_line),
-            |p| format!("page:{p}"),
-        );
+        let locator = if has_timestamps(&file.name) {
+            timestamp_locator(chunk.first_line, chunk.last_line).context("Invalid caption time")?
+        } else {
+            chunk.page.map_or_else(
+                || format!("lines:{}-{}", chunk.first_line, chunk.last_line),
+                |p| format!("page:{p}"),
+            )
+        };
         let title = if file.name.to_lowercase().ends_with(".pptx") {
             format!("{} · slide {}", file.name, chunk.page.unwrap_or(1))
         } else {
@@ -362,8 +392,9 @@ impl Store {
         if self.verify_project_file(&file).is_err() {
             return Ok(None);
         }
-        let mut statement=self.conn.prepare("SELECT id FROM project_chunks WHERE file_id=?1 AND (CASE WHEN page IS NULL THEN 'lines:'||first_line||'-'||last_line ELSE 'page:'||page END)=?2 ORDER BY rowid LIMIT 2000")?;
-        for row in statement.query_map(params![snapshot.id, snapshot.locator], |r| {
+        let timed = has_timestamps(&file.name);
+        let mut statement=self.conn.prepare("SELECT id FROM project_chunks WHERE file_id=?1 AND (CASE WHEN ?3 THEN 'time:'||(first_line-1)||'-'||(last_line-1) WHEN page IS NULL THEN 'lines:'||first_line||'-'||last_line ELSE 'page:'||page END)=?2 ORDER BY rowid LIMIT 2000")?;
+        for row in statement.query_map(params![snapshot.id, snapshot.locator, timed], |r| {
             r.get::<_, String>(0)
         })? {
             let source = self.resolve_course_chunk(project, &format!("file:{}", row?), &allowed)?;
@@ -404,7 +435,11 @@ impl Store {
         let mut verified = HashMap::new();
         let mut sources = Vec::new();
         for id in ids {
-            let source = self.resolve_course_chunk(project, &format!("file:{id}"), &allowed)?;
+            let reference = format!("file:{id}");
+            if !allowed.contains(&self.file_source(&reference)?.file_id) {
+                continue;
+            }
+            let source = self.resolve_course_chunk(project, &reference, &allowed)?;
             let file = &source
                 .reading
                 .as_ref()
@@ -488,7 +523,13 @@ impl Store {
             )
             .optional()?;
         if let Some(cached) = cached {
-            return Ok(serde_json::from_str(&cached)?);
+            let items: Vec<OutlineItem> = serde_json::from_str(&cached)?;
+            if !items
+                .iter()
+                .any(|item| crate::course_plan::is_artifact(&item.name))
+            {
+                return Ok(items);
+            }
         }
         let mut files = self.course_materials(project)?;
         files.retain(|m| m.details.allowed());
@@ -566,7 +607,11 @@ impl Store {
             )
             .optional()?;
         value
-            .map(|s| serde_json::from_str(&s).map_err(Into::into))
+            .map(|s| {
+                let mut items: Vec<OutlineItem> = serde_json::from_str(&s)?;
+                items.retain(|item| !crate::course_plan::is_artifact(&item.name));
+                Ok(items)
+            })
             .transpose()
     }
     pub fn course_outline(&self, project: &str) -> Result<Vec<OutlineItem>> {
@@ -575,6 +620,9 @@ impl Store {
             return self.course_proposed_outline(project);
         };
         let allowed = self.allowed_course_files(project)?;
+        if items.is_empty() {
+            return self.course_proposed_outline(project);
+        }
         for item in &mut items {
             if item
                 .source_id
@@ -618,7 +666,8 @@ pub fn default_warning(name: &str) -> &'static str {
 fn valid_candidate(s: &str) -> Option<String> {
     let value = s.trim().trim_matches(|c: char| "#*;:.".contains(c)).trim();
     let lower = value.to_lowercase();
-    if !(3..=120).contains(&value.len())
+    if crate::course_plan::is_artifact(value)
+        || !(3..=120).contains(&value.len())
         || value.chars().any(char::is_control)
         || value.split_whitespace().count() > 16
         || [
@@ -653,7 +702,9 @@ fn valid_candidate(s: &str) -> Option<String> {
 
 fn objective_line(line: &str, role: MaterialRole) -> Option<String> {
     let line = line.trim();
-    if role == MaterialRole::Syllabus && line.starts_with("# ") {
+    if crate::course_plan::is_artifact(line)
+        || role == MaterialRole::Syllabus && line.starts_with("# ")
+    {
         return None;
     }
     let bullet = line.starts_with(['-', '*', '•'])

@@ -22,14 +22,14 @@ impl Store {
             "Use plain text for the feedback flag"
         );
         let tx = self.conn.unchecked_transaction()?;
-        let lesson_id: String = tx
+        let (lesson_id, is_rehearsal): (String, bool) = tx
             .query_row(
-                "SELECT l.id FROM course_lessons l
+                "SELECT l.id,json_extract(a.input,'$.variant') LIKE 'course:exam-practice:%' FROM course_lessons l
             JOIN course_lesson_rounds r ON r.lesson=l.id
             JOIN concept_attempts a ON a.id=r.id AND a.project=l.project
             WHERE l.project=?1 AND r.id=?2 AND json_type(r.progress,'$.verdict')='text'",
                 [project, attempt],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
             .context("No graded course response was found")?;
@@ -54,11 +54,13 @@ impl Store {
             params![attempt, at, serde_json::to_string(&flag)?],
         )?;
         knowledge::map::recompute(&tx, project, &lesson.concept)?;
-        lesson.state.memory = None;
-        if lesson.state.stage == Stage::Complete {
-            lesson.state.due_at = Some(at);
+        if !is_rehearsal {
+            lesson.state.memory = None;
+            if lesson.state.stage == Stage::Complete {
+                lesson.state.due_at = Some(at);
+            }
+            save_state(&tx, &lesson)?;
         }
-        save_state(&tx, &lesson)?;
         tx.commit()?;
         Ok(())
     }

@@ -61,7 +61,14 @@ fn write_answer(
         criterion: r.exercise.rubric.clone(),
         first_answer: answer.into(),
         used_hint: r.helped(),
-        variant: format!("course:{}:{fingerprint}", r.stage.key()),
+        variant: format!(
+            "course:{}:{fingerprint}",
+            if s.state.exam_practice {
+                "exam-practice"
+            } else {
+                r.stage.key()
+            },
+        ),
         outcome: check.map_or(knowledge::Outcome::Ungraded, |(v, _)| v.outcome()),
         basis: if check.is_some() {
             knowledge::Basis::Worked
@@ -120,6 +127,11 @@ fn advance(db: &Connection, s: &mut Session, now: i64) -> Result<()> {
         }
         Stage::Diagnostic => Stage::Teach,
         Stage::Practice => Stage::Transfer,
+        Stage::Review if s.state.exam_practice => {
+            s.state.exam_practice = false;
+            s.state.last_exam_practice_at = Some(now);
+            Stage::Complete
+        }
         Stage::Transfer | Stage::Review => {
             if disputed {
                 s.state.due_at = Some(now);
@@ -160,8 +172,20 @@ impl Store {
             s.state.cursor == cursor,
             "This lesson moved to another step. Resume the current question."
         );
+        s.state.last_selected_at = Some(now);
         match action {
             LessonAction::Continue => advance(&tx, &mut s, now)?,
+            LessonAction::Skip => {
+                ensure!(
+                    s.state.stage == Stage::Diagnostic,
+                    "Only the starting question can be skipped."
+                );
+                ensure!(
+                    answered(&tx, cursor)?.is_none(),
+                    "You already answered this question."
+                );
+                new_stage(&tx, &mut s, Stage::Teach, None)?;
+            }
             LessonAction::Review => {
                 ensure!(
                     s.state.stage == Stage::Complete && s.state.due_at.is_some_and(|at| at <= now),
@@ -182,18 +206,25 @@ impl Store {
                         answer.context("Write an answer first")?,
                         now,
                     )?,
-                    LessonAction::Hint | LessonAction::Reveal => {
+                    LessonAction::Hint | LessonAction::Example | LessonAction::Reveal => {
                         if let Some(text) = answer.filter(|v| !v.trim().is_empty())
                             && answered(&tx, cursor)?.is_none()
                         {
                             write_answer(self, p, &s, &mut r, text, now)?;
                         }
-                        if matches!(action, LessonAction::Hint) {
-                            r.hinted_at.get_or_insert(now);
-                        } else {
-                            r.reveal_at.get_or_insert(now);
-                        }
+                        match action {
+                            LessonAction::Hint => r.hinted_at.get_or_insert(now),
+                            LessonAction::Example => r.example_at.get_or_insert(now),
+                            LessonAction::Reveal => r.reveal_at.get_or_insert(now),
+                            _ => unreachable!(),
+                        };
                         save_round(&tx, &s, &r)?;
+                    }
+                    LessonAction::Consult => {
+                        if answered(&tx, cursor)?.is_none() {
+                            r.consulted_at.get_or_insert(now);
+                            save_round(&tx, &s, &r)?;
+                        }
                     }
                     LessonAction::Revise => {
                         let prior = answered(&tx, cursor)?
@@ -213,6 +244,7 @@ impl Store {
                     }
                     _ => unreachable!(),
                 }
+                save_state(&tx, &s)?;
             }
         }
         let result = view(&tx, s)?;
@@ -287,18 +319,26 @@ impl Store {
         id: &str,
         exercise: &ExerciseSpec,
     ) -> Result<LessonView> {
+        self.course_refresh_or_rehearse(p, id, exercise, false)
+    }
+    pub(crate) fn course_refresh_or_rehearse(
+        &self,
+        p: &str,
+        id: &str,
+        exercise: &ExerciseSpec,
+        exam_practice: bool,
+    ) -> Result<LessonView> {
         self.ensure_active_project(p)?;
         exercise.validate()?;
         let tx = self.conn.unchecked_transaction()?;
         let mut s = session(&tx, p, id)?;
-        ensure!(
-            s.state.stage == Stage::Complete
-                && s.state.used_review
-                && s.state.due_at.is_some_and(|at| at <= current_time()),
-            "A new review is not due"
-        );
+        check_review(&s, exam_practice)?;
         let mut stmt=tx.prepare("SELECT json_extract(progress,'$.exercise.question') FROM course_lesson_rounds WHERE lesson=?1")?;
         let requested = normalized(&exercise.question);
+        ensure!(
+            requested != normalized(&s.content.plan.review.question),
+            "This question is reserved for scheduled review. Request a new scenario."
+        );
         for old in stmt.query_map([id], |r| r.get::<_, String>(0))? {
             ensure!(
                 normalized(&old?) != requested,
@@ -306,14 +346,76 @@ impl Store {
             );
         }
         drop(stmt);
+        s.state.exam_practice = exam_practice;
+        s.state.last_selected_at = Some(current_time());
         new_stage(&tx, &mut s, Stage::Review, Some(exercise.clone()))?;
         let result = view(&tx, s)?;
         tx.commit()?;
         Ok(result)
     }
+    pub(crate) fn course_check_new_review(
+        &self,
+        p: &str,
+        id: &str,
+        exam_practice: bool,
+    ) -> Result<()> {
+        self.ensure_active_project(p)?;
+        check_review(&session(&self.conn, p, id)?, exam_practice)
+    }
+}
+
+fn check_review(s: &Session, exam_practice: bool) -> Result<()> {
+    let now = current_time();
+    ensure!(
+        s.state.stage == Stage::Complete,
+        "Finish or resume the current lesson first"
+    );
+    if exam_practice {
+        ensure!(
+            s.state.due_at.is_some_and(|at| at > now),
+            "A scheduled review is ready. Open Review to start it."
+        );
+    } else {
+        ensure!(
+            s.state.used_review && s.state.due_at.is_some_and(|at| at <= now),
+            "A new review is not due"
+        );
+    }
+    Ok(())
 }
 
 impl Store {
+    pub(crate) fn course_check_tutor_discussion(&self, project: &str) -> Result<()> {
+        ensure!(
+            !self.course_protected_question(project)?,
+            "Save your first response, or open course material from the lesson to mark source help before asking Melly."
+        );
+        Ok(())
+    }
+
+    pub(crate) fn course_protected_question(&self, project: &str) -> Result<bool> {
+        self.ensure_active_project(project)?;
+        let latest: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM course_lessons WHERE project=?1
+             ORDER BY json_extract(state,'$.lastSelectedAt') DESC,rowid DESC LIMIT 1",
+                [project],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(id) = latest {
+            let lesson = session(&self.conn, project, &id)?;
+            if lesson.state.stage.exercise()
+                && answered(&self.conn, &lesson.state.cursor)?.is_none()
+            {
+                let round = round(&self.conn, &lesson)?;
+                return Ok(round.consulted_at.is_none() && round.reveal_at.is_none());
+            }
+        }
+        Ok(false)
+    }
+
     pub fn course_append_followup(
         &self,
         project: &str,
@@ -339,8 +441,8 @@ impl Store {
         if s.state.stage.exercise() {
             let r = round(&tx, &s)?;
             ensure!(
-                r.helped() || (r.verdict.is_some() && answered(&tx, cursor)?.is_some()),
-                "Answer independently or ask for a hint before discussing this exercise"
+                r.reveal_at.is_some() || answered(&tx, cursor)?.is_some(),
+                "Save your first response before discussing this question. You can ask for a hint or a different worked example first."
             );
         }
         let item = LessonFollowup {
@@ -367,7 +469,11 @@ impl Store {
 impl Store {
     pub fn course_previous_questions(&self, project: &str, id: &str) -> Result<Vec<String>> {
         self.ensure_active_project(project)?;
-        let _ = session(&self.conn, project, id)?;
-        Ok(self.conn.prepare("SELECT json_extract(progress,'$.exercise.question') FROM course_lesson_rounds WHERE lesson=?1 ORDER BY rowid DESC LIMIT 6")?.query_map([id],|r|r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+        let lesson = session(&self.conn, project, id)?;
+        let mut questions = self.conn.prepare("SELECT json_extract(progress,'$.exercise.question') FROM course_lesson_rounds WHERE lesson=?1 ORDER BY rowid DESC LIMIT 6")?.query_map([id],|r|r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+        if !lesson.state.used_review {
+            questions.push(lesson.content.plan.review.question);
+        }
+        Ok(questions)
     }
 }

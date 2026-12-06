@@ -9,6 +9,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 mod actions;
+mod agenda;
+pub use agenda::ExamAgenda;
 mod feedback;
 pub(crate) mod portable;
 #[cfg(test)]
@@ -127,8 +129,11 @@ impl Verdict {
 pub enum LessonAction {
     Answer,
     Hint,
+    Example,
+    Consult,
     Reveal,
     Continue,
+    Skip,
     Review,
     Revise,
 }
@@ -159,6 +164,8 @@ struct Content {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_scope: Option<SourceScope>,
     plan: LessonPlan,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    example_help: Option<String>,
     sources: Vec<StudySource>,
     provider_id: String,
     model_id: String,
@@ -173,8 +180,16 @@ struct State {
     due_at: Option<i64>,
     memory: Option<schedule::Memory>,
     used_review: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    exam_practice: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_exam_practice_at: Option<i64>,
     #[serde(default)]
     followups: Vec<LessonFollowup>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -182,6 +197,10 @@ struct Round {
     stage: Stage,
     exercise: ExerciseSpec,
     hinted_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    example_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    consulted_at: Option<i64>,
     reveal_at: Option<i64>,
     verdict: Option<Verdict>,
     feedback: Option<String>,
@@ -193,6 +212,8 @@ impl Round {
             stage,
             exercise,
             hinted_at: None,
+            example_at: None,
+            consulted_at: None,
             reveal_at: None,
             verdict: None,
             feedback: None,
@@ -200,11 +221,15 @@ impl Round {
         }
     }
     fn helped(&self) -> bool {
-        self.hinted_at.is_some() || self.reveal_at.is_some()
+        self.hinted_at.is_some()
+            || self.example_at.is_some()
+            || self.consulted_at.is_some()
+            || self.reveal_at.is_some()
     }
 }
 struct Session {
     id: String,
+    project: String,
     concept: String,
     content: Content,
     state: State,
@@ -223,8 +248,11 @@ pub struct LessonView {
     pub source_scope: Option<SourceScope>,
     pub id: String,
     pub concept: String,
+    pub label: String,
     pub stage: Stage,
     pub exercise_id: String,
+    pub example_help: Option<String>,
+    pub exam_practice: bool,
     pub question: Option<String>,
     pub explanation: Option<String>,
     pub worked_example: Option<String>,
@@ -262,6 +290,9 @@ pub struct GradeInput {
 #[serde(rename_all = "camelCase")]
 pub struct PathConcept {
     pub name: String,
+    pub label: String,
+    pub demonstrated: bool,
+    pub mastered: bool,
     pub state: String,
     pub due_at: Option<i64>,
     pub attempts: usize,
@@ -286,6 +317,7 @@ fn session(db: &Connection, p: &str, id: &str) -> Result<Session> {
         |r| {
             Ok(Session {
                 id: r.get(0)?,
+                project: p.into(),
                 concept: r.get(1)?,
                 content: decode(r.get(2)?)?,
                 state: decode(r.get(3)?)?,
@@ -327,6 +359,7 @@ fn view(db: &Connection, s: Session) -> Result<LessonView> {
     };
     Ok(LessonView {
         id: s.id,
+        label: crate::course_plan::concept_label(db, &s.project, &s.concept)?,
         concept: s.concept,
         source_scope: s.content.source_scope,
         stage,
@@ -337,6 +370,12 @@ fn view(db: &Connection, s: Session) -> Result<LessonView> {
             Vec::new()
         },
         question: r.as_ref().map(|r| r.exercise.question.clone()),
+        example_help: r.as_ref().filter(|r| r.example_at.is_some()).map(|_| {
+            s.content
+                .example_help
+                .unwrap_or_else(|| s.content.plan.worked_example.clone())
+        }),
+        exam_practice: s.state.exam_practice,
         explanation: (stage == Stage::Teach).then_some(s.content.plan.explanation),
         worked_example: (stage == Stage::Teach).then_some(s.content.plan.worked_example),
         hint: r
@@ -465,18 +504,26 @@ impl Store {
         provider_id: &str,
         model_id: &str,
     ) -> Result<LessonView> {
-        self.course_install_plan_for(p, concept, plan, sources, (provider_id, model_id), None)
+        self.course_install_plan_for(
+            p,
+            concept,
+            (plan, None),
+            sources,
+            (provider_id, model_id),
+            None,
+        )
     }
 
     pub(crate) fn course_install_plan_for(
         &self,
         p: &str,
         concept: &str,
-        plan: &LessonPlan,
+        lesson: (&LessonPlan, Option<String>),
         sources: &[StudySource],
         route: (&str, &str),
         source_scope: Option<SourceScope>,
     ) -> Result<LessonView> {
+        let (plan, example_help) = lesson;
         let (provider_id, model_id) = route;
         if let Some(scope) = &source_scope {
             scope.check(sources)?;
@@ -488,6 +535,9 @@ impl Store {
             "Invalid concept"
         );
         plan.validate()?;
+        if let Some(example) = &example_help {
+            field(example, 2300, "Additional worked example")?;
+        }
         field(provider_id, 200, "Provider")?;
         field(model_id, 240, "Model")?;
         ensure!(sources.len() <= 6, "Too many lesson sources");
@@ -509,10 +559,12 @@ impl Store {
         }
         let mut s = Session {
             id: Uuid::new_v4().to_string(),
+            project: p.into(),
             concept: concept.to_owned(),
             content: Content {
                 source_scope,
                 plan: plan.clone(),
+                example_help,
                 sources: sources.to_vec(),
                 provider_id: provider_id.into(),
                 model_id: model_id.into(),
@@ -524,6 +576,8 @@ impl Store {
                 due_at: None,
                 memory: None,
                 used_review: false,
+                exam_practice: false,
+                last_exam_practice_at: None,
                 followups: Vec::new(),
             },
         };
@@ -547,8 +601,28 @@ impl Store {
     }
     fn course_progress_at(&self, p: &str, now: i64) -> Result<CourseProgress> {
         self.ensure_active_project(p)?;
-        let outline = self.course_outline(p)?;
-        let mut names: Vec<_> = outline.into_iter().map(|e| e.name).collect();
+        let has_profile: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM course_profiles WHERE project_id=?1)",
+            [p],
+            |row| row.get(0),
+        )?;
+        let entries = if has_profile {
+            self.course_study_plan(p)?
+                .nodes
+                .into_iter()
+                .map(|node| (node.concept, node.label))
+                .collect::<Vec<_>>()
+        } else {
+            self.course_outline(p)?
+                .into_iter()
+                .map(|e| (e.name.clone(), e.name))
+                .collect()
+        };
+        let labels: std::collections::HashMap<_, _> = entries
+            .iter()
+            .map(|(key, label)| (key.to_lowercase(), label.clone()))
+            .collect();
+        let mut names: Vec<_> = entries.into_iter().map(|(key, _)| key).collect();
         // Merge outline order, every ongoing lesson and the most recent legacy
         // concepts with evidence. Reading a seeded graph never creates a course objective.
         let mut statement = self.conn.prepare(
@@ -565,11 +639,11 @@ impl Store {
         let mut known = std::collections::HashMap::new();
         let mut last_open: Option<(i64, String)> = None;
         let mut listed: std::collections::HashSet<_> =
-            names.iter().map(|n| n.to_ascii_lowercase()).collect();
+            names.iter().map(|n| n.to_lowercase()).collect();
         let mut rows = statement.query([p])?;
         while let Some(row) = rows.next()? {
             let name: String = row.get(0)?;
-            let key = name.to_ascii_lowercase();
+            let key = name.to_lowercase();
             if listed.insert(key.clone()) {
                 names.push(name.clone());
             }
@@ -578,7 +652,8 @@ impl Store {
             let status: String = row.get(3)?;
             let attempts: usize = row.get(4)?;
             let selected: Option<i64> = row.get(5)?;
-            if let Some(at) = selected.filter(|_| due.is_none())
+            if let Some(at) =
+                selected.filter(|_| due.is_none() && !crate::course_plan::is_artifact(&name))
                 && last_open.as_ref().is_none_or(|(prior, _)| at > *prior)
             {
                 last_open = Some((at, name.clone()));
@@ -592,10 +667,17 @@ impl Store {
             } else {
                 "learning"
             };
+            let label = labels
+                .get(&key)
+                .cloned()
+                .unwrap_or_else(|| crate::course_plan::historical_label(&name));
             known.insert(
                 key,
                 PathConcept {
                     name,
+                    label,
+                    demonstrated: matches!(status.as_str(), "demonstrated" | "retained"),
+                    mastered: status == "retained",
                     state: state.into(),
                     due_at: due,
                     attempts,
@@ -607,9 +689,15 @@ impl Store {
             .into_iter()
             .map(|name| {
                 known
-                    .remove(&name.to_ascii_lowercase())
-                    .unwrap_or(PathConcept {
+                    .remove(&name.to_lowercase())
+                    .unwrap_or_else(|| PathConcept {
+                        label: labels
+                            .get(&name.to_lowercase())
+                            .cloned()
+                            .unwrap_or_else(|| crate::course_plan::historical_label(&name)),
                         name,
+                        demonstrated: false,
+                        mastered: false,
                         state: "upcoming".into(),
                         due_at: None,
                         attempts: 0,
@@ -627,14 +715,18 @@ impl Store {
                 concepts.iter().find(|c| c.name == *name)
             })
             .or_else(|| {
-                concepts
-                    .iter()
-                    .find(|c| c.session_id.is_some() && c.due_at.is_none())
+                concepts.iter().find(|c| {
+                    c.session_id.is_some()
+                        && c.due_at.is_none()
+                        && !crate::course_plan::is_artifact(&c.name)
+                })
             })
             .or_else(|| {
-                concepts
-                    .iter()
-                    .find(|c| c.state == "learning" && c.session_id.is_none())
+                concepts.iter().find(|c| {
+                    c.state == "learning"
+                        && c.session_id.is_none()
+                        && !crate::course_plan::is_artifact(&c.name)
+                })
             })
             .or_else(|| concepts.iter().find(|c| c.state == "upcoming"))
             .or_else(|| {
